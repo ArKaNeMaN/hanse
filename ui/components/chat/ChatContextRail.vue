@@ -418,26 +418,24 @@ function requestRevoke(id: string): void {
         </section>
       </div>
 
-      <hr class="rule">
-      <section class="chat-context__section" aria-labelledby="context-handoffs-title">
-        <div class="cluster summary-row">
-          <h2 class="overline" id="context-handoffs-title">Last handoff</h2>
-          <a class="btn btn-ghost btn-sm" :href="view.links.handoffs">Open inbox</a>
-        </div>
-        <div v-if="lastHandoff === null" class="empty-state" data-chat-handoffs-empty>
-          <p class="empty-state__title">No handoffs</p>
-          <p class="empty-state__body">No handoff routes involve {{ view.app.appKey }} yet.</p>
-        </div>
-        <div v-else class="stack--tight" data-chat-handoffs>
-          <a class="context-handoff" :href="lastHandoff.href">
-            <span class="context-handoff__head">
-              <span class="mono table__nowrap">{{ lastHandoff.shortId }}</span>
-              <span class="status" :data-state="lastHandoff.state">{{ lastHandoff.state }}</span>
-            </span>
-            <span class="context-handoff__summary">{{ lastHandoff.summary }}</span>
-          </a>
-        </div>
-      </section>
+      <div v-if="lastHandoff !== null" class="chat-context__group">
+        <hr class="rule">
+        <section class="chat-context__section" aria-labelledby="context-handoffs-title">
+          <div class="cluster summary-row">
+            <h2 class="overline" id="context-handoffs-title">Last handoff</h2>
+            <a class="btn btn-ghost btn-sm" :href="view.links.handoffs">Open inbox</a>
+          </div>
+          <div class="stack--tight" data-chat-handoffs>
+            <a class="context-handoff" :href="lastHandoff.href">
+              <span class="context-handoff__head">
+                <span class="mono table__nowrap">{{ lastHandoff.shortId }}</span>
+                <span class="status" :data-state="lastHandoff.state">{{ lastHandoff.state }}</span>
+              </span>
+              <span class="context-handoff__summary">{{ lastHandoff.summary }}</span>
+            </a>
+          </div>
+        </section>
+      </div>
 
       <hr class="rule">
       <section class="chat-context__section" aria-labelledby="context-shortcuts-title">
