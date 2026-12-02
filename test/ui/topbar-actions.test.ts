@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 describe("TopbarActions", () => {
-  it("renders one chat action set into the static empty container", async () => {
+  it("renders the chat action set with a policy chip and context toggle only", async () => {
     expect(actions().children).toHaveLength(0);
 
     const wrapper = mount(TopbarActions, {
@@ -43,54 +43,39 @@ describe("TopbarActions", () => {
     });
     await nextTick();
 
-    expect(actions().querySelectorAll("#chat-input-needed")).toHaveLength(1);
+    expect(actions().querySelectorAll("#chat-input-needed")).toHaveLength(0);
+    expect(actions().querySelectorAll("a")).toHaveLength(0);
     expect(actions().querySelectorAll("#chat-policy-chip")).toHaveLength(1);
     expect(actions().querySelectorAll("[data-chat-context-toggle]")).toHaveLength(1);
-    expect(actions().querySelectorAll("a")).toHaveLength(1);
-    expect(actions().querySelector("#chat-input-needed-count")?.textContent?.trim()).toBe("0");
-    expect(actions().querySelector<HTMLButtonElement>("#chat-input-needed")?.hidden).toBe(true);
     expect(actions().querySelector<HTMLButtonElement>("#chat-policy-chip")?.hidden).toBe(true);
-    expect(actions().querySelector("a")?.getAttribute("href")).toBe(CHAT.ideHref);
     wrapper.unmount();
   });
 
-  it("renders only the default IDE action for terminal and restores it on prop change", async () => {
+  it("renders no actions outside chat", async () => {
     const wrapper = mount(TopbarActions, {
-      props: { topbar: CHAT, workspace: "chat" },
+      props: { topbar: CHAT, workspace: undefined },
       global: { plugins: [createPinia()] },
     });
     await nextTick();
-    expect(actions().querySelector("#chat-input-needed")).not.toBeNull();
 
-    await wrapper.setProps({
-      topbar: { ideHref: "/ide/?folder=%2Fworkspace%2Fp" },
-      workspace: undefined,
-    });
-    await nextTick();
-
-    expect(actions().querySelector("#chat-input-needed")).toBeNull();
-    expect(actions().querySelector("#chat-policy-chip")).toBeNull();
-    expect(actions().querySelector("[data-chat-context-toggle]")).toBeNull();
-    expect(actions().querySelectorAll("a")).toHaveLength(1);
-    expect(actions().querySelector("a")?.getAttribute("aria-label")).toBe("Open IDE in a new tab");
+    expect(actions().children).toHaveLength(0);
+    expect(actions().querySelectorAll("a")).toHaveLength(0);
     wrapper.unmount();
   });
 
-  it("shows the needs-input count and policy chip when the seed says so", async () => {
+  it("shows the policy chip when the seed says so", async () => {
     const wrapper = mount(TopbarActions, {
-      props: { topbar: { ...CHAT, needsInputCount: 2, policyVisible: true }, workspace: "chat" },
+      props: { topbar: { ...CHAT, policyVisible: true }, workspace: "chat" },
       global: { plugins: [createPinia()] },
     });
     await nextTick();
-    expect(actions().querySelector("#chat-input-needed-count")?.textContent?.trim()).toBe("2");
-    expect(actions().querySelector<HTMLButtonElement>("#chat-input-needed")?.hidden).toBe(false);
     expect(actions().querySelector<HTMLButtonElement>("#chat-policy-chip")?.hidden).toBe(false);
     wrapper.unmount();
   });
 });
 
 describe("TopbarActions chat store", () => {
-  it("renders the chat set on a direct chat boot and resets to the default when the store leaves", async () => {
+  it("renders the chat set on a direct chat boot and clears it when the store leaves", async () => {
     shell();
     const pinia = createPinia();
     const wrapper = mount(TopbarActions, {
@@ -98,21 +83,21 @@ describe("TopbarActions chat store", () => {
       global: { plugins: [pinia] },
     });
     await nextTick();
-    expect(actions().querySelector("#chat-input-needed")).not.toBeNull();
+    expect(actions().querySelector("#chat-policy-chip")).not.toBeNull();
+    expect(actions().querySelector("[data-chat-context-toggle]")).not.toBeNull();
 
     const store = useChatUiStore(pinia);
     store.reset();
     await wrapper.setProps({ workspace: undefined });
     await nextTick();
-    expect(actions().querySelector("#chat-input-needed")).toBeNull();
     expect(actions().querySelector("#chat-policy-chip")).toBeNull();
-    expect(actions().querySelectorAll("a")).toHaveLength(1);
+    expect(actions().querySelector("[data-chat-context-toggle]")).toBeNull();
     wrapper.unmount();
   });
 });
 
 describe("TopbarActions chat state ownership", () => {
-  it("renders the count and policy visibility published by the chat store", async () => {
+  it("renders policy visibility published by the chat store", async () => {
     const pinia = createPinia();
     const wrapper = mount(TopbarActions, {
       props: { topbar: CHAT, workspace: "chat" },
@@ -121,47 +106,30 @@ describe("TopbarActions chat state ownership", () => {
     await nextTick();
     const store = useChatUiStore(pinia);
     store.activate({ ideHref: CHAT.ideHref });
-    store.setNeedsInput(3);
     store.setPolicyWarnings(["One policy warning."]);
     await nextTick();
 
-    expect(actions().querySelector("#chat-input-needed-count")?.textContent?.trim()).toBe("3");
-    expect(actions().querySelector<HTMLButtonElement>("#chat-input-needed")?.hidden).toBe(false);
-    expect(actions().querySelector<HTMLButtonElement>("#chat-input-needed")?.ariaLabel).toBe(
-      "3 requests need input",
-    );
     expect(actions().querySelector<HTMLButtonElement>("#chat-policy-chip")?.hidden).toBe(false);
 
     store.dismissPolicyWarnings();
-    store.setNeedsInput(0);
     await nextTick();
     expect(actions().querySelector<HTMLButtonElement>("#chat-policy-chip")?.hidden).toBe(true);
-    expect(actions().querySelector<HTMLButtonElement>("#chat-input-needed")?.hidden).toBe(true);
-    expect(actions().querySelector("#chat-input-needed-count")?.textContent?.trim()).toBe("0");
     wrapper.unmount();
   });
 
-  it("opens the queue, policy rail, and context rail through the persistent store", async () => {
+  it("opens the policy rail and toggles the context rail through the persistent store", async () => {
     const pinia = createPinia();
     const wrapper = mount(TopbarActions, {
-      props: { topbar: { ...CHAT, needsInputCount: 1, policyVisible: true }, workspace: "chat" },
+      props: { topbar: { ...CHAT, policyVisible: true }, workspace: "chat" },
       global: { plugins: [pinia] },
     });
     await nextTick();
     const store = useChatUiStore(pinia);
     store.activate({ ideHref: CHAT.ideHref });
 
-    await actions().querySelector<HTMLButtonElement>("#chat-input-needed")?.click();
-    await nextTick();
-    expect(store.queueOpen).toBe(true);
-    expect(actions().querySelector("#chat-input-needed")?.getAttribute("aria-expanded")).toBe(
-      "true",
-    );
-
     await actions().querySelector<HTMLButtonElement>("#chat-policy-chip")?.click();
     await nextTick();
     expect(store.contextOpen).toBe(true);
-    expect(store.queueOpen).toBe(false);
 
     await actions().querySelector<HTMLButtonElement>("[data-chat-context-toggle]")?.click();
     await nextTick();

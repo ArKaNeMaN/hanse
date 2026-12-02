@@ -125,11 +125,10 @@ test("SPA direct load renders the chat shell, boot props, sessions, and messages
   await expect(page.locator("[data-chat-composer-input]")).toBeEnabled();
   await expect(page.locator("[data-chat-send]")).toBeDisabled();
 
-  await expect(page.locator(".topbar__actions #chat-input-needed")).toHaveCount(1);
+  await expect(page.locator(".topbar__actions #chat-input-needed")).toHaveCount(0);
   await expect(page.locator(".topbar__actions #chat-policy-chip")).toHaveCount(1);
-  await expect(page.locator(".topbar__actions #chat-input-needed-count")).toHaveText("0");
   await expect(page.locator(".topbar__actions [data-chat-context-toggle]")).toHaveCount(1);
-  await expect(page.locator(".topbar__actions a")).toHaveCount(1);
+  await expect(page.locator(".topbar__actions a")).toHaveCount(0);
 
   await expect.poll(async () => (await eventSourceStats(page)).active).toBe(2);
   await page.waitForTimeout(400);

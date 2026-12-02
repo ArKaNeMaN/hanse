@@ -10,13 +10,6 @@ import {
   watch,
 } from "vue";
 import type { AttachmentView } from "../../../assets/chat-core.js";
-import {
-  contextChipLabel,
-  contextDetail,
-  contextMeterPercent,
-  contextStateClass,
-} from "../../../assets/chat-core.js";
-import type { ContextSnapshot } from "../../../src/opencode/context.js";
 import type { NormalizedTodo } from "../../../src/opencode/prompts.js";
 import { threadItemKey } from "../../chat/notice-groups.js";
 import {
@@ -25,7 +18,6 @@ import {
   scrollMemoryKey,
   writeScrollMemory,
 } from "../../chat/scroll-memory.js";
-import type { ChatStreamStatusKind } from "../../chat/stream.js";
 import {
   createTranscriptMemory,
   TRANSCRIPT_DETAIL_SCOPE,
@@ -66,13 +58,11 @@ const props = defineProps<{
   loadEarlierEnabled: boolean;
   /** Number of loaded messages (`feed.thread.order.length`), not items or rendered rows. */
   loadedMessageCount?: number;
-  messageCount?: string;
   generatingLabel?: string | null;
   queuedCount?: number;
   queuedTruncated?: boolean;
   startingAgent?: boolean;
   sessionTitle?: string;
-  streamStatus?: ChatStreamStatusKind;
   processState?: ProcessState | null;
   processPhase?: ProcessPhase | null;
   processElapsed?: string;
@@ -81,7 +71,6 @@ const props = defineProps<{
   processBusy?: boolean;
   waiting?: boolean;
   todos?: readonly NormalizedTodo[];
-  contextSnapshot?: ContextSnapshot | null;
   approvalCount?: number;
   questionViewForPart?: (part: ChatMessagePartView, messageID: string) => InlineQuestionView | null;
 }>();
@@ -127,16 +116,6 @@ const queueButtonText = computed(() => {
   if (status === null || status.count === 0) return "";
   return `· ${status.count}${status.truncated ? "+" : ""} queued`;
 });
-const liveState = computed(() => {
-  if (props.streamStatus === "live") return "live";
-  if (props.streamStatus === "paused") return "paused";
-  return "starting";
-});
-const liveLabel = computed(() => {
-  if (props.streamStatus === "live") return "Live";
-  if (props.streamStatus === "paused") return "Paused";
-  return "Connecting";
-});
 const hasProcess = computed(() => props.processState !== undefined && props.processState !== null);
 const processStarting = computed(
   () => hasProcess.value && props.processState === "starting" && props.processPhase !== "stopping",
@@ -180,17 +159,6 @@ const planCounts = computed(() => {
 });
 const planLabel = computed(() => `Plan ${planCounts.value.completed}/${planCounts.value.total}`);
 const hasPlan = computed(() => (props.todos ?? []).length > 0);
-const contextPercent = computed(() => contextMeterPercent(props.contextSnapshot ?? null));
-const contextState = computed(() => contextStateClass(props.contextSnapshot ?? null));
-const contextLabel = computed(() => contextChipLabel(props.contextSnapshot ?? null));
-const contextDetailText = computed(() => contextDetail(props.contextSnapshot ?? null));
-const contextTitle = computed(() =>
-  props.contextSnapshot === null || props.contextSnapshot === undefined
-    ? undefined
-    : contextDetailText.value === "—"
-      ? undefined
-      : contextDetailText.value,
-);
 const transcriptMemoryKey = computed(() => scrollMemoryKey(props.workspaceKey, props.sessionId));
 const transcriptMemory = shallowRef<TranscriptMemory>(
   createTranscriptMemory(transcriptMemoryKey.value),
@@ -1234,22 +1202,6 @@ defineExpose({
         <span v-if="sessionId !== null" class="mono" data-chat-session-id :title="sessionId">{{
           sessionShortId
         }}</span>
-        <span
-          class="chat-live"
-          :data-state="liveState"
-          data-chat-live
-          role="status"
-          aria-live="polite"
-        >
-          {{ liveLabel }}
-        </span>
-        <span
-          v-if="messageCount !== undefined && messageCount.length > 0"
-          class="caption"
-          data-chat-message-count
-        >
-          {{ messageCount }}
-        </span>
       </div>
       <div class="chat-thread__chips">
         <span
@@ -1296,38 +1248,6 @@ defineExpose({
           @click="emit('open-context', 'plan')"
         >
           <AppIcon name="activity" /><span>{{ planLabel }}</span>
-        </button>
-        <button
-          class="btn btn-ghost btn-sm chat-context-chip"
-          :class="{
-            'chat-meta-placeholder': contextSnapshot === null || contextSnapshot === undefined,
-          }"
-          :aria-hidden="contextSnapshot === null || contextSnapshot === undefined"
-          type="button"
-          data-chat-context-chip
-          aria-controls="chat-context-usage"
-          :data-state="contextState"
-          :title="contextTitle"
-          @click="emit('open-context', 'context')"
-        >
-          <AppIcon name="gauge" /><span>{{ contextLabel }}</span>
-          <span class="sr-only">{{ contextDetailText }}</span>
-          <!-- biome-ignore lint/a11y/useSemanticElements: keep the legacy meter markup and classes -->
-          <span
-            class="chat-context-chip__meter"
-            role="meter"
-            aria-label="Context usage"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            :aria-valuenow="contextPercent"
-            :aria-valuetext="contextLabel"
-          >
-            <span
-              class="chat-context-chip__fill"
-              :style="{ width: `${contextPercent}%` }"
-              aria-hidden="true"
-            />
-          </span>
         </button>
       </div>
     </div>

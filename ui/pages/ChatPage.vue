@@ -19,7 +19,6 @@ import {
   imageGateFromView,
   imagePollDelay,
   isHiddenSyntheticTextPart,
-  messageCountLabel,
   normalizeAttachments,
   normalizeHandoffMeta,
   safeAttachmentUrl,
@@ -2080,9 +2079,6 @@ const threadItems = computed<ChatThreadItem[]>(() => {
     buildNoticeTimeline(items, { historyComplete: historyCursor.value === null }),
   );
 });
-const messageCountText = computed(() =>
-  messageCountLabel(feed.thread.order.length, historyCursor.value === null),
-);
 const activeSession = computed(() => {
   const sessionID = routeState.session.value;
   if (sessionID === null) return undefined;
@@ -2094,7 +2090,6 @@ const sessionTitle = computed(() => {
   const session = activeSession.value;
   return session === undefined ? `Session ${sessionID.slice(0, 8)}` : chatSessionLabel(session);
 });
-const sessionSnapshot = computed(() => contextStore.snapshotFor(routeState.session.value));
 const sessionTodos = computed(() => contextStore.todosFor(routeState.session.value)?.todos ?? []);
 const sessionWaiting = computed(() => {
   promptsStore.revision;
@@ -2464,7 +2459,7 @@ onBeforeUnmount(() => {
           >
             <AppIcon name="plus" />
           </button>
-          <span class="chat-runtime status" :data-status="chatStream.status.value">
+          <span class="chat-runtime status" :data-state="chatStream.status.value">
             {{
               chatStream.status.value === "paused"
                 ? "Paused"
@@ -2494,16 +2489,13 @@ onBeforeUnmount(() => {
           :process-history-href="processHistoryHref"
           :process-busy="processBusy"
           :load-earlier-enabled="historyCursor !== null"
-          :message-count="messageCountText"
           :generating-label="generatingLabel"
           :queued-count="turnQueuedCount"
           :queued-truncated="turnQueuedTruncated"
           :starting-agent="startingAgent"
           :session-title="sessionTitle"
-          :stream-status="chatStream.status.value"
           :waiting="sessionWaiting"
           :todos="sessionTodos"
-          :context-snapshot="sessionSnapshot"
           :approval-count="sshApprovalCount"
           :question-view-for-part="inlineQuestionView"
           @load-earlier="loadEarlier"

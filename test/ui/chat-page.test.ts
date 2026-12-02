@@ -800,19 +800,15 @@ describe("ChatPage read-only shell", () => {
     expect(meta.find("[data-chat-session-title]").text()).toBe("Session one");
     expect(meta.find("[data-chat-session-id]").text()).toBe("s1");
     expect(meta.find("[data-chat-session-id]").attributes("title")).toBe("s1");
-    expect(meta.find("[data-chat-live]").text()).toBe("Live");
-    expect(meta.find("[data-chat-live]").attributes("data-state")).toBe("live");
-    expect(meta.find("[data-chat-message-count]").text()).toBe("2 messages");
+    expect(meta.find("[data-chat-live]").exists()).toBe(false);
+    expect(meta.find("[data-chat-message-count]").exists()).toBe(false);
+    expect(meta.find("[data-chat-context-chip]").exists()).toBe(false);
     expect(meta.find("[data-chat-waiting]").text()).toContain("Waiting for you");
     expect(meta.find("[data-chat-plan-chip]").text()).toContain("Plan 1/2");
-    expect(meta.find("[data-chat-context-chip]").text()).toContain("Context 10%");
-    expect(
-      meta.find("[data-chat-context-chip] .chat-context-chip__meter").attributes("aria-valuenow"),
-    ).toBe("10");
     wrapper.unmount();
   });
 
-  it("opens the context rail from the context and plan chips", async () => {
+  it("opens the context rail from the plan chip", async () => {
     const { wrapper } = await mountChat("/chat?app=alpha&project=p&session=s1", {
       todos: [{ content: "Fixture plan step", status: "in_progress", priority: "high" }],
     });
@@ -820,17 +816,13 @@ describe("ChatPage read-only shell", () => {
     const shell = wrapper.find("#chat-shell");
     expect(shell.attributes("data-chat-context")).toBe("closed");
 
-    await wrapper.find("[data-chat-context-chip]").trigger("click");
+    await wrapper.find("[data-chat-plan-chip]").trigger("click");
     await flushPromises();
     expect(shell.attributes("data-chat-context")).toBe("open");
 
     await wrapper.find("[data-chat-context-close]").trigger("click");
     await flushPromises();
     expect(shell.attributes("data-chat-context")).toBe("closed");
-
-    await wrapper.find("[data-chat-plan-chip]").trigger("click");
-    await flushPromises();
-    expect(shell.attributes("data-chat-context")).toBe("open");
     wrapper.unmount();
   });
 

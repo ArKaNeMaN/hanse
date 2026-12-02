@@ -4176,6 +4176,20 @@
     flex: none;
   }
 
+  .chat-runtime[data-state="live"] {
+    --status-ink: var(--success);
+  }
+
+  .chat-runtime[data-state="paused"],
+  .chat-runtime[data-state="stopped"] {
+    --status-ink: var(--danger);
+  }
+
+  .chat-runtime[data-state="connecting"],
+  .chat-runtime[data-state="reconnecting"] {
+    --status-ink: var(--warning);
+  }
+
   .chat-thread__meta {
     display: flex;
     flex-wrap: wrap;

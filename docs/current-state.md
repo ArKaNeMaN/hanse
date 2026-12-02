@@ -995,11 +995,11 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `auto:false`, returning `202`. Both routes are human-only. A missing model limit degrades to a
   token count. Auto-compaction is off by default, 80% when enabled, idle-only, top-level-only, with
   hysteresis, an ineffective latch, and a failure cooldown. opencode's built-in overflow compaction
-  remains enabled. The chat thread meta has a context chip and the context rail has a meter,
-  auto-compaction state, and `Compact now`; the coordinator keeps one extra opencode SSE connection
-  per running app. After each `step-finish` the monitor fans the refreshed snapshot out to open
-  browser streams as a `context.updated` frame, so the chip and meter move during a busy turn
-  without an extra request per step; the HTTP snapshot remains the initial/fallback source.
+  remains enabled. The context rail has the usage meter, auto-compaction state, and `Compact now`;
+  the thread header has no context indicator. The coordinator keeps one extra opencode SSE
+  connection per running app. After each `step-finish` the monitor fans the refreshed snapshot out to
+  open browser streams as a `context.updated` frame, so the meter moves during a busy turn without an
+  extra request per step; the HTTP snapshot remains the initial/fallback source.
   Sessions are hydrated lazily, and a coordinator restart resumes monitors for still-running
   instances.
 - The app-level SSE (`GET /api/apps/:app/events`) carries typed frames
@@ -1048,7 +1048,7 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   row; it is a client-only derivation from the session tree and the live status map, with no API or
   wire-status change, and `Waiting for you`/waiting still wins. Elapsed time freezes while waiting
   and resets on idle. Inline questions in the feed gate the composer and show `Waiting for you`; the
-  top-bar/per-session counts include them. `Paused` stays in the connection chip.
+  per-session counts include them. `Paused` stays in the connection chip.
 - Upstream `session.error` is projected with a 2000-char first-line message (stack traces are
   dropped) and deduplicated per attempt (`session.status: busy` resets the dedupe). The client inserts
   an `Agent error` card into the feed, marks the active and queued prompts `Failed`, drops them from
@@ -1220,11 +1220,13 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   - The session **Plan** panel shows opencode's Todo list in the context rail (with a `Plan N/M`
     chip below 1360), updates on `todo.updated`, and is read-only. It is hidden until the session
     renders its first Todo. v2 saved permissions are listed and revocable in the context rail.
-    The context rail's **Last handoff** block shows only the most recently updated handoff and keeps
-    the inbox link; the page payload is polled every 5 s so handoffs created or answered elsewhere
-    appear without a reload.
-  - A top-bar stamp/count surfaces requests waiting in other sessions of the same app, with
-    per-session flags in the sessions rail. Policy warnings from `/prompts` render as a banner/chip;
+    The context rail's **Application** block shows the project and app as one slash-separated line
+    with the runtime status opposite its overline; it has no folder path or shortcuts block. The
+    **Last handoff** block shows only the most recently updated handoff and keeps the inbox link, and
+    it is hidden entirely when the app has no handoff; the page payload is polled every 5 s so
+    handoffs created or answered elsewhere appear without a reload.
+  - Requests waiting in other sessions of the same app are flagged per-session in the sessions rail
+    (there is no top-bar queue button). Policy warnings from `/prompts` render as a banner/chip;
     `policy_unverified:` verification diagnostics are filtered out (0025).
 - API for prompts, Todo, and events (human-only; agent principals get `403`):
   `GET /api/apps/:app/prompts`, `POST /api/apps/:app/questions/:id/reply|reject`,

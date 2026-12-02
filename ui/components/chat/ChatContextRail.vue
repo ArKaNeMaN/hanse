@@ -140,17 +140,18 @@ function requestRevoke(id: string): void {
 
     <div class="chat-context__body">
       <section class="chat-context__section" aria-labelledby="context-app-title">
-        <p class="overline">Application</p>
         <div class="summary-row">
-          <h2 class="h3" id="context-app-title">{{ view.app.appKey }}</h2>
+          <p class="overline">Application</p>
           <span class="status" :data-state="view.runtime.state">
             {{ view.runtime.state }}
           </span>
         </div>
-        <a class="small" :href="`/projects/${encodeURIComponent(view.app.projectId)}`">
-          {{ view.app.projectName }}
-        </a>
-        <p class="mono">{{ view.app.folder }}</p>
+        <h2 class="h3" id="context-app-title">
+          <a :href="`/projects/${encodeURIComponent(view.app.projectId)}`">{{
+            view.app.projectName
+          }}</a>
+          / {{ view.app.appKey }}
+        </h2>
         <div class="cluster">
           <a
             class="btn btn-secondary btn-sm"
@@ -436,23 +437,6 @@ function requestRevoke(id: string): void {
           </div>
         </section>
       </div>
-
-      <hr class="rule">
-      <section class="chat-context__section" aria-labelledby="context-shortcuts-title">
-        <p class="overline" id="context-shortcuts-title">Shortcuts</p>
-        <div class="cluster">
-          <a class="btn btn-ghost btn-sm" :href="view.links.handoffs">Handoff inbox</a>
-          <a
-            class="btn btn-ghost btn-sm"
-            :href="`/projects/${encodeURIComponent(view.app.projectId)}`"
-          >
-            Project
-          </a>
-          <a class="btn btn-ghost btn-sm" :href="view.links.ide" target="_blank" rel="noreferrer">
-            IDE
-          </a>
-        </div>
-      </section>
     </div>
   </aside>
 </template>

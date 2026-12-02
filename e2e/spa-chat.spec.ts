@@ -119,12 +119,11 @@ test("the server document has no chrome seed and the client mounts the chat topb
   expect(boot).not.toHaveProperty("initialSession");
   expect(JSON.stringify(boot)).not.toContain("session=");
 
-  // After Vue mounts, the chat topbar set is present with zeroed counters.
+  // After Vue mounts, the chat topbar set is present without the queue or IDE buttons.
   await expect(page.locator("#sidebar-nav")).toHaveAttribute("data-nav-id", "none");
   await expect(page.locator("#chat-shell")).toHaveCount(1);
-  await expect(page.locator("#chat-input-needed")).toHaveCount(1);
-  await expect(page.locator("#chat-input-needed")).toBeHidden();
-  await expect(page.locator("#chat-input-needed-count")).toHaveText("0");
+  await expect(page.locator("#chat-input-needed")).toHaveCount(0);
+  await expect(page.locator(".topbar__actions a")).toHaveCount(0);
   await expect(page.locator("#chat-policy-chip")).toHaveCount(1);
   await expect(page.locator("#chat-policy-chip")).toBeVisible();
   await expect(page.locator("[data-chat-context-toggle]")).toBeVisible();
@@ -897,7 +896,6 @@ test("SPA render session scrolls cleanly at 390/1440 in light and dark", async (
         node.scrollTop = node.scrollHeight;
         node.dispatchEvent(new Event("scroll"));
       });
-      await expect(page.locator("[data-chat-message-count]")).toBeVisible();
       await page.locator("#chat-scroll table").scrollIntoViewIfNeeded();
       await page.screenshot({
         path: `test-results/chat-render-${width}-${theme}.png`,
@@ -1447,9 +1445,9 @@ test("SPA session meta and inline approvals hold at 1440 and 390 light", async (
     await expect(meta.locator("[data-chat-session-title]")).toHaveText("E2E alpha session");
     await expect(meta.locator("[data-chat-session-id]")).toHaveText("ses_e2ea");
     await expect(meta.locator("[data-chat-session-id]")).toHaveAttribute("title", "ses_e2ealpha");
-    await expect(meta.locator("[data-chat-live]")).toHaveText(/Live|Paused|Connecting/);
-    await expect(meta.locator("[data-chat-message-count]")).toBeVisible();
-    await expect(meta.locator("[data-chat-context-chip]")).toContainText("Context");
+    await expect(meta.locator("[data-chat-live]")).toHaveCount(0);
+    await expect(meta.locator("[data-chat-message-count]")).toHaveCount(0);
+    await expect(meta.locator("[data-chat-context-chip]")).toHaveCount(0);
     await expect(meta.locator("[data-chat-plan-chip]")).toContainText("Plan 1/2");
 
     const approvals = page.locator(".chat-thread [data-chat-ssh-approvals]");

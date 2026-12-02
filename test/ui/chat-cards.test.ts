@@ -5,7 +5,6 @@ import ChatGeneratingRow from "../../ui/components/chat/ChatGeneratingRow.vue";
 import ChatImageGate from "../../ui/components/chat/ChatImageGate.vue";
 import ChatImageWarning from "../../ui/components/chat/ChatImageWarning.vue";
 import ChatNoticeRow from "../../ui/components/chat/ChatNoticeRow.vue";
-import ChatThread from "../../ui/components/chat/ChatThread.vue";
 import HandoffCard from "../../ui/components/chat/HandoffCard.vue";
 import OmoCard from "../../ui/components/chat/OmoCard.vue";
 
@@ -189,30 +188,11 @@ describe("chat cards", () => {
     wrapper.unmount();
   });
 
-  it("renders the decorative generation row and message count", async () => {
+  it("renders the generation row", async () => {
     const row = mount(ChatGeneratingRow, { props: { label: "Working" } });
     await nextTick();
     expect(row.find("[data-chat-generating-label]").text()).toBe("Working");
     row.unmount();
-
-    const thread = mount(ChatThread, {
-      props: {
-        items: [],
-        sessionId: "s1",
-        workspaceKey: "alpha:p",
-        revision: 0,
-        loading: false,
-        loadingEarlier: false,
-        error: null,
-        empty: false,
-        stopped: false,
-        loadEarlierEnabled: false,
-        messageCount: "12 messages",
-      },
-    });
-    await nextTick();
-    expect(thread.find("[data-chat-message-count]").text()).toBe("12 messages");
-    thread.unmount();
   });
 
   it("renders the cold-start image gate and emits its build action", async () => {
