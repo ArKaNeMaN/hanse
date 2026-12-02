@@ -59,7 +59,7 @@ describe("chat app menu", () => {
     wrapper.unmount();
   });
 
-  it("renders project, handoff, IDE, and application links plus the head session action", async () => {
+  it("renders project, IDE, and application links plus the head session action", async () => {
     const { wrapper } = await mountChat("/chat?app=alpha&project=p&session=s1", {
       appOptions: APP_OPTIONS,
     });
@@ -69,8 +69,9 @@ describe("chat app menu", () => {
     expect(rail.exists()).toBe(true);
     expect(rail.find('a[href="/projects/p"]').exists()).toBe(true);
     expect(rail.find('a[href="/projects/p/apps/alpha"]').exists()).toBe(true);
-    expect(rail.find('a[href="/handoffs?q=alpha"]').exists()).toBe(true);
     expect(rail.find('a[href="/ide/?folder=%2Fworkspace%2Fp%2Fapps%2Falpha"]').exists()).toBe(true);
+    expect(rail.find('a[href="/handoffs?q=alpha"]').exists()).toBe(false);
+    expect(rail.text()).not.toContain("Shortcuts");
     wrapper.unmount();
   });
 });
