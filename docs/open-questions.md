@@ -1,5 +1,25 @@
 # Open questions
 
+> Stage: `0052-agent-file-delivery`. Owner decisions were collected on 2026-12-01. There are no open
+> items for this stage.
+
+## Stage `0052-agent-file-delivery` - resolved owner decisions
+
+1. **Per-file limit** - 500 MiB.
+2. **Quota** - keep the existing shared 5 GiB per-app attachment quota; agent files count against it.
+3. **File types** - any file; non-images are opaque downloads, only the four safe image MIME types are
+   served inline.
+4. **Store** - reuse `agent-media` under the app-writable agents root; the existing self-tamper
+   residual risk is accepted for this stage.
+5. **Staged cleanup** - remove a copied `send_file` that never binds to a message after 24 hours; keep
+   `show_image` staged behavior unchanged.
+6. **Range** - no Range/resumable download in v1.
+7. **Tool name** - `send_file`, exposed as `hanse_send_file`.
+8. **Large safe images** - inline preview only up to 20 MiB; a larger safe image is forced to the
+   compact file card and `content-disposition: attachment` (decided 2026-12-01 after design review M5).
+9. **Delivery cycle** - the owner authorized design, design review, owner questions, plan, plan review,
+   implementation, record, and commit.
+
 > Stage: `0050-mermaid-sandbox` (variant B). Owner decisions were collected on 2026-11-20 after
 > variant A hit the 8-round design-review limit. There are no open items for this stage.
 

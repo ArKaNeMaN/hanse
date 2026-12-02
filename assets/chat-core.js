@@ -501,11 +501,14 @@ export function attachmentViewFromFilePart(value) {
   const name =
     asString(data.filename) ?? asString(data.name) ?? asString(metadata.name) ?? "";
   const kind =
-    mime.length > 0
-      ? attachmentKindForMime(mime)
-      : ATTACHMENT_KINDS.has(metadata.kind)
-        ? metadata.kind
-        : "file";
+    metadata.origin === "agent" && ATTACHMENT_KINDS.has(metadata.kind)
+      ? metadata.kind
+      : mime.length > 0
+        ? attachmentKindForMime(mime)
+        : ATTACHMENT_KINDS.has(metadata.kind)
+          ? metadata.kind
+          : "file";
+  const inline = metadata.inline === undefined ? true : metadata.inline === true;
   return normalizeAttachment({
     id,
     name,
@@ -515,7 +518,7 @@ export function attachmentViewFromFilePart(value) {
     mode: metadata.mode,
     state: metadata.state ?? "sent",
     downloadURL,
-    inline: true,
+    inline,
     caption: metadata.caption,
     origin: metadata.origin,
   });
@@ -2634,6 +2637,8 @@ export function isHanseTool(tool) {
 }
 
 const HANSE_TOOL_LABELS = {
+  show_image: "Show image",
+  send_file: "Send file",
   ssh_exec: "SSH exec",
   ssh_upload: "SSH upload",
   ssh_download: "SSH download",

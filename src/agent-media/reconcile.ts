@@ -11,7 +11,11 @@ import {
   markAgentMediaMissing,
   removeStagedAgentMedia,
 } from "./store.js";
-import { AGENT_MEDIA_ORPHAN_AGE_MS, AGENT_MEDIA_STALE_RESERVATION_MS } from "./types.js";
+import {
+  AGENT_FILE_STAGED_TTL_MS,
+  AGENT_MEDIA_ORPHAN_AGE_MS,
+  AGENT_MEDIA_STALE_RESERVATION_MS,
+} from "./types.js";
 
 export interface ReconcileAgentMediaOptions {
   db: SqliteDatabase;
@@ -75,9 +79,16 @@ export function reconcileAgentMedia(
 
   for (const row of listStagedAgentMedia(db)) {
     if (active?.has(row.id) === true) continue;
-    if (!startup && now - Date.parse(row.createdAt) < AGENT_MEDIA_STALE_RESERVATION_MS) continue;
     const appRoot = rootById.get(row.appId);
     if (appRoot === undefined) continue;
+    const age = now - Date.parse(row.createdAt);
+    // A non-active staged send_file copy expires after 24 h even when the file is complete.
+    if (row.tool === "send_file" && age >= AGENT_FILE_STAGED_TTL_MS) {
+      removeStagedAgentMedia(db, appRoot, row);
+      repaired += 1;
+      continue;
+    }
+    if (!startup && age < AGENT_MEDIA_STALE_RESERVATION_MS) continue;
     const final = agentMediaFinalPath(appRoot, row.storedName);
     const finalSize = fileSize(final);
     if (finalSize === row.size) continue;
@@ -90,7 +101,7 @@ export function reconcileAgentMedia(
     for (const row of listAttachedAgentMedia(db, appId)) {
       const size = fileSize(agentMediaFinalPath(appRoot, row.storedName));
       if (size !== row.size) {
-        markAgentMediaMissing(db, row.id, new Date(now).toISOString());
+        markAgentMediaMissing(db, row.appId, row.id, new Date(now).toISOString());
         missing += 1;
       }
     }

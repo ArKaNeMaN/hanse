@@ -1197,4 +1197,17 @@ CREATE TABLE app_memory_samples (
 CREATE INDEX app_memory_samples_sampled_at ON app_memory_samples(sampled_at);
 `,
   },
+  {
+    version: 30,
+    name: "agent-file-delivery",
+    backwardCompatible: true,
+    requiresExclusive: false,
+    sql: `
+-- v30: explicit agent file delivery records the sniffed kind and producing tool
+ALTER TABLE agent_media ADD COLUMN kind TEXT NOT NULL DEFAULT 'image'
+  CHECK (kind IN ('image', 'video', 'pdf', 'file'));
+ALTER TABLE agent_media ADD COLUMN tool TEXT NOT NULL DEFAULT 'show_image'
+  CHECK (tool IN ('show_image', 'send_file'));
+`,
+  },
 ];

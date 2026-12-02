@@ -1,9 +1,9 @@
 import {
-  isShowImageTool,
-  parseShowImageEnvelope,
-  redactShowImagePath,
+  isAgentMediaTool,
+  parseAgentMediaEnvelope,
+  redactAgentMediaPath,
   stripNestedToolDataUrls,
-  syntheticShowImagePart,
+  syntheticAgentMediaPart,
 } from "../agent-media/projection.js";
 import type { AgentMediaAttachResult } from "../agent-media/types.js";
 import type { SqliteDatabase } from "../store/index.js";
@@ -117,11 +117,14 @@ export function createMessageProjector(target: ProjectionTarget): MessageProject
     }
     for (const message of messages) {
       const projectedParts: ProjectablePart[] = [];
+      const originalPartIds = new Set(
+        message.parts.map(partId).filter((id): id is string => id !== undefined),
+      );
       for (let index = 0; index < message.parts.length; index += 1) {
         const part = message.parts[index];
         if (part === undefined) continue;
         stripNestedToolDataUrls(part);
-        redactShowImagePath(part);
+        redactAgentMediaPath(part);
         let projected = part;
         if (part.type === "file") {
           const id = partId(part);
@@ -155,12 +158,12 @@ export function createMessageProjector(target: ProjectionTarget): MessageProject
         if (
           target.agentMedia === undefined ||
           part.type !== "tool" ||
-          !isShowImageTool(typeof part.tool === "string" ? part.tool : undefined) ||
+          !isAgentMediaTool(typeof part.tool === "string" ? part.tool : undefined) ||
           state?.status !== "completed"
         ) {
           continue;
         }
-        const parsed = parseShowImageEnvelope(state.output);
+        const parsed = parseAgentMediaEnvelope(state.output);
         if (parsed === undefined) continue;
         const sessionID =
           typeof part.sessionID === "string" ? part.sessionID : message.info.sessionID;
@@ -174,13 +177,16 @@ export function createMessageProjector(target: ProjectionTarget): MessageProject
           partID,
         );
         if (result.status !== "attached" && result.status !== "missing") continue;
-        const synthetic = syntheticShowImagePart({
+        const synthetic = syntheticAgentMediaPart({
           sessionID,
           messageID: message.info.id,
           view: result.view,
           url: result.view.downloadURL,
         });
-        if (!projectedParts.some((candidate) => candidate.id === synthetic.partID)) {
+        if (
+          !originalPartIds.has(synthetic.partID) &&
+          !projectedParts.some((candidate) => candidate.id === synthetic.partID)
+        ) {
           projectedParts.push(synthetic.part as ProjectablePart);
         }
       }

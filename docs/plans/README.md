@@ -1,5 +1,11 @@
 # Plans
 
+- [0052 - Agent file delivery](./0052-agent-file-delivery.md) - an explicit `send_file` MCP tool for
+  arbitrary agent-to-operator files up to 500 MiB, reusing `agent_media`, the shared 5 GiB quota, the
+  human-only download route, session-bound deletion, a 24-hour staged-file TTL, the synthetic
+  file-part projection, and the existing non-image card; large safe images render inline only to
+  20 MiB. Status: implemented; targeted verification green (journal 0065); design review PASS WITH
+  FIXES (rounds 1-2, findings folded); plan review `momus` OKAY.
 - [0001 - Core coordinator](./0001-core.md) - stages 0.5-8 (state, launcher, queue/lock, identity, MCP, HTTP, secrets, hardening).
 - [0002 - Git workbench](./0002-git-workbench.md) - application page, git status/fetch/update/switch/commit/push, client panel, tests, docs.
 - [0003 - OMO baseline and isolation](./0003-opencode-baseline-and-isolation.md) - discussion draft: OMO baseline, project/app MCP/plugin config, confinement questions.

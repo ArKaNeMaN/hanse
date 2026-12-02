@@ -87,4 +87,42 @@ describe("stage C client attachment modes", () => {
       }),
     ).toBeNull();
   });
+
+  it("prefers an agent-origin kind and inline flag over the MIME-derived kind", () => {
+    expect(
+      attachmentViewFromFilePart({
+        type: "file",
+        data: {
+          type: "file",
+          mime: "image/png",
+          filename: "large.png",
+          url: "/api/apps/app/agent-media/amed_1?project=p1",
+          attachment: {
+            id: "amed_1",
+            size: 25 * 1024 * 1024,
+            mode: "file",
+            kind: "file",
+            inline: false,
+            state: "sent",
+            origin: "agent",
+          },
+        },
+      }),
+    ).toMatchObject({ kind: "file", mode: "file", inline: false, origin: "agent" });
+  });
+
+  it("keeps the MIME-first kind for non-agent parts and defaults inline to true", () => {
+    expect(
+      attachmentViewFromFilePart({
+        type: "file",
+        data: {
+          type: "file",
+          mime: "image/png",
+          filename: "legacy.png",
+          url: "/api/apps/app/attachments/att_1?project=p1",
+          attachment: { id: "att_1", size: 42, mode: "inline", kind: null },
+        },
+      }),
+    ).toMatchObject({ kind: "image", mode: "inline", inline: true });
+  });
 });

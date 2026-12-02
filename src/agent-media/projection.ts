@@ -1,23 +1,24 @@
 import type { AttachmentView } from "../attachments/types.js";
 
 const ID_PATTERN = /^amed_[A-Za-z0-9_-]{10,64}$/;
+const AGENT_MEDIA_TOOLS = new Set(["show_image", "send_file"]);
 
-export function normalizeShowImageToolName(tool: string): string {
+export function normalizeCoordinatorToolName(tool: string): string {
   return tool.startsWith("hanse_") ? tool.slice("hanse_".length) : tool;
 }
 
-export function isShowImageTool(tool: string | undefined): boolean {
-  return tool !== undefined && normalizeShowImageToolName(tool) === "show_image";
+export function isAgentMediaTool(tool: string | undefined): boolean {
+  return tool !== undefined && AGENT_MEDIA_TOOLS.has(normalizeCoordinatorToolName(tool));
 }
 
-/** Parse the explicit show_image tool result, tolerating MCP/content/double-encoded wrappers. */
-export function parseShowImageEnvelope(value: unknown, depth = 0): { id: string } | undefined {
+/** Parse the explicit agent media tool result, tolerating MCP/content/double-encoded wrappers. */
+export function parseAgentMediaEnvelope(value: unknown, depth = 0): { id: string } | undefined {
   if (depth > 4 || value === null || value === undefined) return undefined;
   if (typeof value === "string") {
     const text = value.trim();
     if (text.length === 0) return undefined;
     try {
-      return parseShowImageEnvelope(JSON.parse(text), depth + 1);
+      return parseAgentMediaEnvelope(JSON.parse(text), depth + 1);
     } catch {
       return undefined;
     }
@@ -33,7 +34,7 @@ export function parseShowImageEnvelope(value: unknown, depth = 0): { id: string 
       if (typeof item === "object" && item !== null && !Array.isArray(item)) {
         const content = item as Record<string, unknown>;
         if (content.type === "text" && typeof content.text === "string") {
-          const parsed = parseShowImageEnvelope(content.text, depth + 1);
+          const parsed = parseAgentMediaEnvelope(content.text, depth + 1);
           if (parsed !== undefined) return parsed;
         }
       }
@@ -41,7 +42,7 @@ export function parseShowImageEnvelope(value: unknown, depth = 0): { id: string 
   }
   for (const key of ["text", "output"]) {
     if (typeof record[key] === "string") {
-      const parsed = parseShowImageEnvelope(record[key], depth + 1);
+      const parsed = parseAgentMediaEnvelope(record[key], depth + 1);
       if (parsed !== undefined) return parsed;
     }
   }
@@ -66,9 +67,9 @@ export function stripNestedToolDataUrls(part: Record<string, unknown>): void {
   if (stripped) state.attachmentsTruncated = true;
 }
 
-/** Remove the model-supplied path and echoed path fields from a show_image tool part. */
-export function redactShowImagePath(part: Record<string, unknown>): void {
-  if (!isShowImageTool(typeof part.tool === "string" ? part.tool : undefined)) return;
+/** Remove the model-supplied path and echoed path fields from an agent media tool part. */
+export function redactAgentMediaPath(part: Record<string, unknown>): void {
+  if (!isAgentMediaTool(typeof part.tool === "string" ? part.tool : undefined)) return;
   if (part.title !== undefined) delete part.title;
   const state = asRecord(part.state);
   if (state === undefined) return;
@@ -97,20 +98,20 @@ function redactPathFields(value: Record<string, unknown>): void {
   }
 }
 
-export interface ShowImageSyntheticInput {
+export interface AgentMediaSyntheticInput {
   sessionID: string;
   messageID: string;
   view: AttachmentView;
   url: string;
 }
 
-export interface ShowImageSyntheticPart {
+export interface AgentMediaSyntheticPart {
   partID: string;
   partType: "file";
   part: Record<string, unknown>;
 }
 
-export function syntheticShowImagePart(input: ShowImageSyntheticInput): ShowImageSyntheticPart {
+export function syntheticAgentMediaPart(input: AgentMediaSyntheticInput): AgentMediaSyntheticPart {
   const partID = `prt_${input.view.id}`;
   return {
     partID,
@@ -126,11 +127,11 @@ export function syntheticShowImagePart(input: ShowImageSyntheticInput): ShowImag
       attachment: {
         id: input.view.id,
         size: input.view.size,
-        mode: "inline",
-        kind: "image",
-        inline: true,
+        mode: input.view.mode,
+        kind: input.view.kind,
+        inline: input.view.inline,
         state: input.view.state,
-        origin: "agent",
+        origin: input.view.origin ?? "agent",
         ...(input.view.caption === undefined ? {} : { caption: input.view.caption }),
       },
     },

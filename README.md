@@ -48,7 +48,8 @@ and requirements) to each other through the coordinator - like independent teams
   terminal veto, and a **Rebuild only** chat action.
 - Integrated chat with agents: sessions, messages, SSE updates, tool-call/diff rendering,
   operator and agent images rendered large, and a native-dialog lightbox. Agents publish an image
-  explicitly through the `show_image` MCP tool; tool attachments are never mirrored automatically.
+  explicitly through the `show_image` MCP tool or send an arbitrary file up to 500 MiB through the
+  `send_file` MCP tool; tool attachments are never mirrored automatically.
 - Mermaid fences in chat, handoff, and skill Markdown render as inert images through a hidden
   sandboxed iframe (`allow-scripts`, hashed CSP, no parent or network access); the main client bundle
   does not import Mermaid.

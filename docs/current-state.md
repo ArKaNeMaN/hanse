@@ -772,7 +772,7 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   order; migrations v10 (applied settings/profile state), v11 (deletion markers), v12 (skills),
   v13 (skill bundles), v14 (session-bound handoffs, reply routing, and handoff policy), and v15
   (chat drafts, session state, and pending sends) and v16 (file-only attachments and deliveries)
-  follow. The current schema versions are `[1..29]` (v17 adds handoff message-id lookup indexes;
+  follow. The current schema versions are `[1..30]` (v17 adds handoff message-id lookup indexes;
   v18 adds agent image validity; v19 adds the global custom model provider registry; v20 adds the
   process-rule hash, runtime epoch/exit fields, and the session resume/notice tables; v21 adds
   `agent_media` for agent-published chat images; v22 adds the handoff-thread header fields, ordered
@@ -786,7 +786,7 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `handoffs.target_project_id` and `handoffs.grant_id` snapshot columns, and the target-project
   indexes; v29 adds `app_memory_samples` for 30-second container memory samples with 72-hour
   retention, a composite `(app_id, sampled_at)` primary key, and a `sampled_at` index for the hourly
-  prune).
+  prune; v30 adds `agent_media.kind` and `agent_media.tool` for explicit agent file delivery).
 - Live on `deployment-host` (`sha-e2d89a2`): a temporary SSH target pinned and authenticated, an approval was
   approved, `echo QA_OK` and a 65 s `sleep` succeeded, upload/download round-tripped, a real
   `opencode` turn called `hanse_ssh_exec` and received the result after 65 s, and audit rows survived
@@ -1172,6 +1172,15 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   automatically, and the deprecated legacy session SSE route only strips nested data URLs. Chat
   images (operator and agent) render large in a single column and open in a native-dialog
   lightbox; the `show_image` tool card is a compact action card.
+- Agent files (plan 0052): an app agent calls the non-master `send_file` MCP tool with the same path
+  roots as `show_image` (`appDir`, `<appRoot>/tmp`, `<appRoot>/attachments`). The coordinator streams
+  a copy into the same `<appRoot>/agent-media` store, records the sniffed `kind` and `tool`, returns a
+  small media id, and binds it to the assistant message live/history as a synthetic `file` part. Any
+  type is accepted up to 500 MiB; files share the 5 GiB per-app quota and are deleted with the
+  session, app, or project. A staged copy that never binds is removed after 24 h. Only
+  PNG/JPEG/GIF/WebP at or below 20 MiB render inline; every other file (including a larger safe
+  image) is a compact card with `content-disposition: attachment`. The download route is the existing
+  human-only `GET|HEAD /api/apps/:app/agent-media/:id`; no Range.
 - Inline prompt media (plan 0046): a user-turn `file` part whose declared MIME is PNG/JPEG/GIF/WebP
   and whose URL is a strict base64 data URL of 1 byte..20 MiB is projected in history and live to a
   same-origin inline route, so a tool-created subagent prompt image renders as an attachment card

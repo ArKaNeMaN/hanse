@@ -30,6 +30,21 @@ export const SHOW_IMAGE_TOOL = {
   },
 };
 
+export const SEND_FILE_TOOL = {
+  name: "send_file",
+  description:
+    "Send one file to the operator in this chat. Use only when the operator should receive the file itself, not for routine reading or analysis. The path must be a real file inside the application workspace or its runtime temp/attachments roots. Save the file there first; a tool attachment or a container /tmp path is not readable. A literal leading $TMPDIR/ is expanded to the app runtime temp directory; no other shell expansion is performed. Accepts any file type up to 500 MiB. Returns a media id; the operator sees a downloadable file card, not the bytes.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      path: { type: "string", minLength: 1, maxLength: 2048 },
+      caption: { type: "string", minLength: 1, maxLength: 200 },
+    },
+    required: ["path"],
+    additionalProperties: false,
+  },
+};
+
 export const SSH_TOOLS = [
   {
     name: "ssh_list_hosts",
@@ -187,8 +202,9 @@ export async function handleRpcAsync(
       ...SSH_TOOLS,
       ...(options.agentsHome !== undefined &&
       options.manager !== undefined &&
-      options.getProjects !== undefined
-        ? [SHOW_IMAGE_TOOL]
+      options.getProjects !== undefined &&
+      options.db !== undefined
+        ? [SHOW_IMAGE_TOOL, SEND_FILE_TOOL]
         : []),
       ...(options.skills !== undefined && options.db !== undefined ? APP_SKILL_TOOLS : []),
       ...(options.previews !== undefined ? PREVIEW_TOOLS : []),
@@ -204,7 +220,12 @@ export async function handleRpcAsync(
   }
   const params = request.params ?? {};
   const name = typeof params.name === "string" ? params.name : "";
-  if (name === "show_image") {
+  if (name === "show_image" || name === "send_file") {
+    const isFile = name === "send_file";
+    const unavailableCode = isFile ? "file_unavailable" : "image_unavailable";
+    const unavailableMessage = isFile
+      ? "file delivery is not configured"
+      : "image display is not configured";
     if (
       options.agentsHome === undefined ||
       options.manager === undefined ||
@@ -214,11 +235,7 @@ export async function handleRpcAsync(
       return {
         jsonrpc: "2.0",
         id,
-        result: textResult({
-          ok: false,
-          code: "image_unavailable",
-          message: "image display is not configured",
-        }),
+        result: textResult({ ok: false, code: unavailableCode, message: unavailableMessage }),
       };
     }
     const found = findApp({ getProjects: options.getProjects }, agent.projectId, agent.appKey);
@@ -226,11 +243,7 @@ export async function handleRpcAsync(
       return {
         jsonrpc: "2.0",
         id,
-        result: textResult({
-          ok: false,
-          code: "image_unavailable",
-          message: "application not found",
-        }),
+        result: textResult({ ok: false, code: unavailableCode, message: "application not found" }),
       };
     }
     const rawArgs = params.arguments;
@@ -238,7 +251,7 @@ export async function handleRpcAsync(
       typeof rawArgs === "object" && rawArgs !== null && !Array.isArray(rawArgs)
         ? (rawArgs as Record<string, unknown>)
         : {};
-    const service = new AgentMediaService(options.db, {
+    const media = new AgentMediaService(options.db, {
       appId: found.app.id,
       projectId: found.project.id,
       appKey: found.app.appKey,
@@ -248,10 +261,11 @@ export async function handleRpcAsync(
       pathMode: options.manager.attachmentsPathMode() === "host" ? "runner" : "supervisor",
     });
     const caption = typeof args.caption === "string" ? args.caption : undefined;
-    const result = await service.showImage({
+    const input = {
       path: typeof args.path === "string" ? args.path : "",
       ...(caption === undefined ? {} : { caption }),
-    });
+    };
+    const result = isFile ? await media.sendFile(input) : await media.showImage(input);
     return { jsonrpc: "2.0", id, result: textResult(result) };
   }
   if (isPreviewToolName(name)) {

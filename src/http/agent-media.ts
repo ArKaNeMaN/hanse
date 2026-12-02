@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { openAgentMediaFile } from "../agent-media/paths.js";
 import { AgentMediaService } from "../agent-media/service.js";
 import { markAgentMediaMissing, readAgentMedia } from "../agent-media/store.js";
+import { MAX_AGENT_IMAGE_BYTES } from "../agent-media/types.js";
 import { isInlineSafeMime } from "../attachments/mime.js";
 import { encodeContentDisposition } from "../attachments/names.js";
 import { appStateRoot } from "../attachments/paths.js";
@@ -89,22 +90,23 @@ export async function handleAgentMediaDownload(
   }
   const found = findApp(deps, projectParam(httpRequest), decode(match[1] ?? ""));
   if (found === undefined || deps.agentsHome === undefined) {
-    json(response, 404, { error: "image not found", code: "agent_media_not_found" });
+    json(response, 404, { error: "file not found", code: "agent_media_not_found" });
     return;
   }
   const appRoot = appStateRoot(deps.agentsHome, found.project.id, found.app.appKey);
   const row = readAgentMedia(deps.db, found.app.id, decode(match[2] ?? ""));
   if (row === undefined || row.state !== "attached") {
-    json(response, 404, { error: "image not found", code: "agent_media_not_found" });
+    json(response, 404, { error: "file not found", code: "agent_media_not_found" });
     return;
   }
   const opened = openAgentMediaFile(appRoot, row);
   if (opened === undefined) {
-    markAgentMediaMissing(deps.db, row.id, new Date().toISOString());
-    json(response, 404, { error: "image not found", code: "agent_media_not_found" });
+    markAgentMediaMissing(deps.db, found.app.id, row.id, new Date().toISOString());
+    json(response, 404, { error: "file not found", code: "agent_media_not_found" });
     return;
   }
-  const disposition = isInlineSafeMime(row.mime) ? "inline" : "attachment";
+  const disposition =
+    isInlineSafeMime(row.mime) && row.size <= MAX_AGENT_IMAGE_BYTES ? "inline" : "attachment";
   response.writeHead(200, {
     "content-type": row.mime,
     "content-length": String(opened.size),

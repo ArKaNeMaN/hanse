@@ -1,10 +1,10 @@
 import {
-  isShowImageTool,
-  parseShowImageEnvelope,
-  redactShowImagePath,
-  type ShowImageSyntheticPart,
+  type AgentMediaSyntheticPart,
+  isAgentMediaTool,
+  parseAgentMediaEnvelope,
+  redactAgentMediaPath,
   stripNestedToolDataUrls,
-  syntheticShowImagePart,
+  syntheticAgentMediaPart,
 } from "../agent-media/projection.js";
 import { appStreamBudget, type RawStreamBudget } from "../attachments/budget.js";
 import type { AgentMediaProjector, EventAttachmentResolver } from "../attachments/projection.js";
@@ -1446,7 +1446,7 @@ export class EventProjector {
   private readonly handoffs: HandoffEventResolver | undefined;
   private readonly appId: string | undefined;
   private readonly agentMedia: AgentMediaProjector | undefined;
-  private readonly syntheticShowImages = new Set<string>();
+  private readonly syntheticAgentMediaParts = new Set<string>();
   private readonly eventIds = new Set<string>();
   private readonly askedKeys = new Set<string>();
   private readonly partTypes = new Map<string, PartType>();
@@ -1851,14 +1851,14 @@ export class EventProjector {
     ) {
       return [];
     }
-    const synthetic = this.attachShowImage(part, rawPartType, partID, sessionID, messageID);
+    const synthetic = this.attachAgentMedia(part, rawPartType, partID, sessionID, messageID);
     if (!this.shouldForwardSnapshot(part, rawPartType, partID)) {
       return synthetic === undefined
         ? []
-        : [this.syntheticShowImageEvent(sessionID, messageID, synthetic)];
+        : [this.syntheticAgentMediaEvent(sessionID, messageID, synthetic)];
     }
     stripNestedToolDataUrls(part);
-    redactShowImagePath(part);
+    redactAgentMediaPath(part);
 
     const sourcePart =
       rawPartType === "file" && this.attachments !== undefined
@@ -1899,42 +1899,42 @@ export class EventProjector {
         },
       ];
       if (synthetic !== undefined)
-        output.push(this.syntheticShowImageEvent(sessionID, messageID, synthetic));
+        output.push(this.syntheticAgentMediaEvent(sessionID, messageID, synthetic));
       return output;
     }
     if (synthetic === undefined) return [event];
-    return [event, this.syntheticShowImageEvent(sessionID, messageID, synthetic)];
+    return [event, this.syntheticAgentMediaEvent(sessionID, messageID, synthetic)];
   }
 
-  private attachShowImage(
+  private attachAgentMedia(
     part: Record<string, unknown>,
     rawPartType: PartType,
     partID: string,
     sessionID: string,
     messageID: string,
-  ): ShowImageSyntheticPart | undefined {
+  ): AgentMediaSyntheticPart | undefined {
     if (
       rawPartType !== "tool" ||
       this.appId === undefined ||
       this.agentMedia === undefined ||
-      !isShowImageTool(asString(part.tool))
+      !isAgentMediaTool(asString(part.tool))
     ) {
       return undefined;
     }
     const state = asRecord(part.state);
     if (state === undefined || state.status !== "completed") return undefined;
-    const parsed = parseShowImageEnvelope(state.output);
+    const parsed = parseAgentMediaEnvelope(state.output);
     if (parsed === undefined) return undefined;
     const result = this.agentMedia.attach(this.appId, parsed.id, sessionID, messageID, partID);
     if (result.status !== "attached" && result.status !== "missing") return undefined;
     const key = `${messageID}:${parsed.id}`;
-    if (this.syntheticShowImages.has(key)) return undefined;
-    this.syntheticShowImages.add(key);
-    if (this.syntheticShowImages.size > 1_000) {
-      const oldest = this.syntheticShowImages.values().next();
-      if (!oldest.done) this.syntheticShowImages.delete(oldest.value);
+    if (this.syntheticAgentMediaParts.has(key)) return undefined;
+    this.syntheticAgentMediaParts.add(key);
+    if (this.syntheticAgentMediaParts.size > 1_000) {
+      const oldest = this.syntheticAgentMediaParts.values().next();
+      if (!oldest.done) this.syntheticAgentMediaParts.delete(oldest.value);
     }
-    return syntheticShowImagePart({
+    return syntheticAgentMediaPart({
       sessionID,
       messageID,
       view: result.view,
@@ -1942,10 +1942,10 @@ export class EventProjector {
     });
   }
 
-  private syntheticShowImageEvent(
+  private syntheticAgentMediaEvent(
     sessionID: string,
     messageID: string,
-    synthetic: ShowImageSyntheticPart,
+    synthetic: AgentMediaSyntheticPart,
   ): HanseEvent {
     return {
       type: "message.part.updated",
@@ -2202,7 +2202,7 @@ export function projectRawEnvelope(
   const part = asRecord(properties?.part);
   if (properties === undefined || part === undefined) return raw;
   stripNestedToolDataUrls(part);
-  redactShowImagePath(part);
+  redactAgentMediaPath(part);
   if (asString(part.type) !== "file") {
     return { ...event, properties: { ...properties, part } };
   }

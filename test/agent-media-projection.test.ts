@@ -103,8 +103,202 @@ describe("agent media projection", () => {
   });
 });
 
-const INLINE_IMAGE_URL = `data:image/png;base64,${Buffer.from("hello").toString("base64")}`;
+function mediaView(overrides: Partial<AttachmentView> = {}): AttachmentView {
+  return { ...view(), ...overrides };
+}
 
+function attachMedia(
+  viewValue: AttachmentView,
+  status: "attached" | "missing" = "attached",
+): AgentMediaProjector {
+  return { attach: () => ({ status, view: viewValue }) };
+}
+
+function sendFilePart(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "prt_send_1",
+    sessionID: "ses_1",
+    messageID: "msg_1",
+    type: "tool",
+    tool: "hanse_send_file",
+    state: {
+      status: "completed",
+      input: { path: "/host/secret/report.pdf" },
+      metadata: { path: "/host/secret/nested" },
+      output: JSON.stringify({ ok: true, id: "amed_1234567890" }),
+      attachments: [{ type: "file", url: "data:application/pdf;base64,AAAA" }],
+    },
+    ...overrides,
+  };
+}
+
+interface KindCase {
+  kind: "image" | "video" | "pdf" | "file";
+  mode: "inline" | "file";
+  inline: boolean;
+  mime: string;
+  name: string;
+  size: number;
+}
+
+const KIND_CASES: KindCase[] = [
+  { kind: "image", mode: "inline", inline: true, mime: "image/png", name: "ui.png", size: 42 },
+  { kind: "video", mode: "file", inline: false, mime: "video/mp4", name: "clip.mp4", size: 900 },
+  {
+    kind: "pdf",
+    mode: "file",
+    inline: false,
+    mime: "application/pdf",
+    name: "report.pdf",
+    size: 1200,
+  },
+  {
+    kind: "file",
+    mode: "file",
+    inline: false,
+    mime: "application/zip",
+    name: "bundle.zip",
+    size: 2048,
+  },
+];
+
+describe("agent media projection: send_file", () => {
+  it.each(KIND_CASES)("emits a live synthetic part for kind $kind copied from the view", (item) => {
+    const media = mediaView({
+      kind: item.kind,
+      mode: item.mode,
+      inline: item.inline,
+      mime: item.mime,
+      name: item.name,
+      size: item.size,
+      state: "sent",
+    });
+    const projector = new EventProjector({ appId: "p:a", agentMedia: attachMedia(media) });
+    const events = projector.project({
+      type: "message.part.updated",
+      properties: { part: sendFilePart() },
+    });
+    expect(events).toHaveLength(2);
+    const synthetic = events[1] as {
+      partID: string;
+      partType: string;
+      part: Record<string, unknown>;
+    };
+    expect(synthetic.partType).toBe("file");
+    expect(synthetic.part.id).toBe("prt_amed_1234567890");
+    expect(synthetic.part.mime).toBe(item.mime);
+    expect(synthetic.part.filename).toBe(item.name);
+    expect(synthetic.part.attachment).toMatchObject({
+      id: "amed_1234567890",
+      kind: item.kind,
+      mode: item.mode,
+      inline: item.inline,
+      state: "sent",
+      origin: "agent",
+    });
+    expect(JSON.stringify(events)).not.toContain("data:");
+    expect(JSON.stringify(events)).not.toContain("/host/secret");
+  });
+
+  it("uses the effective file kind for a large image view", () => {
+    const media = mediaView({ kind: "file", mode: "file", inline: false, mime: "image/png" });
+    const projector = new EventProjector({ appId: "p:a", agentMedia: attachMedia(media) });
+    const events = projector.project({
+      type: "message.part.updated",
+      properties: { part: sendFilePart() },
+    });
+    const synthetic = events[1] as { part: Record<string, unknown> };
+    expect(synthetic.part.attachment).toMatchObject({ kind: "file", mode: "file", inline: false });
+  });
+
+  it("emits a missing placeholder from the view state", () => {
+    const projector = new EventProjector({
+      appId: "p:a",
+      agentMedia: attachMedia(mediaView({ state: "missing" }), "missing"),
+    });
+    const events = projector.project({
+      type: "message.part.updated",
+      properties: { part: sendFilePart() },
+    });
+    const synthetic = events[1] as { part: Record<string, unknown> };
+    expect((synthetic.part.attachment as Record<string, unknown>).state).toBe("missing");
+  });
+
+  it("does not repeat the synthetic part on a repeated live snapshot", () => {
+    const projector = new EventProjector({ appId: "p:a", agentMedia: attachMedia(mediaView()) });
+    const envelope = { type: "message.part.updated", properties: { part: sendFilePart() } };
+    expect(projector.project(envelope)).toHaveLength(2);
+    expect(projector.project(envelope)).toHaveLength(1);
+  });
+
+  it("redacts the model-supplied path for both media tools", () => {
+    for (const tool of ["hanse_show_image", "hanse_send_file"]) {
+      const projector = new EventProjector({ appId: "p:a", agentMedia: attachMedia(mediaView()) });
+      const events = projector.project({
+        type: "message.part.updated",
+        properties: { part: sendFilePart({ tool }) },
+      });
+      const toolEvent = events[0] as { part: Record<string, unknown> };
+      const input = (toolEvent.part.state as Record<string, unknown>).input as Record<
+        string,
+        unknown
+      >;
+      const metadata = (toolEvent.part.state as Record<string, unknown>).metadata as Record<
+        string,
+        unknown
+      >;
+      expect(input.path).toBeUndefined();
+      expect(metadata.path).toBeUndefined();
+      expect(JSON.stringify(events)).not.toContain("/host/secret");
+    }
+  });
+
+  it("appends the deterministic synthetic part in history and dedupes on re-read", () => {
+    const db = openDatabase(":memory:");
+    runMigrations(db);
+    const media = mediaView({
+      kind: "pdf",
+      mode: "file",
+      inline: false,
+      mime: "application/pdf",
+      name: "report.pdf",
+    });
+    const project = createMessageProjector({
+      db,
+      appId: "p:a",
+      appKey: "alpha",
+      projectId: "p",
+      sessionID: "ses_1",
+      agentMedia: attachMedia(media),
+    });
+    const messages = [{ info: { id: "msg_1", sessionID: "ses_1" }, parts: [sendFilePart()] }];
+    project(messages);
+    expect(messages[0]?.parts).toHaveLength(2);
+    expect(messages[0]?.parts[1]?.id).toBe("prt_amed_1234567890");
+    expect(JSON.stringify(messages[0]?.parts[0])).not.toContain("/host/secret");
+    expect(JSON.stringify(messages[0])).not.toContain("data:");
+    project(messages);
+    expect(messages[0]?.parts).toHaveLength(2);
+    db.close();
+  });
+
+  it("keeps show_image as an inline image part", () => {
+    const projector = new EventProjector({ appId: "p:a", agentMedia: attachMedia(mediaView()) });
+    const events = projector.project({
+      type: "message.part.updated",
+      properties: { part: toolPart({ tool: "hanse_show_image" }) },
+    });
+    const synthetic = events[1] as { part: Record<string, unknown> };
+    expect(synthetic.part.attachment).toMatchObject({
+      kind: "image",
+      mode: "inline",
+      inline: true,
+      origin: "agent",
+    });
+  });
+});
+
+const INLINE_IMAGE_URL = `data:image/png;base64,${Buffer.from("hello").toString("base64")}`;
 function inlinePart(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: "prt_inline",

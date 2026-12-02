@@ -1,5 +1,11 @@
 # Design docs
 
+- [Agent file delivery](./agent-file-delivery.md) - an explicit `send_file` MCP tool for arbitrary
+  agent-to-operator files up to 500 MiB, reusing the `agent_media` store, shared 5 GiB quota,
+  live/history synthetic file-part projection, the human-only download route, session-bound deletion,
+  a 24-hour staged-file TTL, and the existing non-image attachment card. Status: implemented; targeted
+  verification green (journal 0065); design review PASS WITH FIXES (`oracle` rounds 1-2, findings
+  folded).
 - [Mermaid sandboxed renderer](./mermaid-sandbox.md) - variant B: one hidden sandboxed iframe
   renders full Mermaid syntax and posts the SVG back; the parent shows an inert
   `data:image/svg+xml` image, the frame is opaque-origin with a hashed inline IIFE and a strict CSP,

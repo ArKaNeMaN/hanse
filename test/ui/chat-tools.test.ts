@@ -246,4 +246,47 @@ describe("ToolPart", () => {
     expect(wrapper.text()).not.toContain('"ok"');
     wrapper.unmount();
   });
+
+  it("renders send_file as a compact file card with the sanitized name", async () => {
+    const wrapper = mount(ToolPart, {
+      props: {
+        part: tool("t1", "hanse_send_file", {
+          status: "completed",
+          input: { path: "/host/secret/report.pdf" },
+          output: JSON.stringify({ ok: true, id: "amed_1", name: "report.pdf" }),
+        }),
+      },
+    });
+    await nextTick();
+    expect(wrapper.find(".tool-call--image").exists()).toBe(true);
+    expect(wrapper.find("details").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Send file");
+    expect(wrapper.text()).toContain("report.pdf");
+    expect(wrapper.text()).not.toContain('"ok"');
+    expect(wrapper.text()).not.toContain("/host/secret");
+    expect(wrapper.find(".tool-call--image svg").html()).toContain("M15 2H6");
+    wrapper.unmount();
+  });
+
+  it("renders a failed send_file envelope as the normal error card, not the compact card", async () => {
+    const wrapper = mount(ToolPart, {
+      props: {
+        part: tool("t1", "hanse_send_file", {
+          status: "completed",
+          output: JSON.stringify({
+            ok: false,
+            code: "file_too_large",
+            message: "file is too large",
+          }),
+        }),
+      },
+    });
+    await nextTick();
+    expect(wrapper.find(".tool-call--image").exists()).toBe(false);
+    expect(wrapper.find("details").exists()).toBe(true);
+    await openTool(wrapper);
+    expect(wrapper.find("[data-tool-error]").text()).toContain("file_too_large");
+    expect(wrapper.find("[data-tool-error]").text()).toContain("file is too large");
+    wrapper.unmount();
+  });
 });

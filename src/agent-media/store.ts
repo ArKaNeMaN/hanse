@@ -1,13 +1,14 @@
 import { rmSync } from "node:fs";
 import path from "node:path";
+import type { AttachmentKind } from "../attachments/types.js";
 import { sanitizeAppKey } from "../opencode/instance.js";
 import type { SqliteDatabase } from "../store/index.js";
 import { agentMediaFinalPath, agentMediaTempPath } from "./paths.js";
-import type { AgentMediaRow } from "./types.js";
+import type { AgentMediaRow, AgentMediaTool } from "./types.js";
 
 const COLUMNS = `id, app_id AS appId, session_id AS sessionId, message_id AS messageId,
   part_id AS partId, original_name AS originalName, stored_name AS storedName,
-  rel_path AS relPath, mime, size, caption, state,
+  rel_path AS relPath, mime, size, caption, state, kind, tool,
   created_at AS createdAt, updated_at AS updatedAt`;
 
 export function readAgentMedia(
@@ -66,6 +67,8 @@ export interface InsertStagedInput {
   mime: string;
   size: number;
   caption: string | null;
+  kind: AttachmentKind;
+  tool: AgentMediaTool;
   now: string;
 }
 
@@ -73,8 +76,8 @@ export function insertStagedAgentMedia(db: SqliteDatabase, input: InsertStagedIn
   db.prepare(
     `INSERT INTO agent_media (
        id, app_id, session_id, message_id, part_id, original_name, stored_name, rel_path,
-       mime, size, caption, state, created_at, updated_at
-     ) VALUES (?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, 'staged', ?, ?)`,
+       mime, size, caption, state, kind, tool, created_at, updated_at
+     ) VALUES (?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, 'staged', ?, ?, ?, ?)`,
   ).run(
     input.id,
     input.appId,
@@ -84,6 +87,8 @@ export function insertStagedAgentMedia(db: SqliteDatabase, input: InsertStagedIn
     input.mime,
     input.size,
     input.caption,
+    input.kind,
+    input.tool,
     input.now,
     input.now,
   );
@@ -97,8 +102,15 @@ export function deleteAgentMediaRow(db: SqliteDatabase, appId: string, id: strin
   db.prepare("DELETE FROM agent_media WHERE app_id = ? AND id = ?").run(appId, id);
 }
 
-export function markAgentMediaMissing(db: SqliteDatabase, id: string, now: string): void {
-  db.prepare("UPDATE agent_media SET state = 'missing', updated_at = ? WHERE id = ?").run(now, id);
+export function markAgentMediaMissing(
+  db: SqliteDatabase,
+  appId: string,
+  id: string,
+  now: string,
+): void {
+  db.prepare(
+    "UPDATE agent_media SET state = 'missing', updated_at = ? WHERE app_id = ? AND id = ?",
+  ).run(now, appId, id);
 }
 
 export type AgentMediaAttachOutcome =

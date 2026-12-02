@@ -70,7 +70,7 @@ function tableColumns(db: SqliteDatabase, table: string): string[] {
 describe("migration v29 app memory samples", () => {
   it("applies fresh migrations, defines the table, PK, and prune index", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(29);
+    expect(runMigrations(db)).toBe(30);
     expect(runMigrations(db)).toBe(0);
 
     expect(tableColumns(db, "app_memory_samples")).toEqual([

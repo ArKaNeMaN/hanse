@@ -1,5 +1,7 @@
 import {
+  MAX_CONCURRENT_AGENT_FILES_PER_APP,
   MAX_CONCURRENT_AGENT_IMAGES_PER_APP,
+  MAX_GLOBAL_INFLIGHT_AGENT_FILE_BYTES,
   MAX_GLOBAL_INFLIGHT_AGENT_IMAGE_BYTES,
 } from "./types.js";
 
@@ -12,13 +14,20 @@ interface InflightApp {
 }
 
 export class AgentMediaAdmission {
+  readonly #maxPerApp: number;
+  readonly #maxGlobalBytes: number;
   readonly #apps = new Map<string, InflightApp>();
   #bytes = 0;
 
+  constructor(maxPerApp: number, maxGlobalBytes: number) {
+    this.#maxPerApp = maxPerApp;
+    this.#maxGlobalBytes = maxGlobalBytes;
+  }
+
   reserve(appId: string, bytes: number): boolean {
     const current = this.#apps.get(appId) ?? { count: 0, bytes: 0 };
-    if (current.count >= MAX_CONCURRENT_AGENT_IMAGES_PER_APP) return false;
-    if (this.#bytes + bytes > MAX_GLOBAL_INFLIGHT_AGENT_IMAGE_BYTES) return false;
+    if (current.count >= this.#maxPerApp) return false;
+    if (this.#bytes + bytes > this.#maxGlobalBytes) return false;
     current.count += 1;
     current.bytes += bytes;
     this.#apps.set(appId, current);
@@ -41,4 +50,12 @@ export class AgentMediaAdmission {
   }
 }
 
-export const agentMediaAdmission = new AgentMediaAdmission();
+export const agentMediaAdmission = new AgentMediaAdmission(
+  MAX_CONCURRENT_AGENT_IMAGES_PER_APP,
+  MAX_GLOBAL_INFLIGHT_AGENT_IMAGE_BYTES,
+);
+
+export const agentFileAdmission = new AgentMediaAdmission(
+  MAX_CONCURRENT_AGENT_FILES_PER_APP,
+  MAX_GLOBAL_INFLIGHT_AGENT_FILE_BYTES,
+);
