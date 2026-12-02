@@ -249,17 +249,20 @@ export function listSessions(endpoint: string): Promise<OpencodeSession[]> {
   return call<OpencodeSession[]>(endpoint, "/session");
 }
 
-export async function listSessionsBounded(endpoint: string): Promise<OpencodeSession[]> {
+export async function listSessionsBounded(
+  endpoint: string,
+  overrides?: OpencodeRequestOptions,
+): Promise<OpencodeSession[]> {
   const path = "/session";
   const options: OpencodeRequestOptions = {
-    maxBytes: SESSIONS_RESPONSE_MAX_BYTES,
-    timeoutMs: SESSIONS_RESPONSE_TIMEOUT_MS,
+    maxBytes: overrides?.maxBytes ?? SESSIONS_RESPONSE_MAX_BYTES,
+    timeoutMs: overrides?.timeoutMs ?? SESSIONS_RESPONSE_TIMEOUT_MS,
   };
   const response = await requestResponse(
     endpoint,
     path,
     { method: "GET" },
-    SESSIONS_RESPONSE_TIMEOUT_MS,
+    options.timeoutMs ?? SESSIONS_RESPONSE_TIMEOUT_MS,
     options,
   );
   return readJson<OpencodeSession[]>(response, path, options);

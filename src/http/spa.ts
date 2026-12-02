@@ -47,6 +47,7 @@ import {
 import { buildSshProps, resolveSshScope } from "./props/ssh.js";
 import { buildTargets } from "./props/targets.js";
 import { buildTerminalProps, type TerminalProps } from "./props/terminal.js";
+import type { OverviewChats } from "./recent-sessions.js";
 import { staticErrorResponse } from "./static-error.js";
 import {
   type Crumb,
@@ -789,17 +790,26 @@ function skillDetailPropsFor(
   });
 }
 
+interface SpaContext {
+  readonly site?: SiteModel;
+  readonly overviewChats?: OverviewChats;
+}
+
 function pagePropsFor(
   deps: HttpDeps,
   site: SiteModel,
   match: PageMatch,
   request: HttpRequest,
+  overviewChats?: OverviewChats,
 ): unknown {
   if (match.id === "projects") {
     return buildProjectsProps(site, request.query?.q);
   }
   if (match.id === "overview") {
-    return buildOverviewProps(site);
+    return buildOverviewProps(site, {
+      recentSessions: overviewChats?.recentSessions,
+      chatsActive: overviewChats?.chatsActive,
+    });
   }
   if (match.id === "project") {
     return buildProjectProps(site, match.params.id ?? "") ?? null;
@@ -1035,7 +1045,11 @@ function firstOperatorApp(
  * Single page-dispatch point for the SPA. Every known page route is always served by the SPA;
  * unknown page-like paths get a Vue 404. Returns undefined only for non-page requests.
  */
-export function maybeServeSpa(deps: HttpDeps, request: HttpRequest): HttpResponse | undefined {
+export function maybeServeSpa(
+  deps: HttpDeps,
+  request: HttpRequest,
+  input: SpaContext = {},
+): HttpResponse | undefined {
   if (!isHtmlPageRequest(request)) {
     return undefined;
   }
@@ -1091,7 +1105,7 @@ export function maybeServeSpa(deps: HttpDeps, request: HttpRequest): HttpRespons
     return loginRedirect(request);
   }
 
-  const site = buildSite(deps);
+  const site = input.site ?? buildSite(deps);
   if (match.id === "chat") {
     const { appKey } = workspaceApp(request);
     if (appKey.length === 0) {
@@ -1108,7 +1122,7 @@ export function maybeServeSpa(deps: HttpDeps, request: HttpRequest): HttpRespons
     }
   }
 
-  const props = pagePropsFor(deps, site, match, request);
+  const props = pagePropsFor(deps, site, match, request, input.overviewChats);
   if (props === null) {
     return serveNotFound(deps, request, principal, {
       site,
@@ -1240,7 +1254,11 @@ function authorizeUiRead(deps: HttpDeps, request: HttpRequest): HttpResponse | u
 }
 
 /** Cookie-only `/api/ui/*` JSON endpoints. Agent bearer tokens and human bearers are rejected. */
-export function handleUiApi(deps: HttpDeps, request: HttpRequest): HttpResponse | undefined {
+export function handleUiApi(
+  deps: HttpDeps,
+  request: HttpRequest,
+  input: SpaContext = {},
+): HttpResponse | undefined {
   if (request.method !== "GET") {
     return undefined;
   }
@@ -1270,7 +1288,7 @@ export function handleUiApi(deps: HttpDeps, request: HttpRequest): HttpResponse 
     return versionFailure;
   }
 
-  const site = buildSite(deps);
+  const site = input.site ?? buildSite(deps);
 
   if (request.path === "/api/ui/targets") {
     return jsonResponse(200, buildTargets(site), { "cache-control": "no-store" });
@@ -1337,7 +1355,13 @@ export function handleUiApi(deps: HttpDeps, request: HttpRequest): HttpResponse 
     const match: PageMatch = { id: "overview", params: {} };
     return jsonResponse(
       200,
-      { ...buildOverviewProps(site), chrome: chromeFor(site, match) },
+      {
+        ...buildOverviewProps(site, {
+          recentSessions: input.overviewChats?.recentSessions,
+          chatsActive: input.overviewChats?.chatsActive,
+        }),
+        chrome: chromeFor(site, match),
+      },
       { "cache-control": "no-store" },
     );
   }

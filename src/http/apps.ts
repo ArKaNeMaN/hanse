@@ -35,7 +35,7 @@ export function findApp(
  */
 export function appDir(
   project: Pick<ProjectContext, "rootPath" | "workspaceRoot">,
-  app: RegisteredApp,
+  app: Pick<RegisteredApp, "path">,
 ): string {
   return resolveAppPath({
     appPath: app.path,

@@ -8,7 +8,7 @@ test("deep links, refreshes, and navigates client-side to projects", async ({ pa
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
   await expect(page.locator("#ui-fallback")).not.toBeVisible();
-  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "E2E Project One", exact: true })).toBeVisible();
 
   await expect(page.locator("#breadcrumb-host")).toContainText("Overview");
@@ -34,7 +34,7 @@ test("deep links, refreshes, and navigates client-side to projects", async ({ pa
 
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
 
   await page.goForward();
@@ -52,7 +52,7 @@ test("mounts without a fallback flash or console errors", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   expect(await page.locator("#ui-fallback").isVisible()).toBe(false);
 
-  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
   await expect(page.locator("#ui-fallback")).toHaveCount(0);
 
@@ -80,7 +80,7 @@ test("records the overview first-load transfer without an arbitrary budget", asy
   });
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await settle(page);
   await page.waitForTimeout(500);
 

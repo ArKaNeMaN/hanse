@@ -3,6 +3,11 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import type {
+  OverviewAttentionRowProps,
+  OverviewChatSessionProps,
+  OverviewProps,
+} from "../app-types.js";
 import type { BootPayload } from "../boot.js";
 import OverviewPage from "./OverviewPage.vue";
 
@@ -19,92 +24,107 @@ vi.mock("../api.js", async (importOriginal) => {
 
 vi.mock("../navigation.js", () => ({ fullDocumentNavigate: mocks.navigate }));
 
-const PROJECT_ONE = {
-  id: "project-one",
-  name: "Project One",
-  rootPath: "/workspace/project-one",
-  appCount: 2,
-  waitingCount: 1,
-  lastActivity: "2026-10-28T00:00:00.000Z",
-  deleting: false,
-};
+const NOW = new Date().toISOString();
 
-const PROJECT_TWO = {
-  id: "project-two",
-  name: "Project Two",
-  rootPath: "/workspace/project-two",
-  appCount: 1,
+const SESSION_BUSY: OverviewChatSessionProps = {
+  id: "s1",
+  appId: "p:alpha",
+  appKey: "alpha",
+  projectId: "p",
+  projectName: "Project One",
+  title: "Ship the change",
+  updatedAt: NOW,
+  runtime: "running",
+  status: "busy",
   waitingCount: 0,
-  lastActivity: "2026-10-27T00:00:00.000Z",
-  deleting: true,
+  chatHref: "/chat?app=alpha&project=p&session=s1",
 };
 
-const HANDOFF = {
-  id: "handoff-1234567890",
-  fromAppId: "project-one:alpha",
-  toAppId: "project-one:beta",
+const SESSION_WAITING: OverviewChatSessionProps = {
+  ...SESSION_BUSY,
+  id: "s2",
+  appKey: "beta",
+  title: "Needs input",
+  status: "idle",
+  waitingCount: 2,
+  chatHref: "/chat?app=beta&project=p&session=s2",
+};
+
+const SESSION_RETRY: OverviewChatSessionProps = {
+  ...SESSION_BUSY,
+  id: "s3",
+  title: "Retry the build",
+  status: "retry",
+  chatHref: "/chat?app=alpha&project=p&session=s3",
+};
+
+const PENDING: OverviewAttentionRowProps = {
+  id: "h1",
+  fromAppId: "p:alpha",
+  toAppId: "p:beta",
   fromAppKey: "alpha",
   toAppKey: "beta",
-  summary: "Ship the handoff",
-  state: "awaiting_approval" as const,
-  replyState: "none" as const,
-  updatedAt: "2026-10-28T01:00:00.000Z",
-  reviewHref: "/handoffs?filter=waiting",
+  summary: "Add an idempotency key",
+  state: "awaiting_approval",
+  replyState: "none",
+  displayState: "awaiting_approval",
+  failureKind: null,
+  reason: null,
+  updatedAt: NOW,
+  reviewHref: "/handoffs?filter=waiting&q=h1",
+  inlineDecision: {
+    action: "/api/handoffs/h1/decision",
+    approvalKind: "dispatch",
+    returnTo: "/",
+  },
 };
 
-const COUNTS = {
-  projects: 2,
-  applications: 3,
-  running: 1,
-  starting: 0,
-  stopped: 2,
-  error: 0,
-  handoffsWaiting: 1,
-  handoffsTotal: 1,
+const FAILED: OverviewAttentionRowProps = {
+  id: "h2",
+  fromAppId: "p:alpha",
+  toAppId: "p:beta",
+  fromAppKey: "alpha",
+  toAppKey: "beta",
+  summary: "Backfill ledger entries",
+  state: "failed",
+  replyState: "none",
+  displayState: "failed",
+  failureKind: "dispatch",
+  reason: "Target agent offline",
+  updatedAt: NOW,
+  reviewHref: "/handoffs?q=h2",
+  inlineDecision: null,
 };
 
-function processRow(
-  appKey: string,
-  state: "starting" | "stopping" | "error",
-  phase: string,
-  updatedAt: string,
-  errorCode: string | null = null,
-) {
-  return {
-    appId: `${PROJECT_ONE.id}:${appKey}`,
-    appKey,
-    projectId: PROJECT_ONE.id,
-    projectName: "Project One",
-    state,
-    phase,
-    errorCode,
-    updatedAt,
-    chatHref: `/chat?app=${appKey}&project=${PROJECT_ONE.id}`,
-    appHref: `/projects/${PROJECT_ONE.id}/apps/${appKey}`,
-  };
-}
-
-const PROCESSES: {
-  starting: number;
-  stopping: number;
-  error: number;
-  apps: readonly ReturnType<typeof processRow>[];
-} = {
-  starting: 0,
-  stopping: 0,
-  error: 0,
-  apps: [],
+const PROPS: OverviewProps = {
+  counts: {
+    projects: 1,
+    applications: 2,
+    running: 1,
+    starting: 0,
+    stopped: 1,
+    error: 0,
+    handoffsWaiting: 1,
+    handoffsTotal: 2,
+  },
+  projects: [
+    {
+      id: "p",
+      name: "Project One",
+      rootPath: "/workspace/p",
+      appCount: 2,
+      runningCount: 1,
+      waitingCount: 1,
+      lastActivity: NOW,
+      deleting: false,
+    },
+  ],
+  recentSessions: [SESSION_BUSY, SESSION_WAITING, SESSION_RETRY],
+  chatsActive: 2,
+  attention: { pending: [PENDING], failed: [FAILED] },
 };
 
-const PROPS = {
-  counts: COUNTS,
-  processes: PROCESSES,
-  projects: [PROJECT_ONE, PROJECT_TWO],
-  recentHandoffs: [HANDOFF],
-  waitingHandoffs: [{ ...HANDOFF, displayState: "awaiting_approval" as const }],
-};
-
-function boot(overrides: Partial<typeof PROPS> = {}, routeId = "overview"): BootPayload {
+function boot(overrides: Partial<OverviewProps> = {}, routeId = "overview"): BootPayload {
   return {
     route: { id: routeId as BootPayload["route"]["id"], params: {} },
     props: { ...PROPS, ...overrides },
@@ -130,6 +150,7 @@ function testRouter(): Router {
       { path: "/projects", component: { template: "<div />" } },
       { path: "/projects/:id", component: { template: "<div />" } },
       { path: "/handoffs", component: { template: "<div />" } },
+      { path: "/chat", component: { template: "<div />" } },
     ],
   });
 }
@@ -159,152 +180,107 @@ describe("OverviewPage", () => {
     mocks.navigate.mockReset();
   });
 
-  it("renders the header, watch strip, ledger, handoffs, waiting cards, and runtime from boot", async () => {
+  it("renders the header, featured chat, recent chats, attention, and projects", async () => {
     const wrapper = await mountPage(boot());
 
-    expect(wrapper.get("h1").text()).toBe("Fleet overview");
-    expect(wrapper.text()).toContain("Workbench");
-    expect(wrapper.text()).toContain("2 projects");
-    expect(wrapper.text()).toContain("3 applications");
-
-    const values = wrapper.findAll(".watch__value").map((entry) => entry.text());
-    expect(values).toEqual(["2", "3", "1", "1"]);
-    expect(wrapper.findAll(".watch__label").map((entry) => entry.text())).toEqual([
-      "Projects",
-      "Applications",
-      "Agents running",
-      "Handoffs waiting",
+    expect(wrapper.get("h1").text()).toBe("Overview");
+    expect(wrapper.findAll(".overview-stat__value").map((entry) => entry.text())).toEqual([
+      "2",
+      "1",
+      "1",
+      "1/2",
+    ]);
+    expect(wrapper.findAll(".overview-stat__label").map((entry) => entry.text())).toEqual([
+      "chats working",
+      "waiting approval",
+      "failed · 7 days",
+      "agents running",
     ]);
 
-    expect(wrapper.get("#project-ledger-title").text()).toBe("Project ledger");
-    expect(wrapper.text()).toContain("/workspace/project-one");
-    expect(wrapper.text()).toContain("Deletion incomplete");
-    expect(wrapper.findAll("tbody tr")).toHaveLength(3);
+    expect(wrapper.findAll(".chat-row")).toHaveLength(3);
+    expect(wrapper.get(".chat-row--featured").text()).toContain("Ship the change");
+    expect(wrapper.text()).toContain("2 waiting");
+    expect(wrapper.text()).toContain("Retrying");
+    expect(wrapper.text()).not.toContain("Fleet");
+    expect(wrapper.text()).not.toContain("Agent processes");
 
-    expect(wrapper.get("#recent-handoffs-title").text()).toBe("Recent handoffs");
-    expect(wrapper.text()).toContain("Ship the handoff");
-    expect(wrapper.findAll(".table__route")).toHaveLength(1);
+    expect(wrapper.get("#overview-attention-title").text()).toBe("Needs attention");
+    expect(wrapper.text()).toContain("Awaiting approval");
+    expect(wrapper.text()).toContain("Failed · last 7 days");
+    expect(wrapper.text()).toContain("Target agent offline");
+    expect(wrapper.findAll("button").filter((button) => button.text() === "Approve")).toHaveLength(
+      1,
+    );
 
-    expect(wrapper.get("#waiting-title").text()).toBe("Waiting for approval");
-    expect(wrapper.findAll(".route-card")).toHaveLength(1);
-    expect(wrapper.get(".route-card").attributes("data-state")).toBe("awaiting_approval");
-
-    expect(wrapper.get("#runtime-title").text()).toBe("Runtime");
-    const runtime = wrapper.findAll(".summary-row").map((row) => ({
-      label: row.get(".small").text(),
-      count: row.get(".mono").text(),
-    }));
-    expect(runtime).toEqual([
-      { label: "Starting", count: "0" },
-      { label: "Running", count: "1" },
-      { label: "Stopped", count: "2" },
-      { label: "Error", count: "0" },
-    ]);
-
+    expect(wrapper.get("#project-ledger-title").text()).toBe("Projects");
+    expect(wrapper.text()).toContain("Project One");
     expect(wrapper.find("style").exists()).toBe(false);
     expect(mocks.apiQuery).not.toHaveBeenCalled();
   });
 
-  it("hides the agent processes block when no application is affected", async () => {
+  it("filters the recent chats and keeps the featured row in the filter", async () => {
     const wrapper = await mountPage(boot());
 
-    expect(wrapper.find("#agent-processes").exists()).toBe(false);
-    expect(wrapper.find("#agent-process-list").exists()).toBe(false);
+    const waiting = wrapper
+      .findAll(".segmented__item")
+      .find((button) => button.text() === "Waiting");
+    await waiting?.trigger("click");
+    expect(wrapper.get(".chat-row--featured").text()).toContain("Needs input");
+    expect(wrapper.text()).toContain("No other recent chats.");
+
+    const working = wrapper
+      .findAll(".segmented__item")
+      .find((button) => button.text() === "Working");
+    await working?.trigger("click");
+    expect(wrapper.get(".chat-row--featured").text()).toContain("Ship the change");
+    expect(wrapper.text()).toContain("Retry the build");
+
+    const all = wrapper.findAll(".segmented__item").find((button) => button.text() === "All");
+    await all?.trigger("click");
+    expect(wrapper.findAll(".chat-row")).toHaveLength(3);
   });
 
-  it("renders process counts and affected apps newest first, capped at five, master excluded", async () => {
-    const master = {
-      ...processRow("master", "error", "failed", "2026-10-28T06:00:00.000Z"),
-      appId: "hanse-master:master",
-      projectId: "hanse-master",
-      projectName: "Hanse master",
-      chatHref: "/chat?app=master&project=hanse-master",
-      appHref: "/projects/hanse-master/apps/master",
-    };
-    const apps = [
-      master,
-      processRow("alpha", "error", "failed", "2026-10-28T05:00:00.000Z"),
-      processRow("beta", "starting", "waiting_ready", "2026-10-28T04:00:00.000Z"),
-      processRow("gamma", "stopping", "stopping", "2026-10-28T03:00:00.000Z"),
-      processRow("delta", "error", "failed", "2026-10-28T02:00:00.000Z"),
-      processRow("epsilon", "starting", "requested", "2026-10-28T01:00:00.000Z"),
-      processRow("zeta", "error", "failed", "2026-10-28T00:00:00.000Z"),
-    ];
-    const wrapper = await mountPage(
-      boot({
-        processes: {
-          starting: 2,
-          stopping: 1,
-          error: 3,
-          apps,
-        },
-      }),
-    );
+  it("approves a pending handoff inline and refetches the overview", async () => {
+    mocks.apiMutation.mockResolvedValue({ ok: true, decision: "approved" });
+    mocks.apiQuery.mockResolvedValue(PROPS);
+    const wrapper = await mountPage(boot());
 
-    const block = wrapper.get("#agent-processes");
-    expect(block.get("#agent-processes-title").text()).toBe("Agent processes");
-    expect(block.get("#process-count-starting").text()).toBe("2");
-    expect(block.get("#process-count-stopping").text()).toBe("1");
-    expect(block.get("#process-count-error").text()).toBe("3");
+    const approve = wrapper.findAll("button").find((button) => button.text() === "Approve");
+    await approve?.trigger("click");
+    await flushPromises();
 
-    const rows = wrapper.findAll("[data-process-app]");
-    expect(rows).toHaveLength(5);
-    expect(rows.map((row) => row.text())).toEqual([
-      expect.stringContaining("alpha"),
-      expect.stringContaining("beta"),
-      expect.stringContaining("gamma"),
-      expect.stringContaining("delta"),
-      expect.stringContaining("epsilon"),
-    ]);
-    expect(block.text()).not.toContain("zeta");
-    expect(block.text()).not.toContain("master");
-    expect(rows.at(1)?.text()).toContain("Waiting for readiness");
-    expect(rows.at(2)?.text()).toContain("Stopping");
-
-    const firstRow = rows.at(0);
-    const firstChat = firstRow?.findAll("a").find((link) => link.text() === "Chat");
-    const firstApp = firstRow?.findAll("a").find((link) => link.text() === "Application");
-    expect(firstChat?.attributes("href")).toBe(`/chat?app=alpha&project=${PROJECT_ONE.id}`);
-    expect(firstApp?.attributes("href")).toBe(`/projects/${PROJECT_ONE.id}/apps/alpha`);
-  });
-
-  it("labels an OOM process row as Out of memory", async () => {
-    const wrapper = await mountPage(
-      boot({
-        processes: {
-          starting: 0,
-          stopping: 0,
-          error: 1,
-          apps: [processRow("alpha", "error", "failed", "2026-10-28T05:00:00.000Z", "oom_killed")],
-        },
-      }),
-    );
-
-    const row = wrapper.get("[data-process-app]");
-    expect(row.text()).toContain("Out of memory");
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/handoffs/h1/decision", {
+      form: {
+        decision: "approved",
+        approval_kind: "dispatch",
+        return_to: "/",
+      },
+    });
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ui/overview");
   });
 
   it("renders the empty state with a dialog and no header action", async () => {
     const wrapper = await mountPage(
       boot({
         counts: {
-          ...COUNTS,
           projects: 0,
           applications: 0,
           running: 0,
+          starting: 0,
           stopped: 0,
+          error: 0,
           handoffsWaiting: 0,
+          handoffsTotal: 0,
         },
-        processes: PROCESSES,
         projects: [],
-        recentHandoffs: [],
-        waitingHandoffs: [],
+        recentSessions: [],
+        chatsActive: 0,
+        attention: { pending: [], failed: [] },
       }),
     );
 
     expect(wrapper.text()).toContain("No projects yet");
-    expect(wrapper.text()).toContain("The manifest is the source of truth");
-    expect(wrapper.find(".watch-strip").exists()).toBe(false);
+    expect(wrapper.find(".overview-layout").exists()).toBe(false);
     expect(wrapper.find(".page-header__actions").exists()).toBe(false);
     expect(wrapper.find("#new-project").exists()).toBe(true);
   });
@@ -340,19 +316,19 @@ describe("OverviewPage", () => {
     await flushPromises();
 
     expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ui/overview");
-    expect(wrapper.get("h1").text()).toBe("Fleet overview");
-    expect(wrapper.findAll(".watch__value").map((entry) => entry.text())).toEqual([
+    expect(wrapper.get("h1").text()).toBe("Overview");
+    expect(wrapper.findAll(".overview-stat__value").map((entry) => entry.text())).toEqual([
       "2",
-      "3",
       "1",
       "1",
+      "1/2",
     ]);
   });
 
-  it("keeps project-detail links as legacy anchors (boundary)", async () => {
+  it("keeps project-detail links as client anchors", async () => {
     const wrapper = await mountPage(boot());
     const link = wrapper.get("a.table__primary");
 
-    expect(link.attributes("href")).toBe("/projects/project-one");
+    expect(link.attributes("href")).toBe("/projects/p");
   });
 });

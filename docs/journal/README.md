@@ -3,6 +3,7 @@
 Stage records and decision log. One entry per completed stage; link artifacts by path, do not restate
 them.
 
+- `0066-overview-redesign.md` - the `/` overview re-centred on recent app chats (10-cap) with rail-style status/waiting and an attention-only rail; server recent-session aggregation, no migration; all gates green.
 - `0001-core.md` - stages 0 and 1 of the core coordinator (stage 1 done; spike deferred).
 - `0002-web-redesign.md` - the from-scratch web UI redesign (The Chart Room), stages 2-3 and final QA.
 - `0003-git-workbench.md` - the Application page, human-only git API, client panel, verification, and accepted debt.

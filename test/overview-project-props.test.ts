@@ -119,7 +119,7 @@ function fixture(): SiteModel {
 }
 
 describe("overview page props", () => {
-  it("assembles fleet counts, project rows, and handoff rows", () => {
+  it("assembles fleet counts, project rows, and attention rows", () => {
     const site = fixture();
     const props = buildOverviewProps(site);
     expect(props.counts).toEqual({
@@ -138,23 +138,30 @@ describe("overview page props", () => {
         name: "Demo",
         rootPath: "/workspace/demo",
         appCount: 2,
+        runningCount: 1,
         waitingCount: 2,
         lastActivity: "2026-01-02T12:00:00.000Z",
         deleting: false,
       },
     ]);
-    expect(props.recentHandoffs.map((row) => row.id)).toEqual(["h-done", "h-wait"]);
-    expect(props.recentHandoffs[1]).toMatchObject({
+    expect(props.recentSessions).toEqual([]);
+    expect(props.chatsActive).toBe(0);
+    expect(props.attention.pending.map((row) => row.id)).toEqual(["h-done", "h-wait"]);
+    expect(props.attention.pending[0]).toMatchObject({
       fromAppKey: "a",
       toAppKey: "b",
-      state: "awaiting_approval",
-      reviewHref: "/handoffs?q=h-wait",
+      displayState: "awaiting_approval",
+      failureKind: null,
+      reason: null,
+      reviewHref: "/handoffs?filter=waiting&q=h-done",
+      inlineDecision: {
+        action: "/api/handoffs/h-done/decision",
+        approvalKind: "reply",
+        returnTo: "/",
+      },
     });
-    expect(props.waitingHandoffs.map((row) => row.displayState)).toEqual([
-      "awaiting_approval",
-      "awaiting_approval",
-    ]);
-    expect(props.waitingHandoffs[0]?.reviewHref).toBe("/handoffs?filter=waiting");
+    expect(props.attention.pending[1]?.inlineDecision?.approvalKind).toBe("dispatch");
+    expect(props.attention.failed).toEqual([]);
   });
 
   it("assembles project summary, apps, handoffs, policy, deletion, and dialogs", () => {
@@ -246,5 +253,162 @@ describe("overview page props", () => {
   it("returns undefined for an unknown project", () => {
     const site = fixture();
     expect(buildProjectProps(site, "missing")).toBeUndefined();
+  });
+
+  it("classifies pending and failed attention with the seven-day window", () => {
+    const now = new Date("2026-12-02T12:00:00.000Z");
+    const day = 24 * 60 * 60 * 1000;
+    const at = (daysAgo: number) => new Date(now.getTime() - daysAgo * day).toISOString();
+    const base = {
+      projectId: "p",
+      targetProjectId: "p",
+      fromAppId: "p:a",
+      toAppId: "p:b",
+      summary: "Summary",
+      spec: "Spec",
+      error: null as string | null,
+      replyError: null as string | null,
+    };
+    const handoff = (overrides: Record<string, unknown>) => ({
+      ...base,
+      state: "in_progress",
+      replyState: "none",
+      updatedAt: at(0),
+      ...overrides,
+    });
+    const pendingOld = handoff({
+      id: "pending-old",
+      state: "awaiting_approval",
+      updatedAt: at(30),
+    });
+    const failedRecent = handoff({
+      id: "failed-recent",
+      state: "failed",
+      updatedAt: at(1),
+      error: "boom",
+    });
+    const failedBoundary = handoff({
+      id: "failed-boundary",
+      state: "failed",
+      updatedAt: at(7),
+    });
+    const failedOld = handoff({ id: "failed-old", state: "failed", updatedAt: at(8) });
+    const replyFailed = handoff({
+      id: "reply-failed",
+      state: "delivered",
+      replyState: "failed",
+      updatedAt: at(2),
+      replyError: "reply boom",
+    });
+    const pendingAndFailed = handoff({
+      id: "pending-and-failed",
+      state: "failed",
+      replyState: "awaiting_approval",
+      updatedAt: at(1),
+    });
+    const longReason = handoff({
+      id: "long-reason",
+      state: "failed",
+      updatedAt: at(1),
+      error: "x".repeat(400),
+    });
+    const masterPending = handoff({
+      id: "master-pending",
+      state: "awaiting_approval",
+      updatedAt: at(0),
+    });
+    const site = {
+      projects: [
+        {
+          id: "p",
+          name: "P",
+          rootPath: "/workspace/p",
+          workspaceRoot: "/workspace",
+          createdAt: at(30),
+          deleting: false,
+          builtin: false,
+          apps: [],
+          handoffs: [
+            pendingOld,
+            failedRecent,
+            failedBoundary,
+            failedOld,
+            replyFailed,
+            pendingAndFailed,
+            longReason,
+          ],
+        },
+        {
+          id: "q",
+          name: "Q",
+          rootPath: "/workspace/q",
+          workspaceRoot: "/workspace",
+          createdAt: at(30),
+          deleting: false,
+          builtin: false,
+          apps: [],
+          handoffs: [failedRecent],
+        },
+        {
+          id: "hanse-master",
+          name: "Master",
+          rootPath: "/workspace/.hanse-master",
+          workspaceRoot: "/workspace",
+          createdAt: at(30),
+          deleting: false,
+          builtin: true,
+          apps: [],
+          handoffs: [masterPending],
+        },
+      ],
+      apps: new Map([
+        ["p:a", { appKey: "a" }],
+        ["p:b", { appKey: "b" }],
+        ["hanse-master:master", { appKey: "master" }],
+      ]),
+      runtime: new Map(),
+      process: new Map(),
+      pendingRestart: new Map(),
+      pendingRestartReasons: new Map(),
+      pendingCount: 3,
+      sshPendingCount: 0,
+      sshPendingByApp: new Map(),
+      sshHostsByApp: new Map(),
+      startingCount: 0,
+      runningCount: 0,
+      errorCount: 0,
+      stoppedCount: 0,
+      appCount: 2,
+      handoffCount: 8,
+    } as unknown as SiteModel;
+    const props = buildOverviewProps(site, { now });
+    expect(props.attention.pending.map((row) => row.id).sort()).toEqual([
+      "pending-and-failed",
+      "pending-old",
+    ]);
+    expect(
+      props.attention.pending.find((row) => row.id === "pending-and-failed")?.failureKind,
+    ).toBeNull();
+    expect(props.attention.failed.map((row) => row.id).sort()).toEqual([
+      "failed-boundary",
+      "failed-recent",
+      "long-reason",
+      "reply-failed",
+    ]);
+    expect(props.attention.failed.find((row) => row.id === "reply-failed")).toMatchObject({
+      displayState: "failed",
+      failureKind: "reply",
+      reason: "reply boom",
+    });
+    expect(props.attention.failed.find((row) => row.id === "failed-recent")).toMatchObject({
+      displayState: "failed",
+      failureKind: "dispatch",
+      reason: "boom",
+    });
+    expect(props.attention.failed.find((row) => row.id === "long-reason")?.reason).toHaveLength(
+      301,
+    );
+    expect(props.attention.pending.some((row) => row.id === "master-pending")).toBe(false);
+    expect(props.counts.handoffsWaiting).toBe(2);
   });
 });

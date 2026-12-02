@@ -1,5 +1,10 @@
 # Plans
 
+- [0053 - Overview redesign](./0053-overview-redesign.md) - the `/` overview re-centred on up to ten
+  recent app chats with rail-style status/waiting, plus an attention-only rail (pending approvals +
+  seven-day failures). No migration; server recent-session aggregation with per-app cache/timeout,
+  sync page/API injection, subagent exclusion. Status: implemented and verified; all gates green
+  (journal 0066); design `oracle` PASS WITH FIXES; plan `momus` OKAY WITH FIXES.
 - [0052 - Agent file delivery](./0052-agent-file-delivery.md) - an explicit `send_file` MCP tool for
   arbitrary agent-to-operator files up to 500 MiB, reusing `agent_media`, the shared 5 GiB quota, the
   human-only download route, session-bound deletion, a 24-hour staged-file TTL, the synthetic

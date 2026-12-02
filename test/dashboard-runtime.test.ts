@@ -222,31 +222,12 @@ describe("process detail and overview summary", () => {
     expect(site.process.get("p:d")).toMatchObject({ state: "running", phase: "ready" });
   });
 
-  it("counts starting and stopping by phase, keeps coarse counts, and lists five affected apps", () => {
+  it("keeps the coarse overview counts and excludes the builtin master project", () => {
     const site = buildSite(processFixture());
     const props = buildOverviewProps(site);
 
     expect(props.counts).toMatchObject({ starting: 4, running: 1, error: 2, stopped: 0 });
-    expect(props.processes).toMatchObject({ starting: 3, stopping: 1, error: 2 });
-    expect(props.processes.apps.map((row) => row.appId)).toEqual([
-      "p:c",
-      "p:b",
-      "p:a",
-      "p:e",
-      "p:f",
-    ]);
-    expect(props.processes.apps.map((row) => row.appId)).not.toContain("hanse-master:master");
-    expect(props.processes.apps[1]).toEqual({
-      appId: "p:b",
-      appKey: "b",
-      projectId: "p",
-      projectName: "P",
-      state: "starting",
-      phase: "stopping",
-      errorCode: null,
-      updatedAt: "2026-11-07T00:00:06.000Z",
-      chatHref: "/chat?app=b&project=p",
-      appHref: "/projects/p/apps/b",
-    });
+    expect(props.recentSessions).toEqual([]);
+    expect(props.projects.map((row) => row.id)).not.toContain("hanse-master");
   });
 });

@@ -22,6 +22,7 @@ import {
 } from "./chat.js";
 import { handleCommands, isCommandsRoute } from "./commands.js";
 import { handleContext, isContextRoute } from "./context.js";
+import { buildSite, type SiteModel } from "./dashboard.js";
 import { handleDeletion, isDeletionRoute } from "./deletion.js";
 import {
   closeWebSocket,
@@ -52,6 +53,7 @@ import {
   streamProcessEvents,
 } from "./process.js";
 import { handlePrompts, streamAppEvents } from "./prompts.js";
+import { createRecentSessionsService, type OverviewChats } from "./recent-sessions.js";
 import { handleSettings, isSettingsRoute } from "./settings.js";
 import { handleSkillSources, isSkillSourcesRoute } from "./skill-sources.js";
 import { handleSkills, isSkillsRoute } from "./skills.js";
@@ -282,7 +284,11 @@ export function createHttpServer(deps: HttpDeps): Server {
   if (manager !== undefined && typeof manager.startChatMaintenance === "function") {
     manager.startChatMaintenance();
   }
-  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  const recentSessions = createRecentSessionsService({
+    manager: deps.manager,
+    dispatcher: deps.dispatcher,
+  });
+  const server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://localhost");
 
     if (url.pathname !== "/internal/mcp" && isManagedAgentToken(deps, request)) {
@@ -429,9 +435,22 @@ export function createHttpServer(deps: HttpDeps): Server {
     }
 
     const pageRequest = httpRequestFor(request, url, "");
+    let overviewContext: { site: SiteModel; overviewChats: OverviewChats } | undefined;
+    const wantsOverview =
+      pageRequest.method === "GET" &&
+      (pageRequest.path === "/api/ui/overview" ||
+        (pageRequest.path === "/" && isHtmlPageRequest(pageRequest)));
+    if (wantsOverview && isHumanCookie(deps, request.headers.cookie)) {
+      try {
+        const site = buildSite(deps);
+        overviewContext = { site, overviewChats: await recentSessions.load(site) };
+      } catch {
+        overviewContext = undefined;
+      }
+    }
     let spaResponse: HttpResponse | undefined;
     try {
-      spaResponse = maybeServeSpa(deps, pageRequest);
+      spaResponse = maybeServeSpa(deps, pageRequest, overviewContext);
     } catch {
       if (!response.headersSent) {
         if (isHtmlPageRequest(pageRequest)) {
@@ -480,7 +499,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           });
         return;
       }
-      const uiResponse = handleUiApi(deps, pageRequest);
+      const uiResponse = handleUiApi(deps, pageRequest, overviewContext);
       if (uiResponse !== undefined) {
         writeHttpResponse(request, response, uiResponse);
         return;

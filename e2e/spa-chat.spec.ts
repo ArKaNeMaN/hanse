@@ -977,7 +977,18 @@ test("SPA loads a 500-message thread, bounds the window, and lazily mounts tool 
       await page.waitForTimeout(100);
       continue;
     }
-    await loadEarlier.click();
+    const clicked = await page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>("[data-chat-load-earlier]");
+      if (button === null || button.disabled) {
+        return false;
+      }
+      button.click();
+      return true;
+    });
+    if (!clicked) {
+      await page.waitForTimeout(100);
+      continue;
+    }
     await expect.poll(loadedCount, { timeout: 20_000 }).toBeGreaterThan(count);
   }
   await expect(thread).toHaveAttribute("data-chat-loaded-count", "500", { timeout: 30_000 });

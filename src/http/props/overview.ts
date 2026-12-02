@@ -1,25 +1,10 @@
-/**
- * Page props for the fleet overview (`/`).
- *
- * `buildOverviewProps` is the single assembly used by the legacy `renderOverview` and by
- * `GET /api/ui/overview`, so the two renderers cannot drift. The `SiteModel` import is type-only,
- * keeping the runtime dependency graph acyclic.
- */
+import type { Handoff, HandoffReplyState, HandoffState } from "../../coordinator/handoff.js";
+import { operatorProjects, type SiteModel } from "../dashboard.js";
+import type { OverviewChatSessionProps } from "../recent-sessions.js";
+import { appKeyFor, handoffCounts, projectLastActivity, reviewHref } from "./shared.js";
 
-import type { HandoffReplyState, HandoffState } from "../../coordinator/handoff.js";
-import { isMasterApp } from "../../master/constants.js";
-import type { ProcessPhase, ProcessState } from "../../store/process.js";
-import type { SiteModel } from "../dashboard.js";
-import {
-  allHandoffs,
-  appKeyFor,
-  displayState,
-  handoffCounts,
-  projectLastActivity,
-  reviewHref,
-  sortedHandoffs,
-  waitingHandoffs,
-} from "./shared.js";
+const FAILURE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const REASON_MAX = 300;
 
 export interface OverviewCountsProps {
   readonly projects: number;
@@ -37,124 +22,145 @@ export interface OverviewProjectRowProps {
   readonly name: string;
   readonly rootPath: string;
   readonly appCount: number;
+  readonly runningCount: number;
   readonly waitingCount: number;
   readonly lastActivity: string;
   readonly deleting: boolean;
 }
 
-export interface OverviewHandoffRowProps {
+export interface OverviewInlineDecisionProps {
+  readonly action: string;
+  readonly approvalKind: "dispatch" | "reply";
+  readonly returnTo: string;
+}
+
+export interface OverviewAttentionRowProps {
   readonly id: string;
   readonly fromAppId: string;
   readonly toAppId: string;
   readonly fromAppKey: string;
   readonly toAppKey: string;
   readonly summary: string;
-  readonly state: HandoffState;
-  readonly replyState: HandoffReplyState;
-  readonly updatedAt: string;
-  readonly reviewHref: string;
-}
-
-export interface OverviewWaitingHandoffProps {
-  readonly id: string;
-  readonly fromAppId: string;
-  readonly toAppId: string;
-  readonly fromAppKey: string;
-  readonly toAppKey: string;
   readonly state: HandoffState;
   readonly replyState: HandoffReplyState;
   readonly displayState: HandoffState;
-  readonly summary: string;
+  readonly failureKind: "dispatch" | "reply" | null;
+  readonly reason: string | null;
   readonly updatedAt: string;
   readonly reviewHref: string;
+  readonly inlineDecision: OverviewInlineDecisionProps | null;
 }
 
-export interface OverviewProcessRowProps {
-  readonly appId: string;
-  readonly appKey: string;
-  readonly projectId: string;
-  readonly projectName: string;
-  readonly state: ProcessState;
-  readonly phase: ProcessPhase | null;
-  readonly errorCode: string | null;
-  readonly updatedAt: string | null;
-  readonly chatHref: string;
-  readonly appHref: string;
-}
-
-export interface OverviewProcessesProps {
-  readonly starting: number;
-  readonly stopping: number;
-  readonly error: number;
-  readonly apps: readonly OverviewProcessRowProps[];
+export interface OverviewAttentionProps {
+  readonly pending: readonly OverviewAttentionRowProps[];
+  readonly failed: readonly OverviewAttentionRowProps[];
 }
 
 export interface OverviewProps {
   readonly counts: OverviewCountsProps;
-  readonly processes: OverviewProcessesProps;
   readonly projects: readonly OverviewProjectRowProps[];
-  readonly recentHandoffs: readonly OverviewHandoffRowProps[];
-  readonly waitingHandoffs: readonly OverviewWaitingHandoffProps[];
+  readonly recentSessions: readonly OverviewChatSessionProps[];
+  readonly chatsActive: number;
+  readonly attention: OverviewAttentionProps;
+}
+
+export interface OverviewPropsOptions {
+  readonly recentSessions?: readonly OverviewChatSessionProps[];
+  readonly chatsActive?: number;
+  readonly now?: Date;
 }
 
 function encoded(value: string): string {
   return encodeURIComponent(value);
 }
 
-export function buildOverviewProps(site: SiteModel): OverviewProps {
-  const projects = site.projects
-    .filter((project) => project.builtin !== true)
-    .sort((a, b) => projectLastActivity(b).localeCompare(projectLastActivity(a)));
-  const recent = sortedHandoffs(allHandoffs(site)).slice(0, 8);
-  const waiting = waitingHandoffs(allHandoffs(site));
+function isPending(handoff: Handoff): boolean {
+  return handoff.state === "awaiting_approval" || handoff.replyState === "awaiting_approval";
+}
 
-  let processStarting = 0;
-  let processStopping = 0;
-  let processError = 0;
-  const processRows: OverviewProcessRowProps[] = [];
-  for (const project of projects) {
-    for (const app of project.apps) {
-      if (isMasterApp(project.id, app.appKey)) {
+function isFailed(handoff: Handoff): boolean {
+  return handoff.state === "failed" || handoff.replyState === "failed";
+}
+
+function capReason(value: string | null): string | null {
+  const trimmed = value?.trim() ?? "";
+  if (trimmed.length === 0) {
+    return null;
+  }
+  return trimmed.length > REASON_MAX ? `${trimmed.slice(0, REASON_MAX)}…` : trimmed;
+}
+
+function updatedAtMs(updatedAt: string): number {
+  const parsed = Date.parse(updatedAt);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function attentionRow(
+  site: SiteModel,
+  handoff: Handoff,
+  pending: boolean,
+): OverviewAttentionRowProps {
+  const replyApproval = handoff.replyState === "awaiting_approval";
+  return {
+    id: handoff.id,
+    fromAppId: handoff.fromAppId,
+    toAppId: handoff.toAppId,
+    fromAppKey: appKeyFor(site, handoff.fromAppId),
+    toAppKey: appKeyFor(site, handoff.toAppId),
+    summary: handoff.summary,
+    state: handoff.state,
+    replyState: handoff.replyState,
+    displayState: pending ? "awaiting_approval" : "failed",
+    failureKind: pending ? null : handoff.replyState === "failed" ? "reply" : "dispatch",
+    reason: pending
+      ? null
+      : capReason(handoff.replyState === "failed" ? handoff.replyError : handoff.error),
+    updatedAt: handoff.updatedAt,
+    reviewHref: pending ? reviewHref(handoff, "waiting") : reviewHref(handoff),
+    inlineDecision: pending
+      ? {
+          action: `/api/handoffs/${encoded(handoff.id)}/decision`,
+          approvalKind: replyApproval ? "reply" : "dispatch",
+          returnTo: "/",
+        }
+      : null,
+  };
+}
+
+function buildAttention(site: SiteModel, now: Date): OverviewAttentionProps {
+  const seen = new Set<string>();
+  const pending: OverviewAttentionRowProps[] = [];
+  const failed: OverviewAttentionRowProps[] = [];
+  const cutoff = now.getTime() - FAILURE_WINDOW_MS;
+  for (const project of operatorProjects(site)) {
+    for (const handoff of project.handoffs) {
+      if (seen.has(handoff.id)) continue;
+      seen.add(handoff.id);
+      if (isPending(handoff)) {
+        pending.push(attentionRow(site, handoff, true));
         continue;
       }
-      const process = site.process.get(app.id);
-      if (process === undefined) {
-        continue;
-      }
-      if (process.phase === "stopping") {
-        processStopping += 1;
-      } else if (process.state === "starting") {
-        processStarting += 1;
-      }
-      if (process.state === "error") {
-        processError += 1;
-      }
-      if (process.state === "starting" || process.state === "error") {
-        processRows.push({
-          appId: app.id,
-          appKey: app.appKey,
-          projectId: project.id,
-          projectName: project.name,
-          state: process.state,
-          phase: process.phase,
-          errorCode: process.error?.code ?? null,
-          updatedAt: process.updatedAt,
-          chatHref: `/chat?app=${encoded(app.appKey)}&project=${encoded(project.id)}`,
-          appHref: `/projects/${encoded(project.id)}/apps/${encoded(app.appKey)}`,
-        });
-      }
+      if (!isFailed(handoff)) continue;
+      const at = updatedAtMs(handoff.updatedAt);
+      if (at === 0 || at < cutoff) continue;
+      failed.push(attentionRow(site, handoff, false));
     }
   }
+  pending.sort((a, b) => updatedAtMs(b.updatedAt) - updatedAtMs(a.updatedAt));
+  failed.sort((a, b) => updatedAtMs(b.updatedAt) - updatedAtMs(a.updatedAt));
+  return { pending, failed };
+}
 
+export function buildOverviewProps(
+  site: SiteModel,
+  options: OverviewPropsOptions = {},
+): OverviewProps {
+  const now = options.now ?? new Date();
+  const attention = buildAttention(site, now);
+  const projects = [...operatorProjects(site)].sort((a, b) =>
+    projectLastActivity(b).localeCompare(projectLastActivity(a)),
+  );
   return {
-    processes: {
-      starting: processStarting,
-      stopping: processStopping,
-      error: processError,
-      apps: processRows
-        .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
-        .slice(0, 5),
-    },
     counts: {
       projects: projects.length,
       applications: site.appCount,
@@ -162,7 +168,7 @@ export function buildOverviewProps(site: SiteModel): OverviewProps {
       starting: site.startingCount,
       stopped: site.stoppedCount,
       error: site.errorCount,
-      handoffsWaiting: site.pendingCount,
+      handoffsWaiting: attention.pending.length,
       handoffsTotal: site.handoffCount,
     },
     projects: projects.map((project) => ({
@@ -170,34 +176,15 @@ export function buildOverviewProps(site: SiteModel): OverviewProps {
       name: project.name,
       rootPath: project.rootPath,
       appCount: project.apps.length,
+      runningCount: project.apps.filter(
+        (app) => (site.runtime.get(app.id) ?? "stopped") === "running",
+      ).length,
       waitingCount: handoffCounts(project.handoffs).waiting,
       lastActivity: projectLastActivity(project),
       deleting: project.deleting,
     })),
-    recentHandoffs: recent.map((handoff) => ({
-      id: handoff.id,
-      fromAppId: handoff.fromAppId,
-      toAppId: handoff.toAppId,
-      fromAppKey: appKeyFor(site, handoff.fromAppId),
-      toAppKey: appKeyFor(site, handoff.toAppId),
-      summary: handoff.summary,
-      state: handoff.state,
-      replyState: handoff.replyState,
-      updatedAt: handoff.updatedAt,
-      reviewHref: reviewHref(handoff),
-    })),
-    waitingHandoffs: waiting.map((handoff) => ({
-      id: handoff.id,
-      fromAppId: handoff.fromAppId,
-      toAppId: handoff.toAppId,
-      fromAppKey: appKeyFor(site, handoff.fromAppId),
-      toAppKey: appKeyFor(site, handoff.toAppId),
-      state: handoff.state,
-      replyState: handoff.replyState,
-      displayState: displayState(handoff),
-      summary: handoff.summary,
-      updatedAt: handoff.updatedAt,
-      reviewHref: "/handoffs?filter=waiting",
-    })),
+    recentSessions: options.recentSessions ?? [],
+    chatsActive: options.chatsActive ?? 0,
+    attention,
   };
 }

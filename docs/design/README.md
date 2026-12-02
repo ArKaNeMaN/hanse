@@ -1,5 +1,11 @@
 # Design docs
 
+- [Overview redesign](./overview-redesign.md) - the `/` overview re-centred on recent app chats
+  (capped at 10) with an attention-only rail for pending approvals and failures from the last seven
+  days. Includes the recent-session and attention data contract, rail-status/waiting semantics,
+  subagent exclusion, the no-migration server aggregation, and the owner decisions. Status:
+  implemented and verified (journal 0066); design `oracle` PASS WITH FIXES; plan `momus` OKAY WITH
+  FIXES; the temporary preview harness was removed.
 - [Agent file delivery](./agent-file-delivery.md) - an explicit `send_file` MCP tool for arbitrary
   agent-to-operator files up to 500 MiB, reusing the `agent_media` store, shared 5 GiB quota,
   live/history synthetic file-part projection, the human-only download route, session-bound deletion,

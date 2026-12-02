@@ -1109,6 +1109,34 @@ new color, type, space, radius, shadow, or motion token.
 - **Responsive behavior:** the ledger stacks below 1024; the source/skill drawers are full width
   below 768; summaries collapse to one column at phone width; no horizontal page scroll.
 
+### 5.21 Overview chat ledger and attention rail
+
+The overview (`/`) is a chats-first page: a featured resume row, a day-grouped chat ledger, and an
+attention-only rail. Status and waiting reuse the chat rail's `.session-item__flag` /
+`.session-item__status` classes, with waiting taking precedence and idle rendering nothing.
+
+- **Layout:** `.overview-layout` is `minmax(0, 1fr) 21rem` at >= 1024 and one column below;
+  `.overview-main` / `.overview-rail` are vertical stacks. `.overview-resume` holds the featured row;
+  `.overview-resume__label` is its overline.
+- **Stats:** `.overview-stats` is a wrapping baseline row; `.overview-stat__value` is mono
+  `--text-body-lg`, `.overview-stat__label` is `--text-caption`; `--await` / `--error` color the value
+  with the semantic status ink.
+- **Section head:** `.overview-section__head` is a wrapping ruled header (hairline bottom) with
+  `.overview-section__title` (serif `--text-h2`) and trailing `.overview-section__actions`.
+- **Chat ledger:** `.chat-ledger` / `.chat-day` stack rows; `.chat-day__label` is the uppercase rule
+  with a trailing hairline. `.chat-row` is a three-column link (avatar, body, side), hairline per row,
+  wash hover, and a focus ring. `.chat-row__avatar` is a 36px mono monogram with `.chat-row__badge`
+  activity dot; `.chat-row__title` ellipsizes, `.chat-row__line` carries app/project.
+  `.chat-row--featured` is a 44px avatar, surface-1 card with a serif title. `.chat-row__side`
+  right-aligns the rail-style status/waiting and the mono time. Below 640 the project hides.
+- **Attention rail:** `.attention-rail` stacks `.attention-group`s separated by a hairline.
+  `.attention-group__head` is an uppercase label with a status glyph and trailing count; `--await` /
+  `--failed` carry the semantic ink (no per-row pills). `.attention-item` is a ruled block with
+  `.attention-item__route` (two mono app names + arrow), `.attention-item__summary`, an optional
+  `.attention-item__reason` (danger), and `.attention-item__foot` (time + actions).
+- **States:** the page keeps the shared `.empty-state`, error card, `.hint` loading text, and skeleton
+  geometry; the attention groups use `.hint` for their empty text.
+
 ---
 
 ## 6. Motion & Interaction

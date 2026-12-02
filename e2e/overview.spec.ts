@@ -1,46 +1,28 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   collectPageErrors,
   expectNoPageErrors,
   PROJECT_ONE,
-  PROJECT_TWO,
   settle,
   signIn,
-  upstreamInfo,
 } from "./support/helpers.js";
 
 function isSpaProject(): boolean {
   return test.info().project.name === "spa";
 }
 
-async function control(page: Page, body: Record<string, unknown>): Promise<void> {
-  const port = Number(new URL(page.url()).port);
-  const response = await fetch(`${upstreamInfo(port).url}/__control`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  expect(response.ok).toBe(true);
-}
-
-test("renders the fleet overview with counts, ledger, handoffs, waiting, and runtime", async ({
-  page,
-}) => {
+test("renders recent chats, attention, and the project ledger", async ({ page }) => {
   const errors = collectPageErrors(page);
   await signIn(page, "/");
 
   expect(await page.locator("#hanse-boot").count()).toBe(isSpaProject() ? 1 : 0);
-  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
-  await expect(page.getByText("Current state of every project")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByText("Jump back into a recent chat")).toBeVisible();
 
-  const watchValues = await page.locator(".watch__value").allTextContents();
-  expect(watchValues).toEqual(["2", "3", "1", "1"]);
-  expect(await page.locator(".watch__label").allTextContents()).toEqual([
-    "Projects",
-    "Applications",
-    "Agents running",
-    "Handoffs waiting",
-  ]);
+  const chats = page.locator('section[aria-labelledby="recent-chats-title"]');
+  await expect(chats.locator(".chat-row").first()).toBeVisible();
+  await expect(chats).not.toContainText("E2E child session");
+  await expect(page.locator(".chat-row--featured")).toBeVisible();
 
   const ledger = page.locator('section[aria-labelledby="project-ledger-title"]');
   await expect(ledger.locator("tbody tr")).toHaveCount(2);
@@ -49,25 +31,13 @@ test("renders the fleet overview with counts, ledger, handoffs, waiting, and run
   await expect(ledger).toContainText("project-one");
   await expect(ledger).toContainText("project-two");
 
-  const recent = page.locator('section[aria-labelledby="recent-handoffs-title"]');
-  await expect(recent).toContainText("E2E handoff summary");
-  await expect(recent).toContainText("alpha");
-  await expect(recent).toContainText("beta");
-  await expect(recent).toContainText("Awaiting approval");
-
-  const waiting = page.locator('section[aria-labelledby="waiting-title"]');
-  await expect(waiting.locator(".route-card")).toHaveCount(1);
-  await expect(waiting.locator(".route-card")).toContainText("E2E handoff summary");
-  await expect(waiting.getByRole("link", { name: "Review" })).toHaveAttribute(
+  const attention = page.locator('section[aria-labelledby="overview-attention-title"]');
+  await expect(attention).toContainText("E2E handoff summary");
+  await expect(attention).toContainText("Awaiting approval");
+  await expect(attention.getByRole("link", { name: "Review" }).first()).toHaveAttribute(
     "href",
-    "/handoffs?filter=waiting",
+    /\/handoffs\?filter=waiting&q=/,
   );
-
-  const runtime = page.locator('section[aria-labelledby="runtime-title"]');
-  await expect(runtime.locator(".summary-row", { hasText: "Starting" })).toContainText("0");
-  await expect(runtime.locator(".summary-row", { hasText: "Running" })).toContainText("1");
-  await expect(runtime.locator(".summary-row", { hasText: "Stopped" })).toContainText("2");
-  await expect(runtime.locator(".summary-row", { hasText: "Error" })).toContainText("0");
 
   await settle(page);
   expectNoPageErrors(errors);
@@ -136,58 +106,4 @@ test("an overview project link opens the project page", async ({ page }) => {
 
   await settle(page);
   expectNoPageErrors(errors);
-});
-
-test("SPA shows the agent processes block for affected applications", async ({ page }) => {
-  test.skip(!isSpaProject(), "the process block is a Vue surface");
-  const errors = collectPageErrors(page);
-  const beta = `${PROJECT_ONE}:beta`;
-  const gamma = `${PROJECT_TWO}:gamma`;
-  await signIn(page, "/");
-  try {
-    await control(page, {
-      event: {
-        processSnapshot: {
-          appId: beta,
-          state: "starting",
-          phase: "waiting_ready",
-          attemptId: "e2e-overview-start",
-          startedAt: new Date(Date.now() - 5_000).toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-      },
-    });
-    await control(page, {
-      event: {
-        processSnapshot: {
-          appId: gamma,
-          state: "error",
-          phase: "failed",
-          attemptId: "e2e-overview-error",
-          errorCode: "readiness_timeout",
-          errorMessage: "The fixture overview start failed.",
-          updatedAt: new Date().toISOString(),
-        },
-      },
-    });
-
-    await page.goto("/");
-    const block = page.locator("#agent-processes");
-    await expect(block).toBeVisible({ timeout: 15_000 });
-    await expect(block.locator("#process-count-starting")).toHaveText("1");
-    await expect(block.locator("#process-count-stopping")).toHaveText("0");
-    await expect(block.locator("#process-count-error")).toHaveText("1");
-    await expect(block).toContainText("beta");
-    await expect(block).toContainText("gamma");
-    await expect(block).not.toContainText("master");
-    await page.waitForTimeout(400);
-    expectNoPageErrors(errors);
-  } finally {
-    await control(page, {
-      event: { processSnapshot: { appId: beta, state: "stopped", phase: "stopped" } },
-    });
-    await control(page, {
-      event: { processSnapshot: { appId: gamma, state: "stopped", phase: "stopped" } },
-    });
-  }
 });

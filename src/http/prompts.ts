@@ -485,17 +485,35 @@ async function handlePermissionReply(
   }
 }
 
-async function handlePromptsList(
-  deps: HttpDeps,
-  found: FoundApp,
+export interface PendingPromptsApp {
+  project: Pick<FoundApp["project"], "rootPath" | "workspaceRoot">;
+  app: Pick<FoundApp["app"], "id" | "path">;
+}
+
+export interface PendingPromptsRead {
+  questions: NormalizedQuestionRequest[];
+  permissions: NormalizedPermissionRequest[];
+  truncated: boolean;
+  failed: number;
+  warnings: string[];
+}
+
+export async function readPendingPrompts(
+  found: PendingPromptsApp,
   endpoint: string,
-): Promise<HttpResponse> {
+  options: {
+    shouldSuppressQuestion?: (appId: string, sessionId: string) => Promise<boolean>;
+    timeoutMs?: number;
+  } = {},
+): Promise<PendingPromptsRead> {
   const directory = appDir(found.project, found.app);
+  const requestOptions =
+    options.timeoutMs === undefined ? undefined : { timeoutMs: options.timeoutMs };
   const results = await Promise.allSettled([
-    listQuestions(endpoint),
-    listPermissions(endpoint),
-    listQuestionsV2(endpoint, directory),
-    listPermissionsV2(endpoint, directory),
+    listQuestions(endpoint, requestOptions),
+    listPermissions(endpoint, requestOptions),
+    listQuestionsV2(endpoint, directory, requestOptions),
+    listPermissionsV2(endpoint, directory, requestOptions),
   ]);
   const [v1Questions, v1Permissions, v2Questions, v2Permissions] = results;
   const questions: NormalizedQuestionRequest[] = [];
@@ -537,26 +555,43 @@ async function handlePromptsList(
     warnings.push("v2 permissions are unavailable");
   }
 
-  if (failed === 4) {
-    return errorResponse(502, "prompt sources are unavailable", "prompts_unavailable");
-  }
-  if (deps.dispatcher !== undefined) {
+  if (options.shouldSuppressQuestion !== undefined) {
+    const shouldSuppressQuestion = options.shouldSuppressQuestion;
     const kept: NormalizedQuestionRequest[] = [];
     for (const item of questions) {
-      if (await deps.dispatcher.shouldSuppressQuestion(found.app.id, item.sessionID)) continue;
+      if (await shouldSuppressQuestion(found.app.id, item.sessionID)) continue;
       kept.push(item);
     }
     questions.splice(0, questions.length, ...kept);
   }
-  const policyWarnings = deps.manager?.policyWarnings(found.app.id) ?? [];
-  warnings.push(...policyWarnings);
+  return { questions, permissions, truncated, failed, warnings };
+}
+
+async function handlePromptsList(
+  deps: HttpDeps,
+  found: FoundApp,
+  endpoint: string,
+): Promise<HttpResponse> {
+  const dispatcher = deps.dispatcher;
+  const read = await readPendingPrompts(found, endpoint, {
+    ...(dispatcher === undefined
+      ? {}
+      : {
+          shouldSuppressQuestion: (appId: string, sessionId: string) =>
+            dispatcher.shouldSuppressQuestion(appId, sessionId),
+        }),
+  });
+  if (read.failed === 4) {
+    return errorResponse(502, "prompt sources are unavailable", "prompts_unavailable");
+  }
+  const warnings = [...read.warnings, ...(deps.manager?.policyWarnings(found.app.id) ?? [])];
   const visibleWarnings = warnings.filter(
     (warning) => !warning.trim().startsWith("policy_unverified:"),
   );
   return json(200, {
-    questions,
-    permissions,
-    truncated,
+    questions: read.questions,
+    permissions: read.permissions,
+    truncated: read.truncated,
     ...(visibleWarnings.length === 0 ? {} : { warnings: visibleWarnings }),
   });
 }

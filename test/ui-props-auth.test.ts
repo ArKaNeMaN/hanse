@@ -333,12 +333,14 @@ describe("/api/ui auth and props", () => {
         name: "Alpha",
         rootPath: "/workspace/p",
         appCount: 1,
+        runningCount: 0,
         waitingCount: 0,
         deleting: false,
       }),
     ]);
-    expect(payload.recentHandoffs).toEqual([]);
-    expect(payload.waitingHandoffs).toEqual([]);
+    expect(payload.recentSessions).toEqual([]);
+    expect(payload.chatsActive).toBe(0);
+    expect(payload.attention).toEqual({ pending: [], failed: [] });
     expect(payload.chrome).toMatchObject({
       title: "Fleet overview",
       active: "overview",

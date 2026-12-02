@@ -18,7 +18,7 @@ test("deep links, refreshes, swaps chrome, and restores history", async ({ page 
   await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await expect(page.locator("#breadcrumb-host")).toContainText("Overview");
   await expect(page).toHaveTitle("Fleet overview - hanse");
   await page.getByRole("link", { name: "E2E Project One", exact: true }).click();

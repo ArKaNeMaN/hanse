@@ -89,7 +89,7 @@ test("navigates to handoffs from overview and swaps chrome, title, and active na
   await expect(page).toHaveTitle("Fleet overview - hanse");
 
   await page.locator("#main").getByRole("link", { name: "Handoffs inbox" }).click();
-  await expect(page).toHaveURL(/\/handoffs$/);
+  await expect(page).toHaveURL(/\/handoffs\?filter=waiting$/);
   await expect(page.getByRole("heading", { name: "Handoffs", exact: true })).toBeVisible();
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
   await expect(page.locator("#breadcrumb-host")).toContainText("Handoffs");

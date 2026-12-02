@@ -8,7 +8,7 @@
 
 import type { ChromeData } from "./boot.js";
 import type { ProcessError, ProcessPhase, ProcessState } from "./process/types.js";
-import type { RuntimeState } from "./status.js";
+import type { HandoffReplyState, HandoffState, RuntimeState } from "./status.js";
 
 export type AppImageState = "default" | "missing" | "building" | "ready" | "stale" | "error";
 export type AppSettingsState = "restart_required" | "unavailable" | "saved" | "applied";
@@ -311,26 +311,76 @@ export interface AppResponse extends AppProps {
   readonly chrome?: ChromeData;
 }
 
-/** One affected application row in the overview process summary. */
-export interface OverviewProcessRowProps {
+export interface OverviewCountsProps {
+  readonly projects: number;
+  readonly applications: number;
+  readonly running: number;
+  readonly starting: number;
+  readonly stopped: number;
+  readonly error: number;
+  readonly handoffsWaiting: number;
+  readonly handoffsTotal: number;
+}
+
+export interface OverviewProjectRowProps {
+  readonly id: string;
+  readonly name: string;
+  readonly rootPath: string;
+  readonly appCount: number;
+  readonly runningCount: number;
+  readonly waitingCount: number;
+  readonly lastActivity: string;
+  readonly deleting: boolean;
+}
+
+export interface OverviewChatSessionProps {
+  readonly id: string;
   readonly appId: string;
   readonly appKey: string;
   readonly projectId: string;
   readonly projectName: string;
-  readonly state: ProcessState;
-  readonly phase: ProcessPhase | null;
-  readonly errorCode: string | null;
-  readonly updatedAt: string | null;
+  readonly title: string;
+  readonly updatedAt: string;
+  readonly runtime: RuntimeState;
+  readonly status: "idle" | "busy" | "retry";
+  readonly waitingCount: number;
   readonly chatHref: string;
-  readonly appHref: string;
 }
 
-/** Compact overview process summary; the server excludes the master and caps `apps` at five. */
-export interface OverviewProcessesProps {
-  readonly starting: number;
-  readonly stopping: number;
-  readonly error: number;
-  readonly apps: readonly OverviewProcessRowProps[];
+export interface OverviewInlineDecisionProps {
+  readonly action: string;
+  readonly approvalKind: "dispatch" | "reply";
+  readonly returnTo: string;
+}
+
+export interface OverviewAttentionRowProps {
+  readonly id: string;
+  readonly fromAppId: string;
+  readonly toAppId: string;
+  readonly fromAppKey: string;
+  readonly toAppKey: string;
+  readonly summary: string;
+  readonly state: HandoffState;
+  readonly replyState: HandoffReplyState;
+  readonly displayState: HandoffState;
+  readonly failureKind: "dispatch" | "reply" | null;
+  readonly reason: string | null;
+  readonly updatedAt: string;
+  readonly reviewHref: string;
+  readonly inlineDecision: OverviewInlineDecisionProps | null;
+}
+
+export interface OverviewAttentionProps {
+  readonly pending: readonly OverviewAttentionRowProps[];
+  readonly failed: readonly OverviewAttentionRowProps[];
+}
+
+export interface OverviewProps {
+  readonly counts: OverviewCountsProps;
+  readonly projects: readonly OverviewProjectRowProps[];
+  readonly recentSessions: readonly OverviewChatSessionProps[];
+  readonly chatsActive: number;
+  readonly attention: OverviewAttentionProps;
 }
 
 /** Live process detail from the runtime poll; `/runtime` omits `state` inside `process`. */

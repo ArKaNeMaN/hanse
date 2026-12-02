@@ -22,12 +22,12 @@ async function _signInAt(page: Page, origin: string, path: string): Promise<void
   await page.waitForURL((url) => url.pathname === path.split("?")[0]);
 }
 
-test("first paint has the default IDE topbar, one vendor link, and one host", async ({ page }) => {
+test("first paint has the non-chat topbar, one vendor link, and one host", async ({ page }) => {
   const errors = collectPageErrors(page);
   await signIn(page, TERMINAL_PATH);
 
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
-  await expect(page.locator(".topbar__actions a")).toHaveCount(1);
+  await expect(page.locator(".topbar__actions a")).toHaveCount(0);
   await expect(page.locator(".topbar__actions #chat-input-needed")).toHaveCount(0);
   await expect(page.locator(".topbar__actions #chat-policy-chip")).toHaveCount(0);
   await expect(page.locator(".topbar__actions [data-chat-context-toggle]")).toHaveCount(0);
@@ -36,7 +36,7 @@ test("first paint has the default IDE topbar, one vendor link, and one host", as
 
   await page.reload();
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
-  await expect(page.locator(".topbar__actions a")).toHaveCount(1);
+  await expect(page.locator(".topbar__actions a")).toHaveCount(0);
   await expect(page.locator('link[href="/assets/vendor/xterm/xterm-6.0.0.css"]')).toHaveCount(1);
   await expect(page.locator("#terminal-host")).toHaveCount(1);
 
@@ -58,7 +58,7 @@ test("client navigation does not duplicate the topbar, stylesheet, or host", asy
       () => (window as unknown as { __stage2Spa?: boolean }).__stage2Spa === true,
     ),
   ).toBe(true);
-  await expect(page.locator(".topbar__actions a")).toHaveCount(1);
+  await expect(page.locator(".topbar__actions a")).toHaveCount(0);
   await expect(page.locator('link[href="/assets/vendor/xterm/xterm-6.0.0.css"]')).toHaveCount(1);
   await expect(page.locator("#terminal-host")).toHaveCount(1);
   await expect(page.locator("#terminal-host .xterm")).toHaveCount(1);
@@ -68,7 +68,7 @@ test("client navigation does not duplicate the topbar, stylesheet, or host", asy
   await page.goForward();
   await expect(page.locator("#terminal-host .xterm")).toHaveCount(1);
   await expect(page.locator('link[href="/assets/vendor/xterm/xterm-6.0.0.css"]')).toHaveCount(1);
-  await expect(page.locator(".topbar__actions a")).toHaveCount(1);
+  await expect(page.locator(".topbar__actions a")).toHaveCount(0);
 
   await settle(page);
   expectNoPageErrors(errors);

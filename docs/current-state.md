@@ -420,8 +420,10 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   responses, and `AppSidebar`/`BreadcrumbBar` render the sidebar and breadcrumb. Page data comes from
   boot JSON plus per-route `/api/ui/*` endpoints. `/projects` renders the header,
   six-column ledger, search, empty states, deletion status, and create dialog in Vue. `/` renders
-  the header, four-cell watch strip, project ledger, recent handoffs, waiting route cards,
-  runtime rail, and empty state. The project-detail page renders the header (Settings, Open
+  the header (chats working / waiting approval / failed 7d / agents running), the featured resume
+  row, up to ten day-grouped recent chats with the chat rail's status/waiting meta (subagent sessions
+  excluded), the project ledger, the attention-only rail (pending approvals plus failures from the
+  last seven days), and the empty/loading/error states. The project-detail page renders the header (Settings, Open
   IDE, New handoff), four-cell watch strip, applications table (runtime, pending restart, chat/IDE/app
   links, add app), handoffs table and review dialogs (approve/reject, relaunch, retry, cancel),
   waiting route cards, manifest, handoff-policy editor, danger zone, and the add-app/new-handoff/
@@ -701,10 +703,10 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   skips the merge while an initial or older page is loading, so a history-only OOM row or other
   transition appears without a reload and **Load older** still works. No extra SSE subscription is
   used for history-only rows.
-- Overview: the **Agent processes** block shows `starting`, `stopping`, and `error` counts and up to
-  five affected applications (starting or error states), ordered by `process_updated_at` descending,
-  with chat/application links. It excludes the built-in master and is hidden when empty. The existing
-  watch strip and its coarse `starting` count are unchanged.
+- Overview: the watch strip and the **Agent processes** block are removed from `/`; the header shows
+  the coarse runtime counts and the application page owns process detail. Recent chats are a bounded
+  server-side aggregation (running apps only, 10 rows, 30 s cache) with rail-style status/waiting and
+  subagents excluded.
 - Accepted consequences and limits: the coarse `starting` count and coarse-state readers include
   `stopping` (by design; the new block splits by phase); history is capped at 1,000 events per app and
   30 days with no pre-v23 backfill; there is no container-log streaming, no turn-level error history,
