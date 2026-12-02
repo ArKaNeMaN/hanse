@@ -562,8 +562,9 @@ test("SPA turn-status count opens the queue modal, then Stop settles idle", asyn
   await expect(page.getByText("Queued first").first()).toBeVisible();
   await composerInput(page).fill("Queued second");
   await composerInput(page).press("Enter");
-  await expect(page.locator("[data-chat-turn-status]")).toBeVisible();
-  const queueOpen = page.locator("[data-chat-queue-open]");
+  const generating = page.locator("[data-chat-generating]");
+  await expect(generating).toBeVisible();
+  const queueOpen = generating.locator("[data-chat-queue-open]");
   await expect(queueOpen).toBeVisible();
   await expect(queueOpen).toContainText("queued");
 

@@ -1024,12 +1024,13 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   affordance. Tail hydration merges by message ID and keeps loaded history; a provably disjoint tail
   (more than a page missed while disconnected) resets to a contiguous window. An older-page failure
   is terminal per kind (bad cursor, missing session, oversize) or retryable on the next top-scroll.
-- A decorative in-feed generation row (`[data-chat-generating]`) mirrors the authoritative turn
-  label (`Sending`, `Delivery unknown`, `Thinking`, `Working`, `Running <tool>`, `Retrying`,
-  `Ready · N queued`) and elapsed time inside the conversation. It is `aria-hidden`; a polite thread
-  turn-status live region carries the label plus the `N queued` button (the single announcement
-  source for turn-phase changes) and honors `prefers-reduced-motion`. `Waiting for you` stays in the
-  prompt dock/meta and `Paused` in the connection chip; neither creates the row.
+- An in-feed generation row (`[data-chat-generating]`) mirrors the authoritative turn label
+  (`Sending`, `Delivery unknown`, `Thinking`, `Working`, `Running <tool>`, `Retrying`,
+  `Ready · N queued`) and elapsed time inside the conversation. It is the polite live region for
+  turn-phase changes and honors `prefers-reduced-motion`; when the queue is non-empty its `N queued`
+  suffix is a text-only button that opens the queue modal. The thread meta strip carries no duplicate
+  turn status. `Waiting for you` stays in the prompt dock/meta and `Paused` in the connection chip;
+  neither creates the row.
 - Send/queue behavior: a submitted prompt appears immediately as an optimistic operator row
   (`sending`, then `accepted` after the 202; `queued` while the agent is busy; `unknown` during the
   delivery-unknown grace, with a bounded `sending -> unknown` timeout). A client-only row never enters
@@ -1044,8 +1045,8 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `Delivery unknown`, `Thinking`, `Working`, `Running <tool>`, `Retrying`, and `Ready · N queued`
   (an idle turn with queued work); a bare `Ready` is never rendered in the row. An idle session with
   active `busy`/`retry` descendant sessions shows `Subagent: <first subagent title> +N` (N = the
-  other active subagents, omitted when zero) in both the meta-strip chip and the in-feed generation
-  row; it is a client-only derivation from the session tree and the live status map, with no API or
+  other active subagents, omitted when zero) in the in-feed generation row; it is a client-only
+  derivation from the session tree and the live status map, with no API or
   wire-status change, and `Waiting for you`/waiting still wins. Elapsed time freezes while waiting
   and resets on idle. Inline questions in the feed gate the composer and show `Waiting for you`; the
   per-session counts include them. `Paused` stays in the connection chip.

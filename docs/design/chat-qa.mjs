@@ -2970,6 +2970,8 @@ async function scenarioMain(browser, target) {
         : 0;
       const width = (node) => (node ? Math.round(node.getBoundingClientRect().width) : null);
       const text = (node) => (node ? (node.textContent ?? "").replace(/\s+/g, " ").trim() : "");
+      const generating = text(document.querySelector("[data-chat-generating-label]"));
+      const label = generating.replace(/\s+·\s+\d+\+?\s+queued$/, "");
       return {
         feedWidth: width(feed),
         scrollClient: scroll ? scroll.clientWidth : null,
@@ -2977,11 +2979,11 @@ async function scenarioMain(browser, target) {
         composerWidth: width(composer),
         overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         status: {
-          hidden: document.querySelector("[data-chat-turn-label]") === null,
-          label: text(document.querySelector("[data-chat-turn-label]")),
+          hidden: label.length === 0,
+          label,
           elapsed: "",
           queued: text(document.querySelector("[data-chat-queue-open]")),
-          generating: text(document.querySelector("[data-chat-generating-label]")),
+          generating,
         },
         queue: {
           strip: document.querySelector("[data-chat-queue-strip]") !== null,
@@ -3590,7 +3592,7 @@ async function scenarioSend(browser, target) {
           id: node.dataset.messageId,
           state: node.dataset.state,
         })),
-        status: text(document.querySelector("[data-chat-turn-label]")),
+        status: text(document.querySelector("[data-chat-generating-label]")),
         queuedSuffix: text(document.querySelector("[data-chat-queue-open]")),
       };
     });
@@ -5929,13 +5931,14 @@ async function scenarioTurnStatus(browser, target) {
         const text = (node) => (node ? (node.textContent ?? "").replace(/\s+/g, " ").trim() : "");
         const button = document.querySelector("[data-chat-queue-open]");
         const dialog = document.querySelector("[data-chat-queue-dialog]");
+        const generated = text(document.querySelector("[data-chat-generating-label]"));
         return {
           strip: document.querySelector("[data-chat-queue-strip]") !== null,
-          label: text(document.querySelector("[data-chat-turn-label]")),
+          label: generated.replace(/\s+·\s+\d+\+?\s+queued$/, ""),
           button: text(button),
           buttonLabel: button?.getAttribute("aria-label") ?? null,
           controls: button?.getAttribute("aria-controls") ?? null,
-          generated: text(document.querySelector("[data-chat-generating-label]")),
+          generated,
           dialogOpen: dialog?.hasAttribute("open") === true,
           rows: Array.from(dialog?.querySelectorAll("[data-queue-id]") ?? []).map((node) => ({
             id: node.getAttribute("data-queue-id"),

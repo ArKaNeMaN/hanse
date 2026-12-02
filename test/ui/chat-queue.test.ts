@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe("chat queue and abort", () => {
-  it("renders the turn-status live region and opens the queue modal from the count", async () => {
+  it("renders the generation row and opens the queue modal from the count", async () => {
     const turn = turnWith({
       status: { type: "idle" },
       queuedPromptIDs: ["msg_q1", "msg_q2"],
@@ -106,16 +106,16 @@ describe("chat queue and abort", () => {
     expect(wrapper.find("[data-chat-queue-strip]").exists()).toBe(false);
     expect(wrapper.find(".chat-queue-strip").exists()).toBe(false);
 
-    const status = wrapper.get("[data-chat-turn-status]");
-    expect(status.attributes("role")).toBe("status");
-    expect(status.attributes("aria-live")).toBe("polite");
-    expect(status.get("[data-chat-turn-label]").text()).toBe("Ready");
-    const open = status.get("[data-chat-queue-open]");
+    const generating = wrapper.get("[data-chat-generating]");
+    expect(generating.attributes("role")).toBe("status");
+    expect(generating.attributes("aria-live")).toBe("polite");
+    expect(wrapper.get("[data-chat-generating-label]").text()).toBe("Ready · 2 queued");
+    expect(wrapper.findAll("[data-chat-queue-open]")).toHaveLength(1);
+    const open = generating.get("[data-chat-queue-open]");
     expect(open.text()).toBe("· 2 queued");
     expect(open.attributes("aria-controls")).toBe("chat-queue-dialog");
     expect(open.attributes("aria-haspopup")).toBe("dialog");
     expect(open.attributes("aria-label")).toBe("Show 2 queued messages");
-    expect(wrapper.get("[data-chat-generating-label]").text()).toBe("Ready · 2 queued");
     expect(wrapper.get("[data-chat-queue-dialog]").attributes("open")).toBeUndefined();
 
     const beforeOpen = fetchState.requests.filter(
@@ -238,7 +238,6 @@ describe("chat queue and abort", () => {
     source.emit({ type: "stream.ready", seq: 0, streamID: "stream-queue" });
     await flushPromises();
 
-    expect(wrapper.get("[data-chat-turn-label]").text()).toBe("Subagent: Child task");
     expect(wrapper.get("[data-chat-generating-label]").text()).toBe("Subagent: Child task");
 
     source.emit({
@@ -250,7 +249,6 @@ describe("chat queue and abort", () => {
     });
     await flushPromises();
 
-    expect(wrapper.find("[data-chat-turn-label]").exists()).toBe(false);
     expect(wrapper.find("[data-chat-generating-label]").exists()).toBe(false);
     wrapper.unmount();
   });

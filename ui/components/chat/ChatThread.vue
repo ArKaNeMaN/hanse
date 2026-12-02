@@ -1205,29 +1205,6 @@ defineExpose({
       </div>
       <div class="chat-thread__chips">
         <span
-          class="chat-turn-status"
-          data-chat-turn-status
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <template v-if="turnStatus !== null">
-            <span class="chat-turn-status__label" data-chat-turn-label>{{ turnStatus.label }}</span>
-            <button
-              v-if="turnStatus.count > 0"
-              class="btn btn-ghost btn-sm chat-turn-status__queue"
-              type="button"
-              :aria-label="queueButtonLabel"
-              aria-haspopup="dialog"
-              aria-controls="chat-queue-dialog"
-              data-chat-queue-open
-              @click="emit('open-queue')"
-            >
-              {{ queueButtonText }}
-            </button>
-          </template>
-        </span>
-        <span
           class="chat-waiting"
           :class="{ 'chat-meta-placeholder': waiting !== true }"
           :aria-hidden="waiting !== true"
@@ -1452,7 +1429,10 @@ defineExpose({
             generatingLabel !== null &&
             generatingLabel.length > 0
           "
-          :label="generatingLabel"
+          :label="turnStatus?.label ?? ''"
+          :queued-text="queueButtonText"
+          :queue-label="queueButtonLabel"
+          @open-queue="emit('open-queue')"
         />
       </div>
       <button
