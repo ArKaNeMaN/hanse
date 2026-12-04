@@ -4583,6 +4583,7 @@
 
   .chat-runtime {
     flex: none;
+    margin-inline-start: auto;
   }
 
   .chat-runtime[data-state="live"] {
@@ -4620,7 +4621,7 @@
   }
 
   .chat-thread__identity {
-    flex: 1 1 auto;
+    flex: 1 1 0;
   }
 
   .chat-thread__chips {
@@ -7949,9 +7950,9 @@
 
   @media (max-width: 767px) {
     .chat-thread__meta {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--space-1);
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-2);
       padding: var(--space-1) var(--space-3);
     }
 
@@ -7970,21 +7971,20 @@
     }
 
     .chat-session-title {
-      flex: 1 1 auto;
+      flex: 1 1 0;
       min-inline-size: 0;
       max-inline-size: none;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .chat-thread__identity [data-chat-message-count],
-    .chat-thread__identity [data-chat-live] {
-      flex: none;
+    .chat-thread__chips {
+      flex-wrap: nowrap;
+      gap: var(--space-1) var(--space-2);
     }
 
-    .chat-thread__chips {
-      flex-wrap: wrap;
-      gap: var(--space-1) var(--space-2);
+    .chat-thread__meta .chat-meta-placeholder {
+      display: none;
     }
 
     .chat-thread__meta .btn-sm {
@@ -8408,8 +8408,7 @@
       display: inline-flex;
     }
 
-    .chat-action-label,
-    .chat-pane-head .chat-runtime {
+    .chat-action-label {
       display: none;
     }
 

@@ -1457,6 +1457,7 @@ test("SPA session meta and inline approvals hold at 1440 and 390 light", async (
     await expect(meta.locator("[data-chat-session-title]")).toHaveText("E2E alpha session");
     await expect(meta.locator("[data-chat-session-id]")).toHaveText("ses_e2ea");
     await expect(meta.locator("[data-chat-session-id]")).toHaveAttribute("title", "ses_e2ealpha");
+    await expect(meta.locator("[data-chat-runtime]")).toHaveText(/Live|Paused|Connecting/);
     await expect(meta.locator("[data-chat-live]")).toHaveCount(0);
     await expect(meta.locator("[data-chat-message-count]")).toHaveCount(0);
     await expect(meta.locator("[data-chat-context-chip]")).toHaveCount(0);

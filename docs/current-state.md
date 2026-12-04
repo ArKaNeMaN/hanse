@@ -998,10 +998,12 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   token count. Auto-compaction is off by default, 80% when enabled, idle-only, top-level-only, with
   hysteresis, an ineffective latch, and a failure cooldown. opencode's built-in overflow compaction
   remains enabled. The context rail has the usage meter, auto-compaction state, and `Compact now`;
-  the thread header has no context indicator. The coordinator keeps one extra opencode SSE
-  connection per running app. After each `step-finish` the monitor fans the refreshed snapshot out to
-  open browser streams as a `context.updated` frame, so the meter moves during a busy turn without an
-  extra request per step; the HTTP snapshot remains the initial/fallback source.
+  the thread header has no context indicator. The connection status badge sits in the thread meta
+  row, right-aligned opposite the session title, waiting, and plan chips, and is color-coded per
+  state. The coordinator keeps one extra opencode SSE connection per running app. After each
+  `step-finish` the monitor fans the refreshed snapshot out to open browser streams as a
+  `context.updated` frame, so the meter moves during a busy turn without an extra request per step;
+  the HTTP snapshot remains the initial/fallback source.
   Sessions are hydrated lazily, and a coordinator restart resumes monitors for still-running
   instances.
 - The app-level SSE (`GET /api/apps/:app/events`) carries typed frames
@@ -1031,8 +1033,8 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `Ready · N queued`) and elapsed time inside the conversation. It is the polite live region for
   turn-phase changes and honors `prefers-reduced-motion`; when the queue is non-empty its `N queued`
   suffix is a text-only button that opens the queue modal. The thread meta strip carries no duplicate
-  turn status. `Waiting for you` stays in the prompt dock/meta and `Paused` in the connection chip;
-  neither creates the row.
+  turn status. `Waiting for you` stays in the prompt dock/meta and `Paused` in the right-aligned
+  connection badge; neither creates the row.
 - Send/queue behavior: a submitted prompt appears immediately as an optimistic operator row
   (`sending`, then `accepted` after the 202; `queued` while the agent is busy; `unknown` during the
   delivery-unknown grace, with a bounded `sending -> unknown` timeout). A client-only row never enters

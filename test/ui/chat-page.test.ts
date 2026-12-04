@@ -800,6 +800,8 @@ describe("ChatPage read-only shell", () => {
     expect(meta.find("[data-chat-session-title]").text()).toBe("Session one");
     expect(meta.find("[data-chat-session-id]").text()).toBe("s1");
     expect(meta.find("[data-chat-session-id]").attributes("title")).toBe("s1");
+    expect(meta.find("[data-chat-runtime]").text()).toBe("Live");
+    expect(meta.find("[data-chat-runtime]").attributes("data-state")).toBe("live");
     expect(meta.find("[data-chat-live]").exists()).toBe(false);
     expect(meta.find("[data-chat-message-count]").exists()).toBe(false);
     expect(meta.find("[data-chat-context-chip]").exists()).toBe(false);

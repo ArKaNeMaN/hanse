@@ -2459,15 +2459,6 @@ onBeforeUnmount(() => {
           >
             <AppIcon name="plus" />
           </button>
-          <span class="chat-runtime status" :data-state="chatStream.status.value">
-            {{
-              chatStream.status.value === "paused"
-                ? "Paused"
-                : chatStream.status.value === "live"
-                  ? "Live"
-                  : "Connecting"
-            }}
-          </span>
         </div>
         <ChatThread
           ref="threadRef"
@@ -2494,6 +2485,7 @@ onBeforeUnmount(() => {
           :queued-truncated="turnQueuedTruncated"
           :starting-agent="startingAgent"
           :session-title="sessionTitle"
+          :stream-status="chatStream.status.value"
           :waiting="sessionWaiting"
           :todos="sessionTodos"
           :approval-count="sshApprovalCount"

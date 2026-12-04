@@ -18,6 +18,7 @@ import {
   scrollMemoryKey,
   writeScrollMemory,
 } from "../../chat/scroll-memory.js";
+import type { ChatStreamStatusKind } from "../../chat/stream.js";
 import {
   createTranscriptMemory,
   TRANSCRIPT_DETAIL_SCOPE,
@@ -63,6 +64,7 @@ const props = defineProps<{
   queuedTruncated?: boolean;
   startingAgent?: boolean;
   sessionTitle?: string;
+  streamStatus?: ChatStreamStatusKind;
   processState?: ProcessState | null;
   processPhase?: ProcessPhase | null;
   processElapsed?: string;
@@ -92,6 +94,13 @@ const sessionTitleText = computed(() => {
 });
 const sessionShortId = computed(() =>
   props.sessionId === null ? "" : props.sessionId.slice(0, 8),
+);
+const runtimeLabel = computed(() =>
+  props.streamStatus === "live"
+    ? "Live"
+    : props.streamStatus === "paused"
+      ? "Paused"
+      : "Connecting",
 );
 const turnStatus = computed(() => {
   const full = props.generatingLabel?.trim() ?? "";
@@ -1227,6 +1236,9 @@ defineExpose({
           <AppIcon name="activity" /><span>{{ planLabel }}</span>
         </button>
       </div>
+      <span class="chat-runtime status" :data-state="streamStatus" data-chat-runtime>
+        {{ runtimeLabel }}
+      </span>
     </div>
     <slot name="policy-warning" />
     <slot name="image-gate" />
