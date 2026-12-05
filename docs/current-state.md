@@ -385,7 +385,10 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   every route including `/login` is always SPA, and rollback is image-only.
 - The chat workspace is the three-pane surface: sessions rail, thread, and context rail, rendered
   by `ui/pages/ChatPage.vue`. Below 1360 the context pane is a drawer; below 768 both rails are
-  drawers. The thread is the only scroll owner. `session` is mirrored to the URL, and the optional
+  drawers. On a coarse-pointer phone layout an open virtual keyboard hides the global topbar and the
+  app-selector pane head and publishes its height as `--chat-keyboard-inset`; the focused-composer
+  shrink covers both iOS (visual viewport) and Android `resizes-content` (layout viewport). The thread
+  is the only scroll owner. `session` is mirrored to the URL, and the optional
   `project` query disambiguates duplicate app keys across projects. SSE, drafts, send/queue/abort,
   prompts/permissions, SSH approvals, context/previews, attachments, slash commands, diffs/
   highlighting, and long-thread scrolling use the existing app-scoped APIs.

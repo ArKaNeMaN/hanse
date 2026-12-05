@@ -88,6 +88,7 @@ import ChatSshApprovals from "../components/chat/ChatSshApprovals.vue";
 import ChatThread from "../components/chat/ChatThread.vue";
 import { useAgentProcess } from "../composables/useAgentProcess.js";
 import { useChatComposer } from "../composables/useChatComposer.js";
+import { useChatKeyboard } from "../composables/useChatKeyboard.js";
 import { useChatStream } from "../composables/useChatStream.js";
 import { usePageChrome } from "../composables/usePageChrome.js";
 import { useWorkspaceShell } from "../composables/useWorkspaceShell.js";
@@ -122,6 +123,7 @@ useWorkspaceShell(
   "page--chat",
   "width=device-width, initial-scale=1, interactive-widget=resizes-content",
 );
+useChatKeyboard();
 
 const feed = useChatFeedStore();
 const turn = useChatTurnStore();

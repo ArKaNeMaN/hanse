@@ -8433,6 +8433,20 @@
     }
   }
 
+  @media (max-width: 767px) {
+    :root[data-chat-keyboard] .topbar {
+      display: none;
+    }
+
+    :root[data-chat-keyboard] .shell-main {
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    :root[data-chat-keyboard] .chat-pane-head {
+      display: none;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .sidebar,
     .chat-shell--workspace .chat-context,
