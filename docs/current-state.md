@@ -1001,9 +1001,9 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   token count. Auto-compaction is off by default, 80% when enabled, idle-only, top-level-only, with
   hysteresis, an ineffective latch, and a failure cooldown. opencode's built-in overflow compaction
   remains enabled. The context rail has the usage meter, auto-compaction state, and `Compact now`;
-  the thread header has no context indicator. The connection status badge sits in the thread meta
-  row, right-aligned opposite the session title, waiting, and plan chips, and is color-coded per
-  state. The coordinator keeps one extra opencode SSE connection per running app. After each
+  the thread header shows only the session title and id, with no counters or statuses; the stream
+  state is exposed as `data-chat-stream` on the chat shell. The coordinator keeps one extra opencode
+  SSE connection per running app. After each
   `step-finish` the monitor fans the refreshed snapshot out to open browser streams as a
   `context.updated` frame, so the meter moves during a busy turn without an extra request per step;
   the HTTP snapshot remains the initial/fallback source.
@@ -1035,9 +1035,8 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   (`Sending`, `Delivery unknown`, `Thinking`, `Working`, `Running <tool>`, `Retrying`,
   `Ready · N queued`) and elapsed time inside the conversation. It is the polite live region for
   turn-phase changes and honors `prefers-reduced-motion`; when the queue is non-empty its `N queued`
-  suffix is a text-only button that opens the queue modal. The thread meta strip carries no duplicate
-  turn status. `Waiting for you` stays in the prompt dock/meta and `Paused` in the right-aligned
-  connection badge; neither creates the row.
+  suffix is a text-only button that opens the queue modal. The thread meta strip carries only the
+  session title/id. `Waiting for you` stays in the prompt dock and creates no feed row.
 - Send/queue behavior: a submitted prompt appears immediately as an optimistic operator row
   (`sending`, then `accepted` after the 202; `queued` while the agent is busy; `unknown` during the
   delivery-unknown grace, with a bounded `sending -> unknown` timeout). A client-only row never enters
@@ -1095,9 +1094,9 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   budget; returning from hidden/bfcache, or going online, replaces a missing/`CLOSED` source (and a
   `CONNECTING` source after 5 s or any source after 10 s hidden) and hydrates prompts plus the last
   message page. Stale source handlers are detached before the replacement.
-- Plan rail: the Plan section, its divider, and the `Plan N/M` chip are hidden until the active
-  session renders at least one Todo; cached Todos survive a failed refresh (“Not updating”), and the
-  Saved-permissions divider follows its section.
+- Plan rail: the Plan section and its divider are hidden until the active session renders at least
+  one Todo; cached Todos survive a failed refresh (“Not updating”), and the Saved-permissions divider
+  follows its section.
 - Feed motion and reasoning: near-bottom following uses a 32px threshold and a cancellable rAF ease
   (instant on initial load/session switch and reduced motion); programmatic anchor/instant writes do
   not count as user intent, and history pagination is skipped while a smooth follow is active.
@@ -1225,8 +1224,8 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
     session.
   - Prompt sources are v1 and v2 (`source` on every request/reply); v2 replies use the
     session-scoped upstream routes. `tooLarge` requests are dismiss-only.
-  - The session **Plan** panel shows opencode's Todo list in the context rail (with a `Plan N/M`
-    chip below 1360), updates on `todo.updated`, and is read-only. It is hidden until the session
+  - The session **Plan** panel shows opencode's Todo list in the context rail (its scroll area is up
+    to 28rem tall), updates on `todo.updated`, and is read-only. It is hidden until the session
     renders its first Todo. v2 saved permissions are listed and revocable in the context rail.
     The context rail's **Application** block shows the project and app as one slash-separated line
     with the runtime status opposite its overline; it has no folder path or shortcuts block. The

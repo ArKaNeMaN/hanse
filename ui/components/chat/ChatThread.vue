@@ -10,7 +10,6 @@ import {
   watch,
 } from "vue";
 import type { AttachmentView } from "../../../assets/chat-core.js";
-import type { NormalizedTodo } from "../../../src/opencode/prompts.js";
 import { threadItemKey } from "../../chat/notice-groups.js";
 import {
   type ChatScrollMemory,
@@ -18,7 +17,6 @@ import {
   scrollMemoryKey,
   writeScrollMemory,
 } from "../../chat/scroll-memory.js";
-import type { ChatStreamStatusKind } from "../../chat/stream.js";
 import {
   createTranscriptMemory,
   TRANSCRIPT_DETAIL_SCOPE,
@@ -64,15 +62,12 @@ const props = defineProps<{
   queuedTruncated?: boolean;
   startingAgent?: boolean;
   sessionTitle?: string;
-  streamStatus?: ChatStreamStatusKind;
   processState?: ProcessState | null;
   processPhase?: ProcessPhase | null;
   processElapsed?: string;
   processError?: ProcessError | null;
   processHistoryHref?: string;
   processBusy?: boolean;
-  waiting?: boolean;
-  todos?: readonly NormalizedTodo[];
   approvalCount?: number;
   questionViewForPart?: (part: ChatMessagePartView, messageID: string) => InlineQuestionView | null;
 }>();
@@ -82,7 +77,6 @@ const emit = defineEmits<{
   "question-submit": [view: InlineQuestionView, answers: string[][]];
   "question-reject": [view: InlineQuestionView];
   "open-image": [attachment: AttachmentView];
-  "open-context": [section: "context" | "plan"];
   "open-queue": [];
   start: [];
 }>();
@@ -94,13 +88,6 @@ const sessionTitleText = computed(() => {
 });
 const sessionShortId = computed(() =>
   props.sessionId === null ? "" : props.sessionId.slice(0, 8),
-);
-const runtimeLabel = computed(() =>
-  props.streamStatus === "live"
-    ? "Live"
-    : props.streamStatus === "paused"
-      ? "Paused"
-      : "Connecting",
 );
 const turnStatus = computed(() => {
   const full = props.generatingLabel?.trim() ?? "";
@@ -157,17 +144,6 @@ const processRetryDisabled = computed(
   () => props.startingAgent === true || props.processBusy === true,
 );
 const processElapsedText = computed(() => props.processElapsed?.trim() ?? "");
-const planCounts = computed(() => {
-  const counts = { completed: 0, total: 0 };
-  for (const todo of props.todos ?? []) {
-    if (todo.status === "cancelled") continue;
-    counts.total += 1;
-    if (todo.status === "completed") counts.completed += 1;
-  }
-  return counts;
-});
-const planLabel = computed(() => `Plan ${planCounts.value.completed}/${planCounts.value.total}`);
-const hasPlan = computed(() => (props.todos ?? []).length > 0);
 const transcriptMemoryKey = computed(() => scrollMemoryKey(props.workspaceKey, props.sessionId));
 const transcriptMemory = shallowRef<TranscriptMemory>(
   createTranscriptMemory(transcriptMemoryKey.value),
@@ -1212,33 +1188,6 @@ defineExpose({
           sessionShortId
         }}</span>
       </div>
-      <div class="chat-thread__chips">
-        <span
-          class="chat-waiting"
-          :class="{ 'chat-meta-placeholder': waiting !== true }"
-          :aria-hidden="waiting !== true"
-          data-chat-waiting
-          role="status"
-          aria-live="polite"
-        >
-          <AppIcon name="stamp" />Waiting for you
-        </span>
-        <button
-          class="btn btn-ghost btn-sm chat-plan-chip"
-          :class="{ 'chat-meta-placeholder': !hasPlan }"
-          :aria-hidden="!hasPlan"
-          type="button"
-          data-chat-plan-chip
-          aria-controls="chat-plan-section"
-          title="Open the plan panel"
-          @click="emit('open-context', 'plan')"
-        >
-          <AppIcon name="activity" /><span>{{ planLabel }}</span>
-        </button>
-      </div>
-      <span class="chat-runtime status" :data-state="streamStatus" data-chat-runtime>
-        {{ runtimeLabel }}
-      </span>
     </div>
     <slot name="policy-warning" />
     <slot name="image-gate" />

@@ -2092,13 +2092,6 @@ const sessionTitle = computed(() => {
   const session = activeSession.value;
   return session === undefined ? `Session ${sessionID.slice(0, 8)}` : chatSessionLabel(session);
 });
-const sessionTodos = computed(() => contextStore.todosFor(routeState.session.value)?.todos ?? []);
-const sessionWaiting = computed(() => {
-  promptsStore.revision;
-  const sessionID = routeState.session.value;
-  return sessionID !== null && promptsStore.countForSession(sessionID) > 0;
-});
-
 function openImage(attachment: AttachmentView): void {
   const src = safeAttachmentUrl(attachment.downloadURL);
   if (src === null) return;
@@ -2114,18 +2107,6 @@ function closeImage(): void {
   lightboxImage.value = null;
 }
 
-function openContextSection(section: "context" | "plan"): void {
-  chatUi.setContextOpen(true);
-  void nextTick().then(() => {
-    const target = document.getElementById(
-      section === "plan" ? "chat-plan-section" : "chat-context-usage",
-    );
-    if (target === null) return;
-    target.scrollIntoView?.({ block: "start" });
-    const heading = target.querySelector<HTMLElement>("h2");
-    heading?.focus();
-  });
-}
 function liveTurnParts(): {
   unsealedText: boolean;
   unsealedReasoning: boolean;
@@ -2394,6 +2375,7 @@ onBeforeUnmount(() => {
       :data-project-id="routeState.project.value"
       :data-chat-sessions="chatUi.sessionsOpen ? 'open' : 'closed'"
       :data-chat-context="chatUi.contextOpen ? 'open' : 'closed'"
+      :data-chat-stream="chatStream.status.value"
       :aria-label="title"
     >
       <ChatSessionsRail
@@ -2487,15 +2469,11 @@ onBeforeUnmount(() => {
           :queued-truncated="turnQueuedTruncated"
           :starting-agent="startingAgent"
           :session-title="sessionTitle"
-          :stream-status="chatStream.status.value"
-          :waiting="sessionWaiting"
-          :todos="sessionTodos"
           :approval-count="sshApprovalCount"
           :question-view-for-part="inlineQuestionView"
           @load-earlier="loadEarlier"
           @question-submit="submitInlineQuestion"
           @question-reject="rejectInlineQuestion"
-          @open-context="openContextSection"
           @open-queue="chatUi.setQueueOpen(true)"
           @open-image="openImage"
           @start="startAgent"

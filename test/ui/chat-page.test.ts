@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/vue-query";
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useChatSessionStore } from "../../ui/stores/chat-session.js";
+import { useChatUiStore } from "../../ui/stores/chat-ui.js";
 import { useToastStore } from "../../ui/stores/toasts.js";
 import {
   chatEventSource,
@@ -159,7 +160,7 @@ describe("ChatPage read-only shell", () => {
       status: { type: "busy" },
     });
     await wrapper.vm.$nextTick();
-    expect(wrapper.find(".chat-runtime").text()).toBe("Live");
+    expect(wrapper.find("#chat-shell").attributes("data-chat-stream")).toBe("live");
     wrapper.unmount();
   });
 
@@ -800,25 +801,22 @@ describe("ChatPage read-only shell", () => {
     expect(meta.find("[data-chat-session-title]").text()).toBe("Session one");
     expect(meta.find("[data-chat-session-id]").text()).toBe("s1");
     expect(meta.find("[data-chat-session-id]").attributes("title")).toBe("s1");
-    expect(meta.find("[data-chat-runtime]").text()).toBe("Live");
-    expect(meta.find("[data-chat-runtime]").attributes("data-state")).toBe("live");
+    expect(meta.find("[data-chat-runtime]").exists()).toBe(false);
     expect(meta.find("[data-chat-live]").exists()).toBe(false);
     expect(meta.find("[data-chat-message-count]").exists()).toBe(false);
     expect(meta.find("[data-chat-context-chip]").exists()).toBe(false);
-    expect(meta.find("[data-chat-waiting]").text()).toContain("Waiting for you");
-    expect(meta.find("[data-chat-plan-chip]").text()).toContain("Plan 1/2");
+    expect(meta.find("[data-chat-waiting]").exists()).toBe(false);
+    expect(meta.find("[data-chat-plan-chip]").exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it("opens the context rail from the plan chip", async () => {
-    const { wrapper } = await mountChat("/chat?app=alpha&project=p&session=s1", {
-      todos: [{ content: "Fixture plan step", status: "in_progress", priority: "high" }],
-    });
+  it("opens and closes the context rail through the UI store", async () => {
+    const { wrapper, pinia } = await mountChat("/chat?app=alpha&project=p&session=s1");
     await flushPromises();
     const shell = wrapper.find("#chat-shell");
     expect(shell.attributes("data-chat-context")).toBe("closed");
 
-    await wrapper.find("[data-chat-plan-chip]").trigger("click");
+    useChatUiStore(pinia).setContextOpen(true);
     await flushPromises();
     expect(shell.attributes("data-chat-context")).toBe("open");
 

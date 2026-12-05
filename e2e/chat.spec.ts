@@ -172,7 +172,7 @@ test("SPA renders live deltas, tool parts, status, and a resync warning", async 
   const previousStreams = await upstreamStreamCount(page).catch(() => 0);
   await signIn(page, CHAT_PATH);
   await expect(page.getByText("Synthetic assistant reply.")).toBeVisible();
-  await expect(page.locator(".chat-runtime")).toContainText("Live");
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-stream", "live");
   await waitForUpstreamStream(page, previousStreams);
   await page.waitForTimeout(500);
 
@@ -229,7 +229,7 @@ test("SPA renders live deltas, tool parts, status, and a resync warning", async 
   await expect(liveGroup).toBeVisible({ timeout: 15_000 });
   await liveGroup.locator("summary").first().click();
   await expect(page.locator('[data-tool="e2e_tool"]')).toHaveCount(1);
-  await expect(page.locator(".chat-runtime")).toContainText("Live");
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-stream", "live");
 
   // A delta over the server's per-frame budget emits a stream.warning and forces a resync.
   await control(page, {
@@ -258,11 +258,13 @@ test("SPA reconnects after the upstream stream closes without a second EventSour
   await installEventSourceCounter(page);
   const previousStreams = await upstreamStreamCount(page).catch(() => 0);
   await signIn(page, CHAT_PATH);
-  await expect(page.locator(".chat-runtime")).toContainText("Live");
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-stream", "live");
   await waitForUpstreamStream(page, previousStreams);
 
   await control(page, { streamClose: true });
-  await expect(page.locator(".chat-runtime")).toContainText("Live", { timeout: 20_000 });
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-stream", "live", {
+    timeout: 20_000,
+  });
   await expect.poll(async () => (await eventSourceStats(page)).created).toBe(2);
   await expect.poll(async () => (await eventSourceStats(page)).active).toBe(2);
   await page.waitForTimeout(400);
@@ -273,7 +275,7 @@ test("SPA bfcache pagehide/pageshow keeps one surface and one live source", asyn
   const errors = collectPageErrors(page);
   await installEventSourceCounter(page);
   await signIn(page, CHAT_PATH);
-  await expect(page.locator(".chat-runtime")).toContainText("Live");
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-stream", "live");
   await expect.poll(async () => (await eventSourceStats(page)).active).toBe(2);
 
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
