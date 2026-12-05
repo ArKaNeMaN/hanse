@@ -478,6 +478,9 @@ watch(allOptions, () => {
             :id="option.id"
             :key="targetKey(option.target)"
             class="target-option"
+            :class="{
+              'target-option--app': config.mode === 'scope' && option.target.kind === 'app',
+            }"
             type="button"
             role="option"
             :aria-selected="option.current ? 'true' : 'false'"

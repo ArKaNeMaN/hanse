@@ -292,6 +292,13 @@ describe("TargetSelector", () => {
     expect(wrapper.find("[data-target-empty]").text()).toContain("No targets available");
   });
 
+  it("indents application rows under projects in scope mode", async () => {
+    const { wrapper } = mountSelector();
+    await openMenu(wrapper);
+    expect(optionByLabel(wrapper, "Alpha").classes()).not.toContain("target-option--app");
+    expect(optionByLabel(wrapper, "api").classes()).toContain("target-option--app");
+  });
+
   it("renders options as buttons with no nested interactive controls", async () => {
     const { wrapper } = mountSelector();
     await openMenu(wrapper);

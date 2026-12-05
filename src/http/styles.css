@@ -12789,6 +12789,22 @@
   outline-offset: -2px;
 }
 
+/* Scope selector: indent applications under their project with a tree guide. */
+.target-option--app {
+  position: relative;
+  padding-inline-start: calc(var(--space-2) + 1rem);
+}
+
+.target-option--app::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(-1 * var(--space-1));
+  inset-inline-start: calc(var(--space-2) + 0.5rem);
+  inline-size: 1px;
+  background: var(--line-strong);
+  pointer-events: none;
+}
+
 .target-option__icon {
   flex: none;
   inline-size: 0.9375rem;
