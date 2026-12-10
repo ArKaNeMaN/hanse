@@ -78,6 +78,30 @@ describe("ChatMessage part surfaces", () => {
     wrapper.unmount();
   });
 
+  it("renders a compaction summary as a collapsed block", async () => {
+    const wrapper = render(
+      [
+        part({
+          id: "summary",
+          type: "text",
+          text: "Compacted context",
+          data: { text: "Compacted context" },
+        }),
+      ],
+      { summary: true },
+    );
+    await nextTick();
+    const block = wrapper.find("[data-compaction]");
+    expect(block.exists()).toBe(true);
+    expect(block.text()).toContain("Context compacted");
+    expect(block.text()).not.toContain("Compacted context");
+    expect(wrapper.find("[data-message-meta]").exists()).toBe(false);
+
+    await openDetail(block);
+    expect(block.text()).toContain("Compacted context");
+    wrapper.unmount();
+  });
+
   it("suppresses the meta row when showMeta is false but still renders parts", async () => {
     const wrapper = render(
       [part({ id: "meta-off", type: "text", text: "Reply", data: { text: "Reply" } })],

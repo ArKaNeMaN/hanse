@@ -45,6 +45,7 @@ import {
 import {
   createEventAttachmentResolver,
   createMessageProjector,
+  omitPartBodies,
 } from "../attachments/projection.js";
 import {
   activeUploadIds,
@@ -1971,6 +1972,7 @@ async function readMessagesResponse(
       };
       if (limit === undefined) {
         const messages = await listMessages(endpoint, sessionId, { project: projectHistory });
+        omitPartBodies(messages);
         const payload = { messages };
         if (projectedResponseBytes(payload) > PROJECTED_RESPONSE_MAX_BYTES) {
           return json(502, {
@@ -1981,15 +1983,31 @@ async function readMessagesResponse(
         return json(200, payload);
       }
       try {
-        const page = await readProjectedPage(
-          endpoint,
-          sessionId,
-          before === undefined
-            ? { limit, project: projectHistory }
-            : { limit, before, project: projectHistory },
-        );
-        const payload = { messages: page.messages, nextCursor: page.nextCursor ?? null };
-        if (projectedResponseBytes(payload) > PROJECTED_RESPONSE_MAX_BYTES) {
+        // Degrade to a smaller page instead of failing the whole older history when a page's
+        // projected JSON exceeds the response cap. Keep the same `before` cursor so the page
+        // stays contiguous; halve until it fits or a single message still does not.
+        let pageLimit = limit;
+        const readPage = async (size: number) => {
+          const page = await readProjectedPage(
+            endpoint,
+            sessionId,
+            before === undefined
+              ? { limit: size, project: projectHistory }
+              : { limit: size, before, project: projectHistory },
+          );
+          omitPartBodies(page.messages);
+          return page;
+        };
+        let page = await readPage(pageLimit);
+        let payload = { messages: page.messages, nextCursor: page.nextCursor ?? null };
+        let payloadBytes = projectedResponseBytes(payload);
+        while (payloadBytes > PROJECTED_RESPONSE_MAX_BYTES && pageLimit > 1) {
+          pageLimit = Math.max(1, Math.floor(pageLimit / 2));
+          page = await readPage(pageLimit);
+          payload = { messages: page.messages, nextCursor: page.nextCursor ?? null };
+          payloadBytes = projectedResponseBytes(payload);
+        }
+        if (payloadBytes > PROJECTED_RESPONSE_MAX_BYTES) {
           return json(502, {
             error: "session too large to refresh",
             code: "messages_too_large",

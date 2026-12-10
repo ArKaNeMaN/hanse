@@ -160,6 +160,51 @@ describe("chat feed store", () => {
     expect(feed.feedOrder.map((item) => item.id)).toEqual(["ntc_feed", "msg_feed"]);
   });
 
+  it("keeps feedOrder cached across a content-only delta and bumps viewVersion", () => {
+    const feed = useChatFeedStore();
+    feed.reset("ses_feed");
+    feed.upsertMessage({
+      type: "message/upsert",
+      sessionID: "ses_feed",
+      messageID: "msg_feed",
+      role: "user",
+      time: { created: 1_700_000_002_000 },
+    });
+    feed.upsertPart({
+      type: "part/upsert",
+      sessionID: "ses_feed",
+      messageID: "msg_feed",
+      partID: "prt_feed",
+      partType: "text",
+      part: { id: "prt_feed", type: "text", text: "hi" },
+      known: true,
+    });
+    const order = feed.feedOrder;
+    const version = feed.message("msg_feed")?.viewVersion ?? 0;
+
+    feed.appendDelta({
+      type: "part/delta",
+      sessionID: "ses_feed",
+      messageID: "msg_feed",
+      partID: "prt_feed",
+      partType: "text",
+      field: "text",
+      delta: " more",
+    });
+
+    expect(feed.feedOrder).toBe(order);
+    expect(feed.message("msg_feed")?.viewVersion ?? 0).toBeGreaterThan(version);
+
+    feed.upsertMessage({
+      type: "message/upsert",
+      sessionID: "ses_feed",
+      messageID: "msg_second",
+      role: "assistant",
+      time: { created: 1_700_000_003_000 },
+    });
+    expect(feed.feedOrder).not.toBe(order);
+  });
+
   it("rekeys an optimistic message with the shared chat-core helper", () => {
     const feed = useChatFeedStore();
     feed.reset("ses_feed");

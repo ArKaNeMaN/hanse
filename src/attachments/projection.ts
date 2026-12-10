@@ -72,6 +72,43 @@ export function stripDataUrlParts(messages: ProjectableMessage[]): void {
   }
 }
 
+function deleteOwn(record: Record<string, unknown>, key: string): boolean {
+  if (!Object.hasOwn(record, key)) return false;
+  delete record[key];
+  return true;
+}
+
+/**
+ * Replace heavy tool/reasoning payloads with a `bodyOmitted` summary so a history response carries
+ * only headers. The full body is fetched per part on demand; text/file/subtask parts are untouched.
+ */
+export function omitPartBodies(messages: ProjectableMessage[]): void {
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type === "reasoning") {
+        if (typeof part.text === "string") {
+          delete part.text;
+          part.bodyOmitted = true;
+        }
+        continue;
+      }
+      if (part.type !== "tool") continue;
+      const state = asRecord(part.state);
+      if (state === undefined) continue;
+      let omitted = false;
+      if (deleteOwn(state, "output")) omitted = true;
+      const metadata = asRecord(state.metadata);
+      if (metadata !== undefined) {
+        if (deleteOwn(metadata, "output")) omitted = true;
+        if (deleteOwn(metadata, "files")) omitted = true;
+        if (deleteOwn(metadata, "diff")) omitted = true;
+        if (deleteOwn(metadata, "filediff")) omitted = true;
+      }
+      if (omitted) part.bodyOmitted = true;
+    }
+  }
+}
+
 function projectedFilePart(
   part: ProjectablePart,
   row: AttachmentRow,

@@ -97,6 +97,12 @@ export function computeTranscriptWindow(input: TranscriptWindowInput): Transcrip
       return topOffset(prefix, gap, index) >= threshold;
     });
     start = clamp(candidate, 0, count - 1);
+    if (start === count - 1 && count > 1) {
+      const lastHeight = effectiveHeight(heights[count - 1], fallbackHeight);
+      if (lastHeight + gap < budget) {
+        start = count - 2;
+      }
+    }
   } else {
     const topEdge = input.localScrollTop - input.overscan;
     const bottomEdge = input.localScrollTop + input.viewportHeight + input.overscan;

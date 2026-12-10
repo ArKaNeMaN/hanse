@@ -2,6 +2,7 @@
 /** Reasoning details with the legacy elapsed-time affordance and a text-only body. */
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { reasoningElapsedMs } from "../../../assets/chat-core.js";
+import { TRANSCRIPT_PART_BODY, type TranscriptPartBody } from "../../chat/part-body.js";
 import {
   TRANSCRIPT_DETAIL_SCOPE,
   type TranscriptDetailScope,
@@ -11,13 +12,40 @@ import AppIcon from "../AppIcon.vue";
 
 const props = defineProps<{ part: ChatMessagePartView }>();
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
+const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
 const open = ref(scope?.isOpen(props.part.id) === true);
+if (open.value) body?.setOpen(props.part.id, true);
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
 
 function setOpen(value: boolean): void {
   open.value = value;
   scope?.setOpen(props.part.id, value);
+  body?.setOpen(props.part.id, value);
+}
+
+watch(
+  [open, () => props.part.bodyOmitted, () => props.part.bodyLoaded, () => props.part.bodyPending],
+  () => {
+    if (
+      open.value &&
+      props.part.bodyOmitted &&
+      !props.part.bodyLoaded &&
+      !props.part.bodyPending &&
+      props.part.bodyError === null
+    ) {
+      void body?.load(props.part.messageID, props.part.id);
+    }
+  },
+  { immediate: true },
+);
+
+function retryBody(): void {
+  void body?.load(props.part.messageID, props.part.id);
+}
+
+function showFullBody(): void {
+  void body?.load(props.part.messageID, props.part.id, { full: true });
 }
 
 function onToggle(event: Event): void {
@@ -80,8 +108,33 @@ onBeforeUnmount(() => {
       <span class="mono">Thinking</span>
       <span v-if="elapsed.length > 0" class="tool-call__elapsed mono">{{ elapsed }}</span>
     </summary>
-    <pre v-if="open" class="chat-reasoning__text">{{
-      part.text.length > 0 ? part.text : "Reasoning"
-    }}</pre>
+    <template v-if="open">
+      <p v-if="part.bodyPending" class="hint" data-reasoning-body-loading>Loading…</p>
+      <div v-else-if="part.bodyError" class="tool-error" data-reasoning-body-error>
+        <p class="tool-error__message">{{ part.bodyError }}</p>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-reasoning-body-retry
+          @click="retryBody"
+        >
+          Retry
+        </button>
+      </div>
+      <template v-else>
+        <pre class="chat-reasoning__text">{{
+          part.text.length > 0 ? part.text : "Reasoning"
+        }}</pre>
+        <button
+          v-if="part.truncation !== undefined"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          data-reasoning-show-full
+          @click="showFullBody"
+        >
+          Show full
+        </button>
+      </template>
+    </template>
   </details>
 </template>

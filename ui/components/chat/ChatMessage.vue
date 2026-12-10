@@ -13,6 +13,7 @@ import {
   type TranscriptDetailScope,
 } from "../../chat/transcript-memory.js";
 import type { ChatMessagePartView, ChatMessageView, InlineQuestionView } from "../../chat/types.js";
+import AppIcon from "../AppIcon.vue";
 import ChatAttachmentCard from "./ChatAttachmentCard.vue";
 import ChatQuestionCard from "./ChatQuestionCard.vue";
 import HandoffCard from "./HandoffCard.vue";
@@ -184,6 +185,14 @@ function onDetailToggle(id: string, event: Event): void {
   detailScope?.setOpen(id, value);
 }
 
+const compactionKey = computed(() => `compaction:${props.record.id}`);
+const summaryParts = computed(() => {
+  if (props.record.summary !== true) return [];
+  return props.record.parts.filter(
+    (part) => part.type === "text" && part.text.length > 0 && !isHiddenSyntheticTextPart(part),
+  );
+});
+
 const optimisticLabel = computed(() => {
   switch (props.record.optimistic) {
     case "sending":
@@ -218,7 +227,11 @@ const optimisticLabel = computed(() => {
     <OmoCard v-if="record.omo !== null" :omo="record.omo" />
     <HandoffCard v-else-if="record.handoff != null" :handoff="record.handoff" />
 
-    <div v-if="showParts && record.showMeta !== false" class="message__meta" data-message-meta>
+    <div
+      v-if="showParts && record.showMeta !== false && record.summary !== true"
+      class="message__meta"
+      data-message-meta
+    >
       <span class="avatar avatar--sm" aria-hidden="true">{{ avatarText }}</span>
       <span class="message__role" data-message-role>{{ roleLabel }}</span>
       <span v-if="timeLabel.length > 0" class="message__time" data-message-time>{{
@@ -226,7 +239,32 @@ const optimisticLabel = computed(() => {
       }}</span>
     </div>
 
-    <template v-if="showParts">
+    <details
+      v-if="showParts && record.summary === true"
+      class="tool-call chat-compaction"
+      data-compaction
+      :open="isDetailOpen(compactionKey)"
+      @toggle="onDetailToggle(compactionKey, $event)"
+    >
+      <summary>
+        <AppIcon name="activity" />
+        <span class="mono">Context compacted</span>
+      </summary>
+      <div v-if="isDetailOpen(compactionKey)" class="chat-compaction__body">
+        <MarkdownBlock
+          v-for="part in summaryParts"
+          :key="part.id"
+          :text="part.text"
+          :sealed="part.sealed"
+          class="message__body chat-text"
+          :data-part-id="part.id"
+          data-part-type="text"
+        />
+        <p v-if="summaryParts.length === 0" class="hint">No summary text.</p>
+      </div>
+    </details>
+
+    <template v-else-if="showParts">
       <template v-for="part in record.parts" :key="part.id">
         <MarkdownBlock
           v-if="part.type === 'text' && part.text.length > 0 && !isHiddenSyntheticTextPart(part)"

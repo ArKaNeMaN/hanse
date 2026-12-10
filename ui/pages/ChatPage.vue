@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   commandBlockedByPending,
@@ -39,6 +39,7 @@ import type { BootPayload } from "../boot.js";
 import type { InboundChatEvent } from "../chat/event-reducer.js";
 import { reduceEvent } from "../chat/event-reducer.js";
 import { buildNoticeTimeline } from "../chat/notice-groups.js";
+import { TRANSCRIPT_PART_BODY, type TranscriptPartBody } from "../chat/part-body.js";
 import {
   isQuestionToolPart,
   partAnswers,
@@ -190,6 +191,60 @@ function projectSuffix(path: string): string {
     ? path
     : `${path}${path.includes("?") ? "&" : "?"}project=${encoded(routeState.project.value)}`;
 }
+
+interface ChatPartBodyResponse {
+  readonly part: Record<string, unknown>;
+  readonly truncated?: unknown;
+}
+
+const partBodyRequests = new Map<string, Promise<void>>();
+
+async function loadPartBody(
+  messageID: string,
+  partID: string,
+  options: { full?: boolean } = {},
+): Promise<void> {
+  const full = options.full === true;
+  const key = `${messageID}:${partID}:${full ? 1 : 0}`;
+  const inflight = partBodyRequests.get(key);
+  if (inflight !== undefined) {
+    return inflight;
+  }
+  const sessionID = routeState.session.value;
+  if (sessionID === null || routeState.app.value.length === 0) {
+    return;
+  }
+  feed.setPartBodyPending(partID, true);
+  const request = (async () => {
+    try {
+      const query = projectQuery.value;
+      const fullQuery = full ? `${query.length === 0 ? "?" : "&"}full=1` : "";
+      const path = `${apiBase.value}/sessions/${encoded(sessionID)}/messages/${encoded(messageID)}/parts/${encoded(partID)}${query}${fullQuery}`;
+      const data = await apiQuery<ChatPartBodyResponse>(path);
+      if (!feed.isPartOpen(partID)) {
+        return;
+      }
+      feed.mergePartBody(messageID, partID, data.part, data.truncated);
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message
+          : "Could not load this content.";
+      feed.setPartBodyError(partID, message);
+    } finally {
+      feed.setPartBodyPending(partID, false);
+      partBodyRequests.delete(key);
+    }
+  })();
+  partBodyRequests.set(key, request);
+  return request;
+}
+
+provide(TRANSCRIPT_PART_BODY, {
+  isOpen: (id: string) => feed.isPartOpen(id),
+  setOpen: (id: string, open: boolean) => feed.setPartOpen(id, open),
+  load: loadPartBody,
+} satisfies TranscriptPartBody);
 
 function refreshTurn(reason: string): void {
   const sessionID = routeState.session.value;
@@ -1433,7 +1488,6 @@ async function deleteSession(sessionID: string): Promise<void> {
   }
 }
 
-const messages = ref<readonly unknown[]>([]);
 const loadingMessages = ref(false);
 const messagesError = ref<string | null>(null);
 const loadingEarlier = ref(false);
@@ -1575,7 +1629,6 @@ async function loadMessages(sessionID: string, reset: boolean, attempt = 0): Pro
     historyExhausted.value = false;
     loadingEarlier.value = false;
     feed.reset(sessionID);
-    messages.value = [];
     messageCount.value = 0;
   }
   try {
@@ -1599,7 +1652,6 @@ async function loadMessages(sessionID: string, reset: boolean, attempt = 0): Pro
     } else {
       historyCursor.value = previousCursor;
     }
-    messages.value = data.messages;
     messageCount.value = feed.thread.order.length;
     classifyUserMessages();
     await loadSidecars(sessionID, generation);
@@ -1872,7 +1924,6 @@ watch(
     if (appKey.length === 0) {
       feed.reset(null);
       feed.applyTurnState(turnProjection.value);
-      messages.value = [];
       messageCount.value = 0;
       return;
     }
@@ -1885,7 +1936,6 @@ watch(
     if (sessionID === null) {
       feed.reset(null);
       feed.applyTurnState(turnProjection.value);
-      messages.value = [];
       messageCount.value = 0;
       return;
     }
@@ -1896,9 +1946,13 @@ watch(
   { immediate: true },
 );
 
-function partView(part: PartRecord, pendingDelta: string): ChatMessagePartView {
+function partView(
+  record: FeedMessageRecord,
+  part: PartRecord,
+  pendingDelta: string,
+): ChatMessagePartView {
   const base = typeof part.data.text === "string" ? part.data.text : "";
-  const text = `${base}${pendingDelta}`;
+  const text = pendingDelta.length === 0 ? base : `${base}${pendingDelta}`;
   const tool = typeof part.data.tool === "string" ? part.data.tool : "";
   const title = tool.length > 0 ? tool : part.type;
   const state = part.data.state;
@@ -1912,15 +1966,20 @@ function partView(part: PartRecord, pendingDelta: string): ChatMessagePartView {
         : "";
   return {
     id: part.id,
+    messageID: record.id,
     type: part.type,
     text,
     title,
     status,
-    data: { ...part.data },
+    data: part.data,
     provisional: part.provisional === true,
     partial: part.partial === true,
     sealed: part.sealed === true,
     omitted: part.omitted === true,
+    bodyOmitted: part.bodyOmitted === true,
+    bodyLoaded: part.bodyLoaded === true,
+    bodyPending: part.bodyPending === true,
+    bodyError: part.bodyError ?? null,
     ...(part.truncation === undefined ? {} : { truncation: part.truncation }),
   };
 }
@@ -2005,49 +2064,84 @@ function normalizeHandoffMetadata(record: FeedMessageRecord): ChatHandoffView | 
   };
 }
 
+interface MessageViewCacheEntry {
+  readonly version: number;
+  readonly view: ChatMessageView;
+}
+
+const messageViewCaches = new WeakMap<object, Map<string, MessageViewCacheEntry>>();
+
+function projectMessage(record: FeedMessageRecord): ChatMessageView {
+  const parts: ChatMessagePartView[] = [];
+  for (const partID of record.partOrder) {
+    const part = record.parts.get(partID);
+    if (part === undefined) {
+      continue;
+    }
+    parts.push(partView(record, part, feed.thread.pendingDeltas.get(partID) ?? ""));
+  }
+  const system = record.system;
+  const handoff = record.handoff === undefined ? null : normalizeHandoffMetadata(record);
+  const attachments = normalizeAttachments(record.attachments);
+  return {
+    id: record.id,
+    role: record.role,
+    ...(record.optimistic === undefined ? {} : { optimistic: record.optimistic }),
+    ...(record.time === undefined ? {} : { time: record.time }),
+    ...(record.finish === undefined ? {} : { finish: record.finish }),
+    ...(record.summary === true ? { summary: true } : {}),
+    omo:
+      system === undefined
+        ? null
+        : {
+            kind: typeof system.kind === "string" ? system.kind : "system",
+            tone: typeof system.tone === "string" ? system.tone : "neutral",
+            title: typeof system.title === "string" ? system.title : "System reminder",
+            body: typeof system.body === "string" ? system.body : "",
+            ...(Array.isArray(system.headers)
+              ? { headers: system.headers.filter((value) => typeof value === "string") }
+              : {}),
+          },
+    handoff,
+    ...(attachments.length === 0 ? {} : { attachments }),
+    parts,
+  };
+}
+
 const threadMessages = computed<ChatMessageView[]>(() => {
   // The feed thread is a shallowRef with mutable maps; `revision` is the invalidation signal.
-  // Projecting to plain view objects keeps ChatMessage updates reactive during streaming.
+  // Only messages whose `viewVersion` changed are re-projected, so a stream delta rebuilds one.
   feed.revision;
+  const thread = feed.thread;
+  let cache = messageViewCaches.get(thread);
+  if (cache === undefined) {
+    cache = new Map();
+    messageViewCaches.set(thread, cache);
+  }
   const out: ChatMessageView[] = [];
-  for (const id of feed.thread.order) {
-    const record = feed.thread.messages.get(id);
+  const live = new Set<string>();
+  for (const id of thread.order) {
+    const record = thread.messages.get(id);
     if (record === undefined) {
       continue;
     }
-    const parts: ChatMessagePartView[] = [];
-    for (const partID of record.partOrder) {
-      const part = record.parts.get(partID);
-      if (part === undefined) {
-        continue;
-      }
-      parts.push(partView(part, feed.thread.pendingDeltas.get(partID) ?? ""));
+    live.add(id);
+    const version = record.viewVersion ?? 0;
+    const cached = cache.get(id);
+    if (cached !== undefined && cached.version === version) {
+      out.push(cached.view);
+      continue;
     }
-    const system = record.system;
-    const handoff = record.handoff === undefined ? null : normalizeHandoffMetadata(record);
-    const attachments = normalizeAttachments(record.attachments);
-    out.push({
-      id: record.id,
-      role: record.role,
-      ...(record.optimistic === undefined ? {} : { optimistic: record.optimistic }),
-      ...(record.time === undefined ? {} : { time: record.time }),
-      ...(record.finish === undefined ? {} : { finish: record.finish }),
-      omo:
-        system === undefined
-          ? null
-          : {
-              kind: typeof system.kind === "string" ? system.kind : "system",
-              tone: typeof system.tone === "string" ? system.tone : "neutral",
-              title: typeof system.title === "string" ? system.title : "System reminder",
-              body: typeof system.body === "string" ? system.body : "",
-              ...(Array.isArray(system.headers)
-                ? { headers: system.headers.filter((value) => typeof value === "string") }
-                : {}),
-            },
-      handoff,
-      ...(attachments.length === 0 ? {} : { attachments }),
-      parts,
-    });
+    const view = projectMessage(record);
+    cache.set(id, { version, view });
+    out.push(view);
+  }
+  if (cache.size > live.size) {
+    for (const id of cache.keys()) {
+      if (!live.has(id)) {
+        cache.delete(id);
+      }
+    }
   }
   return out;
 });

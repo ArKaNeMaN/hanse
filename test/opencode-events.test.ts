@@ -1845,7 +1845,7 @@ describe("message.updated usage mode", () => {
     });
   });
 
-  it("omits usage, model, and summary in the default mode", () => {
+  it("omits usage and model but keeps the live summary flag in the default mode", () => {
     const projector = new EventProjector();
     const event = projector.project({
       id: "evt_usage_default",
@@ -1857,10 +1857,10 @@ describe("message.updated usage mode", () => {
       sessionID: "ses_1",
       messageID: "msg_usage",
       role: "assistant",
+      summary: true,
     });
     expect(event).not.toHaveProperty("usage");
     expect(event).not.toHaveProperty("model");
-    expect(event).not.toHaveProperty("summary");
   });
 
   it("omits malformed usage and model fields while keeping valid ones", () => {

@@ -112,13 +112,24 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
   const streamWarning = ref<string | null>(null);
   const streamPaused = ref(false);
   const revision = ref(0);
+  const structureRevision = ref(0);
   let turnProjection: TurnProjection | null = null;
 
   function touch(): void {
     revision.value += 1;
   }
 
+  /** Bump only when message order, timestamps, or notices change, not on part content. */
+  function touchStructure(): void {
+    structureRevision.value += 1;
+    touch();
+  }
+
   function markMessageDirty(id: string): void {
+    const record = thread.value.messages.get(id);
+    if (record !== undefined) {
+      record.viewVersion = (record.viewVersion ?? 0) + 1;
+    }
     const next = new Set(dirtyMessages.value);
     next.add(id);
     dirtyMessages.value = markRaw(next);
@@ -148,12 +159,12 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
       activePromptID: null,
       queuedPromptIDs: [],
     };
-    touch();
+    touchStructure();
   }
 
   function replaceThread(next: ThreadStore): void {
     thread.value = markRaw(next);
-    touch();
+    touchStructure();
   }
 
   function message(id: string): FeedMessageRecord | undefined {
@@ -162,6 +173,135 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
 
   function part(messageID: string, partID: string): FeedPartRecord | undefined {
     return thread.value.messages.get(messageID)?.parts.get(partID);
+  }
+
+  function findPart(
+    partID: string,
+  ): { record: FeedMessageRecord; part: FeedPartRecord } | undefined {
+    for (const record of thread.value.messages.values()) {
+      const found = record.parts.get(partID);
+      if (found !== undefined) {
+        return { record, part: found };
+      }
+    }
+    return undefined;
+  }
+
+  function isPartOpen(id: string): boolean {
+    return thread.value.openParts.has(id);
+  }
+
+  function dropPartBody(part: FeedPartRecord): void {
+    if (part.type !== "tool" && part.type !== "reasoning") return;
+    const data: Record<string, unknown> = { ...part.data };
+    if (part.type === "reasoning") {
+      delete data.text;
+    } else {
+      const state = data.state;
+      if (state !== null && typeof state === "object" && !Array.isArray(state)) {
+        const stateRecord: Record<string, unknown> = { ...(state as Record<string, unknown>) };
+        delete stateRecord.output;
+        const metadata = stateRecord.metadata;
+        if (metadata !== null && typeof metadata === "object" && !Array.isArray(metadata)) {
+          const metadataRecord: Record<string, unknown> = {
+            ...(metadata as Record<string, unknown>),
+          };
+          delete metadataRecord.output;
+          delete metadataRecord.files;
+          delete metadataRecord.diff;
+          delete metadataRecord.filediff;
+          stateRecord.metadata = metadataRecord;
+        }
+        data.state = stateRecord;
+      }
+    }
+    part.data = data;
+    part.bodyOmitted = true;
+    part.bodyLoaded = false;
+    part.bodyPending = false;
+    delete part.bodyError;
+    delete part.truncation;
+    thread.value.pendingDeltas.delete(part.id);
+  }
+
+  function setPartOpen(id: string, open: boolean): void {
+    if (thread.value.openParts.has(id) === open) {
+      return;
+    }
+    if (open) {
+      thread.value.openParts.add(id);
+    } else {
+      thread.value.openParts.delete(id);
+    }
+    const found = findPart(id);
+    if (found !== undefined) {
+      if (!open) {
+        dropPartBody(found.part);
+      }
+      markMessageDirty(found.record.id);
+    }
+    markPartDirty(id);
+    touch();
+  }
+
+  function setPartBodyPending(partID: string, pending: boolean): void {
+    const found = findPart(partID);
+    if (found === undefined) {
+      return;
+    }
+    if (Boolean(found.part.bodyPending) === pending) {
+      return;
+    }
+    found.part.bodyPending = pending;
+    markMessageDirty(found.record.id);
+    markPartDirty(partID);
+    touch();
+  }
+
+  function setPartBodyError(partID: string, message: string | null): void {
+    const found = findPart(partID);
+    if (found === undefined) {
+      return;
+    }
+    if ((found.part.bodyError ?? null) === message) {
+      return;
+    }
+    if (message === null) {
+      delete found.part.bodyError;
+    } else {
+      found.part.bodyError = message;
+    }
+    markMessageDirty(found.record.id);
+    markPartDirty(partID);
+    touch();
+  }
+
+  function mergePartBody(
+    messageID: string,
+    partID: string,
+    data: Record<string, unknown>,
+    truncated: unknown,
+  ): void {
+    const found = findPart(partID);
+    if (found === undefined || found.record.id !== messageID) {
+      return;
+    }
+    const target = found.part;
+    target.data = { ...data };
+    delete target.data.bodyOmitted;
+    target.bodyOmitted = false;
+    target.bodyLoaded = true;
+    target.bodyPending = false;
+    delete target.bodyError;
+    target.version += 1;
+    if (truncated === undefined) {
+      delete target.truncation;
+    } else {
+      target.truncation = truncated;
+    }
+    markMessageDirty(messageID);
+    markPartDirty(partID);
+    touch();
   }
 
   function ensureLiveMessage(
@@ -182,7 +322,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
       thread.value.messages.set(id, record);
       thread.value.order.push(id);
       created = true;
-      touch();
+      touchStructure();
     } else if (record.role !== role) {
       record.role = role;
       record.version += 1;
@@ -237,7 +377,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     markOptimisticOperator(record);
     markMessageDirty(input.id);
     recomputeQueue();
-    touch();
+    touchStructure();
     return record;
   }
 
@@ -248,7 +388,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     thread.value.messages.delete(id);
     thread.value.order = thread.value.order.filter((entry) => entry !== id);
     recomputeQueue();
-    touch();
+    touchStructure();
     return true;
   }
 
@@ -308,9 +448,15 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
         continue;
       }
       if (queuedSet.has(id) && id !== projection.runningPromptID) {
-        record.optimistic = "queued";
+        if (record.optimistic !== "queued") {
+          record.optimistic = "queued";
+          markMessageDirty(id);
+        }
       } else if (record.optimistic === "queued" || record.optimistic === "accepted") {
-        record.optimistic = "accepted";
+        if (record.optimistic !== "accepted") {
+          record.optimistic = "accepted";
+          markMessageDirty(id);
+        }
       }
     }
     return {
@@ -414,6 +560,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     record.version += 1;
     recomputeQueue();
     markMessageDirty(record.id);
+    touchStructure();
     return record;
   }
 
@@ -471,6 +618,18 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
       delete part.truncation;
     }
     part.omitted = false;
+    const omitted = data.bodyOmitted === true;
+    if (omitted) {
+      part.bodyOmitted = true;
+      part.bodyLoaded = false;
+      part.bodyPending = false;
+    } else if ((part.type === "tool" || part.type === "reasoning") && !isPartOpen(action.partID)) {
+      dropPartBody(part);
+    } else {
+      part.bodyOmitted = false;
+      part.bodyLoaded = true;
+      part.bodyPending = false;
+    }
     thread.value.pendingDeltas.delete(action.partID);
     if (!action.known) {
       record.needsReconcile = true;
@@ -514,6 +673,19 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     if (record.role === "user" && part.provisional === true) {
       return false;
     }
+    if (part.type === "reasoning" && !isPartOpen(action.partID)) {
+      part.bodyOmitted = true;
+      part.bodyLoaded = false;
+      part.bodyPending = false;
+      if (typeof part.data.text === "string" && part.data.text.length > 0) {
+        part.data = { ...part.data };
+        delete part.data.text;
+      }
+      markMessageDirty(record.id);
+      markPartDirty(action.partID);
+      touch();
+      return true;
+    }
     const queued = thread.value.pendingDeltas.get(action.partID) ?? "";
     thread.value.pendingDeltas.set(action.partID, queued + action.delta);
     markMessageDirty(record.id);
@@ -544,7 +716,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     for (const id of thread.value.order) {
       markMessageDirty(id);
     }
-    touch();
+    touchStructure();
     return result;
   }
 
@@ -570,7 +742,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     for (const id of thread.value.order) {
       markMessageDirty(id);
     }
-    touch();
+    touchStructure();
     return { consumed: result.consumed };
   }
 
@@ -656,7 +828,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
       thread.value.messages.set(errorID, record);
       thread.value.order.push(errorID);
       markMessageDirty(errorID);
-      touch();
+      touchStructure();
     }
     setAgentStatus({ type: "idle" });
     return errorID;
@@ -680,7 +852,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
       return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
     });
     notices.value = markRaw(next);
-    touch();
+    touchStructure();
     return true;
   }
 
@@ -741,7 +913,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
   }
 
   const feedOrder = computed<readonly FeedOrderItem[]>(() => {
-    revision.value;
+    structureRevision.value;
     return mergeFeedOrder(
       thread.value.order,
       thread.value.messages,
@@ -762,6 +934,11 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     replaceThread,
     message,
     part,
+    isPartOpen,
+    setPartOpen,
+    setPartBodyPending,
+    setPartBodyError,
+    mergePartBody,
     ensureLiveMessage,
     ensurePartMessage,
     upsertMessage,

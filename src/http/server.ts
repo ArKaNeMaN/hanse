@@ -39,6 +39,7 @@ import { handleInlineMediaDownload } from "./inline-media.js";
 import { handleInternalMcp } from "./internal-mcp.js";
 import { handleMemory, isMemoryRoute } from "./memory.js";
 import { isHtmlPageRequest } from "./page-request.js";
+import { handlePartBody } from "./part-body.js";
 import {
   previewNotFoundPage,
   proxyPreviewHttp,
@@ -427,6 +428,30 @@ export function createHttpServer(deps: HttpDeps): Server {
             "cache-control": "no-store",
           });
           response.end(JSON.stringify({ error: "inline media request failed" }));
+        } else {
+          response.end();
+        }
+      });
+      return;
+    }
+    const isPartBodyPath =
+      /^\/api\/apps\/[^/]+\/sessions\/[^/]+\/messages\/[^/]+\/parts\/[^/]+$/.test(url.pathname);
+    if (isPartBodyPath && request.method !== "GET" && request.method !== "HEAD") {
+      response.writeHead(405, {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      response.end(JSON.stringify({ error: "method not allowed" }));
+      return;
+    }
+    if (isPartBodyPath) {
+      void handlePartBody(deps, request, response, url).catch(() => {
+        if (!response.headersSent) {
+          response.writeHead(500, {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+          });
+          response.end(JSON.stringify({ error: "part body request failed" }));
         } else {
           response.end();
         }

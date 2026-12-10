@@ -89,7 +89,7 @@ describe("computeTranscriptWindow", () => {
       overscan: 0,
       pinned: true,
     });
-    expect(window).toEqual({ start: 2, end: 3, topPad: 100, bottomPad: 0 });
+    expect(window).toEqual({ start: 1, end: 3, topPad: 50, bottomPad: 0 });
     expectPadIdentity(
       {
         ...BASE,
@@ -138,6 +138,22 @@ describe("computeTranscriptWindow", () => {
     };
     const window = computeTranscriptWindow(input);
     expect(window).toEqual({ start: 1, end: 2, topPad: 1020, bottomPad: 0 });
+    expectPadIdentity(input, window);
+  });
+
+  it("pulls in the preceding tall row when the pinned tail row does not fill the budget", () => {
+    const heights = [...Array.from({ length: 98 }, () => 100), 7000, 44];
+    const input: TranscriptWindowInput = {
+      ...BASE,
+      heights,
+      gap: 20,
+      viewportHeight: 800,
+      overscan: 1600,
+      pinned: true,
+    };
+    const window = computeTranscriptWindow(input);
+    expect(window.start).toBe(heights.length - 2);
+    expect(window.end).toBe(100);
     expectPadIdentity(input, window);
   });
 

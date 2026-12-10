@@ -4,6 +4,7 @@ export function part(
   input: Partial<ChatMessagePartView> & Pick<ChatMessagePartView, "id" | "type">,
 ): ChatMessagePartView {
   return {
+    messageID: "",
     text: "",
     title: input.type,
     status: "",
@@ -12,6 +13,10 @@ export function part(
     partial: false,
     sealed: true,
     omitted: false,
+    bodyOmitted: false,
+    bodyLoaded: true,
+    bodyPending: false,
+    bodyError: null,
     ...input,
   };
 }

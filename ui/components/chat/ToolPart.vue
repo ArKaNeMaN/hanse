@@ -20,6 +20,7 @@ import {
   type ToolView,
   truncationNotice,
 } from "../../../assets/chat-diff.js";
+import { TRANSCRIPT_PART_BODY, type TranscriptPartBody } from "../../chat/part-body.js";
 import {
   TRANSCRIPT_DETAIL_SCOPE,
   type TranscriptDetailScope,
@@ -34,6 +35,7 @@ const TOOL_OUTPUT_THROTTLE_MS = 100;
 
 const props = defineProps<{ part: ChatMessagePartView }>();
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
+const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
 
 const outputEl = ref<HTMLElement | null>(null);
 let throttleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -80,10 +82,12 @@ const status = computed(() => {
 });
 const running = computed(() => status.value === "running" || status.value === "pending");
 const open = ref(status.value === "error" || scope?.isOpen(props.part.id) === true);
+if (open.value) body?.setOpen(props.part.id, true);
 
 function setOpen(value: boolean): void {
   open.value = value;
   scope?.setOpen(props.part.id, value);
+  body?.setOpen(props.part.id, value);
 }
 const output = computed(() => {
   if (running.value) {
@@ -298,6 +302,30 @@ watch(
   { immediate: true },
 );
 
+watch(
+  [open, () => props.part.bodyOmitted, () => props.part.bodyLoaded, () => props.part.bodyPending],
+  () => {
+    if (
+      open.value &&
+      props.part.bodyOmitted &&
+      !props.part.bodyLoaded &&
+      !props.part.bodyPending &&
+      props.part.bodyError === null
+    ) {
+      void body?.load(props.part.messageID, props.part.id);
+    }
+  },
+  { immediate: true },
+);
+
+function retryBody(): void {
+  void body?.load(props.part.messageID, props.part.id);
+}
+
+function showFullBody(): void {
+  void body?.load(props.part.messageID, props.part.id, { full: true });
+}
+
 function onToggle(event: Event): void {
   const details = event.target as HTMLDetailsElement | null;
   setOpen(details?.open === true);
@@ -363,81 +391,107 @@ onBeforeUnmount(() => {
     </summary>
 
     <template v-if="open">
-      <DiffView
-        v-if="bodyKind === 'view' && viewKind === 'diff'"
-        :view="allocated as ToolView"
-        :part-id="part.id"
-        :view-key="viewKey"
-        :open="true"
-      />
-      <DiffView
-        v-else-if="bodyKind === 'view' && viewKind === 'files'"
-        :view="allocated as ToolView"
-        :part-id="part.id"
-        :view-key="viewKey"
-        :open="true"
-      />
-      <ReadView
-        v-else-if="bodyKind === 'view' && viewKind === 'read'"
-        :view="allocated as ToolView"
-        :part-id="part.id"
-        :view-key="viewKey"
-        :open="true"
-      />
-      <WriteView
-        v-else-if="bodyKind === 'view' && viewKind === 'write'"
-        :view="allocated as ToolView"
-        :part-id="part.id"
-        :view-key="viewKey"
-        :open="true"
-      />
-      <ul v-else-if="bodyKind === 'todo'" class="tool-todo" data-tool-todos>
-        <li
-          v-for="(todo, index) in todos"
-          :key="index"
-          class="tool-todo__item"
-          :data-status="record(todo).status ?? 'unknown'"
+      <p v-if="part.bodyPending" class="hint" data-tool-body-loading>Loading…</p>
+      <div v-else-if="part.bodyError" class="tool-error" data-tool-body-error>
+        <p class="tool-error__message">{{ part.bodyError }}</p>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-tool-body-retry
+          @click="retryBody"
         >
-          <span class="tool-todo__status">
-            <AppIcon :name="todoStatus(record(todo).status).icon" />
-            {{ todoStatus(record(todo).status).label }}
-          </span>
-          <span class="tool-todo__content">{{
-            typeof record(todo).content === "string" ? record(todo).content : ""
-          }}</span>
-        </li>
-      </ul>
-      <pre
-        v-else-if="bodyKind === 'bash'"
-        ref="outputEl"
-        class="tool-call__output"
-        data-tool-output
-      >{{ shownOutput }}</pre>
-      <div v-else-if="bodyKind === 'structured'" class="tool-call__structured">
-        <div v-if="failure !== null" class="tool-error" data-tool-error>
-          <span class="tool-error__code mono">{{ failure.code || "error" }}</span>
-          <p v-if="failure.message.length > 0" class="tool-error__message">{{ failure.message }}</p>
-        </div>
-        <template v-else>
-          <dl v-if="structuredEntries.length > 0" class="tool-kv">
-            <template v-for="[ label, value ] in structuredEntries" :key="label">
-              <dt>{{ label }}</dt>
-              <dd class="mono">{{ value === null ? "" : String(value) }}</dd>
-            </template>
-          </dl>
-          <pre
-            v-if="structuredJson.length > 0"
-            class="tool-code tool-code--json"
-          >{{ structuredJson }}</pre>
-        </template>
+          Retry
+        </button>
       </div>
-      <pre
-        v-else-if="bodyKind === 'pre'"
-        ref="outputEl"
-        class="tool-call__output"
-        data-tool-output
-      >{{ shownOutput }}</pre>
-      <p v-if="notice.length > 0" class="tool-call__truncated" data-tool-truncated>{{ notice }}</p>
+      <template v-else>
+        <DiffView
+          v-if="bodyKind === 'view' && viewKind === 'diff'"
+          :view="allocated as ToolView"
+          :part-id="part.id"
+          :view-key="viewKey"
+          :open="true"
+        />
+        <DiffView
+          v-else-if="bodyKind === 'view' && viewKind === 'files'"
+          :view="allocated as ToolView"
+          :part-id="part.id"
+          :view-key="viewKey"
+          :open="true"
+        />
+        <ReadView
+          v-else-if="bodyKind === 'view' && viewKind === 'read'"
+          :view="allocated as ToolView"
+          :part-id="part.id"
+          :view-key="viewKey"
+          :open="true"
+        />
+        <WriteView
+          v-else-if="bodyKind === 'view' && viewKind === 'write'"
+          :view="allocated as ToolView"
+          :part-id="part.id"
+          :view-key="viewKey"
+          :open="true"
+        />
+        <ul v-else-if="bodyKind === 'todo'" class="tool-todo" data-tool-todos>
+          <li
+            v-for="(todo, index) in todos"
+            :key="index"
+            class="tool-todo__item"
+            :data-status="record(todo).status ?? 'unknown'"
+          >
+            <span class="tool-todo__status">
+              <AppIcon :name="todoStatus(record(todo).status).icon" />
+              {{ todoStatus(record(todo).status).label }}
+            </span>
+            <span class="tool-todo__content">{{
+              typeof record(todo).content === "string" ? record(todo).content : ""
+            }}</span>
+          </li>
+        </ul>
+        <pre
+          v-else-if="bodyKind === 'bash'"
+          ref="outputEl"
+          class="tool-call__output"
+          data-tool-output
+        >{{ shownOutput }}</pre>
+        <div v-else-if="bodyKind === 'structured'" class="tool-call__structured">
+          <div v-if="failure !== null" class="tool-error" data-tool-error>
+            <span class="tool-error__code mono">{{ failure.code || "error" }}</span>
+            <p v-if="failure.message.length > 0" class="tool-error__message">
+              {{ failure.message }}
+            </p>
+          </div>
+          <template v-else>
+            <dl v-if="structuredEntries.length > 0" class="tool-kv">
+              <template v-for="[ label, value ] in structuredEntries" :key="label">
+                <dt>{{ label }}</dt>
+                <dd class="mono">{{ value === null ? "" : String(value) }}</dd>
+              </template>
+            </dl>
+            <pre
+              v-if="structuredJson.length > 0"
+              class="tool-code tool-code--json"
+            >{{ structuredJson }}</pre>
+          </template>
+        </div>
+        <pre
+          v-else-if="bodyKind === 'pre'"
+          ref="outputEl"
+          class="tool-call__output"
+          data-tool-output
+        >{{ shownOutput }}</pre>
+        <template v-if="notice.length > 0">
+          <p class="tool-call__truncated" data-tool-truncated>{{ notice }}</p>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            data-tool-show-full
+            @click="showFullBody"
+          >
+            Show full
+          </button>
+        </template>
+      </template>
     </template>
   </details>
 </template>

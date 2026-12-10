@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Collapsed group of one contiguous cycle of reasoning and non-question tool calls. */
 import { inject, ref, watch } from "vue";
+import { TRANSCRIPT_PART_BODY, type TranscriptPartBody } from "../../chat/part-body.js";
 import {
   TRANSCRIPT_DETAIL_SCOPE,
   type TranscriptDetailScope,
@@ -12,12 +13,19 @@ import ToolPart from "./ToolPart.vue";
 
 const props = defineProps<{ group: ChatWorkGroupView }>();
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
+const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
 const remembered = scope?.isOpen(props.group.id);
 const open = ref(props.group.hasError || remembered === true);
 
 function setOpen(value: boolean): void {
   open.value = value;
   scope?.setOpen(props.group.id, value);
+  if (!value) {
+    for (const part of props.group.parts) {
+      scope?.setOpen(part.id, false);
+      body?.setOpen(part.id, false);
+    }
+  }
 }
 
 function onToggle(event: Event): void {

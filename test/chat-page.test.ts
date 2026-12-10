@@ -1199,6 +1199,75 @@ describe("paged message list route", () => {
     ]);
   });
 
+  it("halves an oversized paged read until it fits instead of failing", async () => {
+    const f = fixture();
+    const text = "x".repeat(300 * 1024);
+    const upstream = await fakeOpencodeHandler((incoming, outgoing) => {
+      const url = new URL(incoming.url ?? "/", "http://localhost");
+      if (incoming.method === "GET" && url.pathname === "/session/ses_1/message") {
+        const pageLimit = Number(url.searchParams.get("limit"));
+        const messages = Array.from({ length: pageLimit }, (_, index) => ({
+          info: { id: `msg_${index}`, role: "assistant" },
+          parts: [{ type: "text", text }],
+        }));
+        outgoing.writeHead(200, {
+          "content-type": "application/json",
+          "x-next-cursor": `cursor-${pageLimit}`,
+        });
+        outgoing.end(JSON.stringify(messages));
+        return;
+      }
+      outgoing.writeHead(404);
+      outgoing.end("missing");
+    });
+    useUpstream(f.deps, upstream.endpoint);
+
+    const response = await handleChat(f.deps, listRequest(f, { limit: "30" }));
+
+    expect(response.status).toBe(200);
+    const body = JSON.parse(response.body) as {
+      messages: Array<{ info: { id: string } }>;
+      nextCursor: string | null;
+    };
+    expect(body.messages).toHaveLength(15);
+    expect(body.nextCursor).toBe("cursor-15");
+    expect(upstream.calls.map((call) => call.url)).toEqual([
+      "/session/ses_1/message?limit=30",
+      "/session/ses_1/message?limit=15",
+    ]);
+  });
+
+  it("returns messages_too_large when a single-message page still exceeds the cap", async () => {
+    const f = fixture();
+    const text = "x".repeat(9 * 1024 * 1024);
+    const upstream = await fakeOpencodeHandler((incoming, outgoing) => {
+      const url = new URL(incoming.url ?? "/", "http://localhost");
+      if (incoming.method === "GET" && url.pathname === "/session/ses_1/message") {
+        const message = {
+          info: { id: "msg_1", role: "assistant" },
+          parts: [{ type: "text", text }],
+        };
+        outgoing.writeHead(200, {
+          "content-type": "application/json",
+          "x-next-cursor": "cursor-more",
+        });
+        outgoing.end(JSON.stringify([message]));
+        return;
+      }
+      outgoing.writeHead(404);
+      outgoing.end("missing");
+    });
+    useUpstream(f.deps, upstream.endpoint);
+
+    const response = await handleChat(f.deps, listRequest(f, { limit: "30" }));
+
+    expect(response.status).toBe(502);
+    expect(JSON.parse(response.body)).toEqual({
+      error: "session too large to refresh",
+      code: "messages_too_large",
+    });
+  });
+
   it("forwards an opaque before cursor encoded to upstream", async () => {
     const f = fixture();
     const before = "op/aque+ =值";

@@ -1080,11 +1080,21 @@ export function mergeFeedOrder(messageOrder, messages, notices) {
     seen.add(id);
     items.push({ type: "notice", id, createdAt: noticeCreatedAt(notice) });
   }
-  items.sort((left, right) => {
+  const compare = (left, right) => {
     if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
     if (left.id !== right.id) return left.id < right.id ? -1 : 1;
     return left.type === right.type ? 0 : left.type < right.type ? -1 : 1;
-  });
+  };
+  let sorted = true;
+  for (let index = 1; index < items.length; index += 1) {
+    if (compare(items[index - 1], items[index]) > 0) {
+      sorted = false;
+      break;
+    }
+  }
+  if (!sorted) {
+    items.sort(compare);
+  }
   return items;
 }
 
@@ -1190,7 +1200,7 @@ function clonePart(value) {
     return null;
   }
   const data = isRecord(value.data) ? { ...value.data } : { ...value };
-  return {
+  const cloned = {
     id,
     type,
     data,
@@ -1198,7 +1208,14 @@ function clonePart(value) {
     partial: value.partial === true,
     sealed: value.sealed === true,
     version: asNumber(value.version) ?? 1,
+    bodyOmitted: value.bodyOmitted === true,
+    bodyLoaded: value.bodyLoaded === true,
+    bodyPending: value.bodyPending === true,
   };
+  if (typeof value.bodyError === "string") {
+    cloned.bodyError = value.bodyError;
+  }
+  return cloned;
 }
 
 /**
@@ -1250,6 +1267,7 @@ function cloneMessage(value) {
       : undefined,
     optimistic: asString(value.optimistic),
     system: isRecord(value.system) ? value.system : undefined,
+    ...(value.summary === true ? { summary: true } : {}),
     ...(attachments === undefined ? {} : { attachments }),
     partOrder,
     parts,
@@ -1610,6 +1628,7 @@ function buildSnapshotMessages(snapshotMessages, currentMessages) {
       const partID = asString(sourcePart.id) ?? `${id}:part:${index}`;
       const type = asString(sourcePart.type) ?? "text";
       const data = isRecord(sourcePart.data) ? { ...sourcePart.data } : { ...sourcePart };
+      const bodyOmitted = data.bodyOmitted === true;
       const record = {
         id: partID,
         type,
@@ -1618,6 +1637,9 @@ function buildSnapshotMessages(snapshotMessages, currentMessages) {
         partial: sourcePart.partial === true || data.partial === true,
         sealed: false,
         version: (asNumber(previous?.parts.get(partID)?.version) ?? 0) + 1,
+        bodyOmitted,
+        bodyLoaded: !bodyOmitted,
+        bodyPending: false,
       };
       if (!parts.has(partID)) {
         partOrder.push(partID);
@@ -1640,6 +1662,7 @@ function buildSnapshotMessages(snapshotMessages, currentMessages) {
       parentID,
       finish,
       time,
+      ...(info.summary === true ? { summary: true } : {}),
       partOrder,
       parts,
       version: (asNumber(previous?.version) ?? 0) + 1,

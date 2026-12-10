@@ -14,6 +14,10 @@ export interface FeedPartRecord {
   partial?: boolean;
   sealed?: boolean;
   omitted?: boolean;
+  bodyOmitted?: boolean;
+  bodyLoaded?: boolean;
+  bodyPending?: boolean;
+  bodyError?: string;
   truncation?: unknown;
   version: number;
 }
@@ -37,6 +41,8 @@ export interface FeedMessageRecord {
   partOrder: string[];
   parts: Map<string, FeedPartRecord>;
   version: number;
+  /** Internal projection cache key; changes whenever any rendered field changes. */
+  viewVersion?: number;
 }
 
 export interface ThreadStore {

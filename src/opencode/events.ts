@@ -437,7 +437,7 @@ function capTruncatedFields(fields: string[]): string[] {
   return [...kept, "more"];
 }
 
-function truncationFor(bounds: Bounds): Truncation | undefined {
+export function truncationFor(bounds: Bounds): Truncation | undefined {
   const fields = capTruncatedFields(bounds.fields);
   if (fields.length === 0 && bounds.limit === undefined) return undefined;
   return {
@@ -1044,7 +1044,7 @@ function normalizePatchPart(
   return { part: { ...part, data }, diff: { kind } };
 }
 
-function boundPart(
+export function boundPart(
   part: Record<string, unknown>,
   partType: PartType,
 ): { part: Record<string, unknown>; bounds: Bounds; diff: DiffInfo } {
@@ -1665,7 +1665,8 @@ export class EventProjector {
       parentID?: string;
       finish?: string;
       time?: { created?: number; completed?: number };
-    } = { sessionID, messageID, role };
+      summary?: boolean;
+    } = { sessionID, messageID, role, summary: info.summary === true ? true : undefined };
     if (parentID !== undefined) derived.parentID = parentID.slice(0, 200);
     if (finish !== undefined) derived.finish = finish.slice(0, 32);
     if (created !== undefined || completed !== undefined) {
@@ -1692,7 +1693,6 @@ export class EventProjector {
           modelID: modelID.slice(0, 200),
         };
       }
-      if (typeof info.summary === "boolean") event.summary = info.summary;
       if (jsonBytes(event) > MAX_MESSAGE_INFO_BYTES) {
         return this.activity(properties, "unknown");
       }

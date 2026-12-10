@@ -43,6 +43,8 @@ export interface ChatCommandsResponse {
 
 export interface ChatMessagePartView {
   readonly id: string;
+  /** Owning message id, needed to fetch an omitted body from the part endpoint. */
+  readonly messageID: string;
   readonly type: string;
   readonly text: string;
   readonly title: string;
@@ -53,6 +55,14 @@ export interface ChatMessagePartView {
   readonly partial: boolean;
   readonly sealed: boolean;
   readonly omitted: boolean;
+  /** True when the server omitted this history part's body and it must be fetched on demand. */
+  readonly bodyOmitted: boolean;
+  /** True once the body has been fetched (or was never omitted). */
+  readonly bodyLoaded: boolean;
+  /** True while a body fetch for this part is in flight. */
+  readonly bodyPending: boolean;
+  /** Last body fetch error, or null. */
+  readonly bodyError: string | null;
   readonly truncation?: unknown;
 }
 
@@ -94,6 +104,8 @@ export interface ChatMessageView {
   readonly finish?: string;
   /** When `false`, suppress the sender/time meta row (used by later slices of a split message). */
   readonly showMeta?: boolean;
+  /** True for an opencode compaction summary message; rendered as a collapsed block. */
+  readonly summary?: boolean;
   /** File-only attachment strip projected from `info.hanse.attachments`. */
   readonly attachments?: readonly AttachmentView[];
   readonly parts: readonly ChatMessagePartView[];
