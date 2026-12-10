@@ -907,16 +907,22 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
         onConflict: ({ projectId, appKey, message }) => {
           logger.warn("runner_layout_conflict", { projectId, appKey, detail: message });
         },
+        onError: ({ projectId, appKey, code, message }) => {
+          logger.warn("runner_layout_migration_error", {
+            projectId,
+            appKey,
+            code,
+            detail: message,
+          });
+        },
       });
       if (migration.migrated > 0) {
         ctx.io.stdout(`serve: migrated runner mount layout for ${migration.migrated} app(s)`);
       }
     } catch (error) {
-      ctx.io.stderr(
-        `serve: runner mount layout migration failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      db.close();
-      return 1;
+      logger.warn("runner_layout_migration_failed", {
+        detail: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 

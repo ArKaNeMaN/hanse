@@ -1,9 +1,10 @@
-import { lstatSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { type AppRuntimeSpec, parseGitSshCommand, validateAppRuntimeSpec } from "../agent/spec.js";
 import { ConfigError } from "../config/load.js";
 import { isInside, resolveWithinRoot } from "../runtime/app-path.js";
 import { defaultImageReference } from "../runtime/build-spec.js";
+import { GIT_CONTAINER_APP_CREDENTIAL_DIR, MOUNTS_GIT_DIR } from "../shared/mounts.js";
 import { appContainerName, appNetworkName, mapToContainerPath, mapToHostPath } from "./names.js";
 
 export const RUNNER_APP_PORT = 4100;
@@ -67,6 +68,13 @@ const ENV_PATH_KEYS = new Set([
   "MISE_DATA_DIR",
   "HANSE_OPENCODE_AUTH_FILE",
   "HANSE_OPENCODE_PASSWORD_FILE",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_ASKPASS",
+  "HANSE_CREDENTIALS_DIR",
+]);
+
+/** Managed git keys allowed inside the fixed read-only git credential bind when mounts exist. */
+const MANAGED_GIT_PATH_KEYS = new Set([
   "GIT_CONFIG_GLOBAL",
   "GIT_ASKPASS",
   "HANSE_CREDENTIALS_DIR",
@@ -417,6 +425,22 @@ function resolveHostMountsAppDir(hostMounts: string, raw: unknown): string {
   return resolved;
 }
 
+/** `[project, app]` segments of `hostMountsAppDir`, canonicalized when the mounts root is a symlink. */
+function mountsAppDirSegments(hostMounts: string, hostMountsAppDir: string): string[] {
+  let root = hostMounts;
+  let appDir = hostMountsAppDir;
+  try {
+    const info = lstatSync(hostMounts, { throwIfNoEntry: false });
+    if (info?.isSymbolicLink() === true) {
+      root = realpathSync(hostMounts);
+      appDir = realpathSync(hostMountsAppDir);
+    }
+  } catch {
+    // Fall back to the literal paths; a genuine mismatch still fails closed below.
+  }
+  return path.relative(root, appDir).split(path.sep);
+}
+
 /**
  * Validate an untrusted runtime spec for the per-app runner.
  *
@@ -476,6 +500,7 @@ export function validateRunnerSpec(
   if (relativeAgents.length === 0 || relativeAgents.split(path.sep).length < 2) {
     throw invalid(`application agents root must be <project>/<app>: ${hostAgentsRoot}`);
   }
+  const agentSegments = relativeAgents.split(path.sep);
 
   const rawHostMountsAppDir =
     typeof value === "object" && value !== null
@@ -487,6 +512,16 @@ export function validateRunnerSpec(
       throw new MountSourceUnsafeError("hostMountsAppDir requires HANSE_HOST_MOUNTS");
     }
     hostMountsAppDir = resolveHostMountsAppDir(config.hostMounts, rawHostMountsAppDir);
+    const mountsSegments = mountsAppDirSegments(config.hostMounts, hostMountsAppDir);
+    if (
+      mountsSegments.length !== 2 ||
+      mountsSegments[0] !== agentSegments.at(-2) ||
+      mountsSegments[1] !== agentSegments.at(-1)
+    ) {
+      throw new MountSourceUnsafeError(
+        "hostMountsAppDir does not match the application's agents root",
+      );
+    }
   }
   if (spec.attachmentsReadOnly === true && hostMountsAppDir === undefined) {
     throw new MountSourceUnsafeError("hostMountsAppDir is required for the attachments bind");
@@ -507,14 +542,24 @@ export function validateRunnerSpec(
 
   for (const [key, value] of Object.entries(spec.env)) {
     if (!ENV_PATH_KEYS.has(key)) continue;
-    if (!isInside(containerAgentsRoot, value) && !isInside(containerAppDir, value)) {
-      throw invalid(`${key} must stay inside the application's container mounts: ${value}`);
+    if (isInside(containerAgentsRoot, value) || isInside(containerAppDir, value)) continue;
+    if (
+      hostMountsAppDir !== undefined &&
+      MANAGED_GIT_PATH_KEYS.has(key) &&
+      isInside(GIT_CONTAINER_APP_CREDENTIAL_DIR, value)
+    ) {
+      continue;
     }
+    throw invalid(`${key} must stay inside the application's container mounts: ${value}`);
   }
   const sshCommand = spec.env.GIT_SSH_COMMAND;
   if (sshCommand !== undefined) {
     const sshPath = parseGitSshCommand(sshCommand);
-    if (!isInside(containerAgentsRoot, sshPath) && !isInside(containerAppDir, sshPath)) {
+    if (
+      !isInside(containerAgentsRoot, sshPath) &&
+      !isInside(containerAppDir, sshPath) &&
+      !(hostMountsAppDir !== undefined && isInside(GIT_CONTAINER_APP_CREDENTIAL_DIR, sshPath))
+    ) {
       throw invalid(`GIT_SSH_COMMAND must stay inside the application's container mounts`);
     }
   }
@@ -541,6 +586,12 @@ export function hostPathForSpecEnv(spec: RunnerSpec, key: string): string | unde
   if (value === undefined) return undefined;
   if (!ENV_PATH_KEYS.has(key)) {
     throw invalid(`${key} is not a path environment key`);
+  }
+  if (spec.hostMountsAppDir !== undefined && isInside(GIT_CONTAINER_APP_CREDENTIAL_DIR, value)) {
+    const hostGitRoot = path.join(spec.hostMountsAppDir, MOUNTS_GIT_DIR);
+    return value === GIT_CONTAINER_APP_CREDENTIAL_DIR
+      ? hostGitRoot
+      : mapToHostPath(GIT_CONTAINER_APP_CREDENTIAL_DIR, value, hostGitRoot, key);
   }
   if (isInside(spec.containerAgentsRoot, value)) {
     return mapToHostPath(spec.containerAgentsRoot, value, spec.hostAgentsRoot, key);

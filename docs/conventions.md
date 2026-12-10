@@ -151,8 +151,10 @@ materialization recreates an effective `<name>/` subtree rather than trusting ex
 The coordinator writes the Git settings (`config`, `ssh`, `askpass`, and optional `id`,
 `known_hosts`, `token`, `username`, `https_hosts`) to
 `<HANSE_HOST_MOUNTS>/<projectId>/<appKey>/git/` and binds it read-only at the app-visible
-`home/.config/hanse/git/`. The runner mounts the same leaf read-only for one-shot git; the mounts
-root is never app-writable.
+`/run/hanse/git/app/`; operator attachments are read-only at `/run/hanse/attachments/`. The runner
+mounts the same git leaf read-only for one-shot git; the mounts root is never app-writable. The
+legacy `<projectId>/<appKey>/{attachments,home/.config/hanse/git}` paths inside the agents root are a
+best-effort import source only.
 
 The app directory remains under the workspace; only its runtime state lives under the agents root.
 In B1, the runner mounts the app directory at `/data/workspace/<project>/<app>` and only that app's

@@ -1,6 +1,6 @@
-export const RUNNER_API_VERSION = 3;
-export const RUNNER_API_MIN = 3;
-export const RUNNER_API_MAX = 3;
+export const RUNNER_API_VERSION = 4;
+export const RUNNER_API_MIN = 4;
+export const RUNNER_API_MAX = 4;
 
 export interface RunnerHandshake {
   apiVersion: number;

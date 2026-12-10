@@ -61,7 +61,12 @@ import type {
   LaunchSettingsSnapshot,
   SettingsTarget,
 } from "../settings/types.js";
-import { mountsAppRoot, mountsAttachmentsDir, mountsGitDir } from "../shared/mounts.js";
+import {
+  GIT_CONTAINER_APP_CREDENTIAL_DIR,
+  mountsAppRoot,
+  mountsAttachmentsDir,
+  mountsGitDir,
+} from "../shared/mounts.js";
 import type {
   SkillApplyOptions,
   SkillCapture,
@@ -835,6 +840,7 @@ export class InstanceManager {
       projectId: app.projectId,
       appKey: app.appKey,
       pathMode: this.attachmentsPathMode(),
+      ...(this.#options.hostMounts === undefined ? {} : { mountsHome: this.#options.hostMounts }),
     });
   }
 
@@ -1215,7 +1221,10 @@ export class InstanceManager {
               appKey: app.appKey,
               ...(this.#options.hostMounts === undefined
                 ? {}
-                : { mountsRoot: this.#options.hostMounts }),
+                : {
+                    mountsRoot: this.#options.hostMounts,
+                    visibleDir: GIT_CONTAINER_APP_CREDENTIAL_DIR,
+                  }),
               identity: {
                 name: snapshot.resolved.effective.git.user.name.value,
                 email: snapshot.resolved.effective.git.user.email.value,
@@ -1487,8 +1496,8 @@ export class InstanceManager {
    * Pre-create the app mount-source leaves before the runner validates them.
    *
    * In runner mode both leaves live under the coordinator-owned mounts root; the git leaf must
-   * exist even when no credentials are configured so the read-only bind always shadows the legacy
-   * agents-root path. Otherwise it stays next to the app HOME.
+   * exist even when no credentials are configured so the read-only bind always has a source.
+   * Otherwise it stays next to the app HOME.
    */
   #ensureMountsAppDirs(home: string, projectId: string, appKey: string): void {
     const roots =
@@ -1704,6 +1713,9 @@ export class InstanceManager {
           home: isolated.HOME,
           xdgDataHome: isolated.XDG_DATA_HOME,
           passwordFile,
+          ...(this.#options.hostMounts === undefined
+            ? {}
+            : { credentialsDir: GIT_CONTAINER_APP_CREDENTIAL_DIR }),
         }),
       },
       resources: resolveRuntimeResources(
@@ -3855,6 +3867,9 @@ export class InstanceManager {
       home: isolated.HOME,
       xdgDataHome: isolated.XDG_DATA_HOME,
       passwordFile: opencodePasswordPath(isolated.XDG_STATE_HOME),
+      ...(this.#options.hostMounts === undefined
+        ? {}
+        : { credentialsDir: GIT_CONTAINER_APP_CREDENTIAL_DIR }),
     });
     try {
       return await verify({

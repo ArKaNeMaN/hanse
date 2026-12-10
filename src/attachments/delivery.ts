@@ -221,6 +221,7 @@ function manifestFor(input: {
   projectId: string;
   appKey: string;
   pathMode: AttachmentPathMode;
+  mountsHome?: string;
   sessionId: string;
   attachments: SendAttachment[];
 }): ManifestInput {
@@ -229,6 +230,7 @@ function manifestFor(input: {
     projectId: input.projectId,
     appKey: input.appKey,
     pathMode: input.pathMode,
+    ...(input.mountsHome === undefined ? {} : { mountsHome: input.mountsHome }),
     sessionId: input.sessionId,
     attachments: input.attachments.map((attachment) => attachment.row),
     modes: new Map(input.attachments.map((attachment) => [attachment.row.id, attachment.mode])),
@@ -241,6 +243,7 @@ export function sendPartsForPlan(input: {
   projectId: string;
   appKey: string;
   pathMode: AttachmentPathMode;
+  mountsHome?: string;
   sessionId: string;
   attachments: SendAttachment[];
 }): OpencodePart[] {
@@ -259,6 +262,7 @@ export function sendPartsForAttachments(input: {
   projectId: string;
   appKey: string;
   pathMode: AttachmentPathMode;
+  mountsHome?: string;
   sessionId: string;
   rows: AttachmentRow[];
 }): OpencodePart[] {

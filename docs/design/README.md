@@ -1,5 +1,11 @@
 # Design docs
 
+- [Mount layout cutover](./mount-layout-cutover.md) - mounts-authoritative app layout: both
+  app-container leaves move out of the agents root to fixed read-only `/run/hanse/attachments` and
+  `/run/hanse/git/app` targets, the coordinator materializes the git env and model-visible
+  attachments root for those paths, the legacy importer becomes best-effort/non-aborting, and the
+  runner API bumps to 4 for a same-tag coordinator+runner move. Status: implemented and verified
+  (journal 0067); design `oracle` PASS after three rounds; plan `momus` OKAY WITH FIXES.
 - [Overview redesign](./overview-redesign.md) - the `/` overview re-centred on recent app chats
   (capped at 10) with an attention-only rail for pending approvals and failures from the last seven
   days. Includes the recent-session and attention data contract, rail-status/waiting semantics,

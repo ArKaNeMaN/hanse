@@ -63,7 +63,7 @@ export interface PermissionRootOptions {
  * Policy generation version. Bumping it changes every launch/settings hash so the existing
  * "Restart required" marker appears after a policy change.
  */
-export const ATTACHMENTS_POLICY_VERSION = 3;
+export const ATTACHMENTS_POLICY_VERSION = 4;
 
 /**
  * Narrow deny-only bash patterns for commands that can terminate the agent runtime itself.
@@ -176,6 +176,8 @@ export interface CredentialDenyOptions {
   home: string;
   xdgDataHome: string;
   passwordFile: string;
+  /** Managed live credentials dir; appended (deduped) after the legacy home pattern. */
+  credentialsDir?: string;
 }
 
 /**
@@ -185,12 +187,17 @@ export interface CredentialDenyOptions {
  * roots, so the final matching rule denies them.
  */
 export function credentialDenyPatterns(options: CredentialDenyOptions): string[] {
-  return [
+  const patterns = [
     path.posix.join(toPosix(options.xdgDataHome), "opencode", "auth.json"),
     permissionPattern(path.join(options.home, ".config", "hanse", "git")),
     path.posix.join(toPosix(options.appRoot), "mcp-token"),
     toPosix(options.passwordFile),
   ];
+  if (options.credentialsDir !== undefined) {
+    const managed = permissionPattern(options.credentialsDir);
+    if (!patterns.includes(managed)) patterns.push(managed);
+  }
+  return patterns;
 }
 
 /**

@@ -43,7 +43,13 @@ import {
 } from "../git/request.js";
 import { readRegularFileNoFollow } from "../opencode/password.js";
 import { isInside, resolveWithinRoot } from "../runtime/app-path.js";
-import { MOUNTS_ATTACHMENTS_DIR, MOUNTS_GIT_DIR, mountsGitDir } from "../shared/mounts.js";
+import {
+  ATTACHMENTS_CONTAINER_DIR,
+  GIT_CONTAINER_APP_CREDENTIAL_DIR,
+  MOUNTS_ATTACHMENTS_DIR,
+  MOUNTS_GIT_DIR,
+  mountsGitDir,
+} from "../shared/mounts.js";
 import { VERSION } from "../version.js";
 import { ensureBuildNetwork } from "./build-network.js";
 import { ContainerEventTracker } from "./container-events.js";
@@ -96,7 +102,6 @@ const RUNNER_ENTRYPOINT = "/usr/local/bin/hanse-agent-entrypoint";
 const CONTAINER_CREATE_TIMEOUT_MS = 20_000;
 const EXEC_SHELL = "if [ -x /bin/bash ]; then exec /bin/bash -l; fi; exec /bin/sh -l";
 const MAX_EXEC_DIMENSION = 1000;
-const GIT_CONTAINER_APP_CREDENTIAL_DIR = "/run/hanse/git/app";
 const GIT_TEST_TIMEOUT_MS = 75_000;
 const MAX_GIT_OUTPUT_BYTES = 4 * 1024 * 1024;
 const GIT_LOG_TAIL = 10_000;
@@ -549,14 +554,7 @@ function requiredMountLeaf(hostMountsAppDir: string | undefined, leaf: string): 
 function mountsGitBind(spec: RunnerSpec): string[] {
   if (spec.hostMountsAppDir === undefined) return [];
   const source = requiredMountLeaf(spec.hostMountsAppDir, MOUNTS_GIT_DIR);
-  const target = path.posix.join(
-    spec.containerAgentsRoot,
-    "home",
-    ".config",
-    "hanse",
-    MOUNTS_GIT_DIR,
-  );
-  return [`${source}:${target}:ro`];
+  return [`${source}:${GIT_CONTAINER_APP_CREDENTIAL_DIR}:ro`];
 }
 
 function managedGitDirectory(
@@ -1131,7 +1129,7 @@ export class RunnerService {
             `${spec.hostAgentsRoot}:${spec.containerAgentsRoot}:rw`,
             ...(spec.attachmentsReadOnly === true
               ? [
-                  `${requiredMountLeaf(spec.hostMountsAppDir, MOUNTS_ATTACHMENTS_DIR)}:${path.posix.join(spec.containerAgentsRoot, MOUNTS_ATTACHMENTS_DIR)}:ro`,
+                  `${requiredMountLeaf(spec.hostMountsAppDir, MOUNTS_ATTACHMENTS_DIR)}:${ATTACHMENTS_CONTAINER_DIR}:ro`,
                 ]
               : []),
             ...mountsGitBind(spec),

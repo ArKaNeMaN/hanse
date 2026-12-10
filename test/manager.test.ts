@@ -353,7 +353,12 @@ function fixture(
   profiles?: OmoProfileSource,
   modelVerifier?: (endpoint: string, expected: string) => Promise<string[]>,
   verify: (options: VerifyPolicyOptions) => Promise<string[]> = async () => [],
-  hostPaths?: { hostWorkspace: string; hostAgents: string; workspaceRoot: string },
+  hostPaths?: {
+    hostWorkspace: string;
+    hostAgents: string;
+    workspaceRoot: string;
+    hostMounts?: string;
+  },
   monitorOptions?: {
     monitorFactory?: (options: ContextMonitorOptions) => ContextMonitorLike;
     enableContextMonitors?: boolean;
@@ -397,7 +402,11 @@ function fixture(
     workspaceRoot: hostPaths?.workspaceRoot ?? "/srv",
     ...(hostPaths === undefined
       ? {}
-      : { hostWorkspace: hostPaths.hostWorkspace, hostAgents: hostPaths.hostAgents }),
+      : {
+          hostWorkspace: hostPaths.hostWorkspace,
+          hostAgents: hostPaths.hostAgents,
+          ...(hostPaths.hostMounts === undefined ? {} : { hostMounts: hostPaths.hostMounts }),
+        }),
     ...monitorOptions,
     ...(skillsSource === undefined ? {} : { skills: skillsSource }),
     ...(lifecycle === undefined ? {} : lifecycle),
@@ -3982,6 +3991,83 @@ describe("InstanceManager attachments policy and runner marker", () => {
       }),
     );
     expect(existsSync(path.join(dir, "p", "web", "attachments"))).toBe(true);
+  });
+
+  it("uses the fixed container mounts for git env, deny patterns, and attachments", async () => {
+    const base = mkdtempSync(path.join(tmpdir(), "hanse-manager-mounts-"));
+    dirs.push(base);
+    const workspace = path.join(base, "workspace");
+    const hostAgents = path.join(base, "agents");
+    const hostMounts = path.join(base, "mounts");
+    const appDir = path.join(workspace, "apps", "web");
+    mkdirSync(appDir, { recursive: true });
+    const privateKey =
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nkey-material\n-----END OPENSSH PRIVATE KEY-----\n";
+    const settings = fakeSettings({
+      gitIdentity: { name: "Ada Lovelace", email: "ada@example.com" },
+      gitAuth: {
+        ssh: {
+          privateKey,
+          knownHosts: "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA",
+        },
+        https: { hosts: ["github.com"], username: "x-access-token", token: "https-token" },
+      },
+    });
+    const runtime = new FakeAgentRuntime();
+    let denyPatterns: string[] = [];
+    const { manager, dir } = fixture(
+      runtime,
+      settings,
+      fakeProfiles().source,
+      undefined,
+      async (options) => {
+        denyPatterns = options.denyPatterns;
+        return [];
+      },
+      { hostWorkspace: workspace, hostAgents, workspaceRoot: workspace, hostMounts },
+    );
+
+    await manager.ensure({ ...APP, appDir });
+
+    const spec = runtime.ensured[0];
+    if (spec === undefined) throw new Error("missing runtime spec");
+    expect(spec.env.GIT_CONFIG_GLOBAL).toBe("/run/hanse/git/app/config");
+    expect(spec.env.GIT_SSH_COMMAND).toBe("'/run/hanse/git/app/ssh'");
+    expect(spec.env.GIT_ASKPASS).toBe("/run/hanse/git/app/askpass");
+    expect(spec.env.HANSE_CREDENTIALS_DIR).toBe("/run/hanse/git/app");
+
+    const mountsGit = path.join(hostMounts, "p", "web", "git");
+    for (const file of [
+      "config",
+      "ssh",
+      "askpass",
+      "id",
+      "known_hosts",
+      "token",
+      "username",
+      "https_hosts",
+    ]) {
+      expect(existsSync(path.join(mountsGit, file)), file).toBe(true);
+    }
+    expect(existsSync(path.join(dir, "p", "web", "home", ".config", "hanse", "git"))).toBe(false);
+    expect(existsSync(path.join(hostMounts, "p", "web", "attachments"))).toBe(true);
+
+    expect(manager.attachmentsPathMode()).toBe("host");
+    expect(manager.attachmentVisibleRoot({ projectId: "p", appKey: "web" })).toBe(
+      "/run/hanse/attachments",
+    );
+
+    const appRoot = path.join(dir, "p", "web");
+    expect(denyPatterns).toContain("/run/hanse/git/app/*");
+    expect(denyPatterns).toEqual(
+      credentialDenyPatterns({
+        appRoot,
+        home: path.join(appRoot, "home"),
+        xdgDataHome: path.join(appRoot, "data"),
+        passwordFile: path.join(appRoot, "state", "opencode-password"),
+        credentialsDir: "/run/hanse/git/app",
+      }),
+    );
   });
 });
 

@@ -30,8 +30,9 @@ export interface AppRuntimeSpec {
    */
   appDirReadOnly?: boolean;
   /**
-   * Mount `<agentsRoot>/attachments` as a nested read-only bind inside the app container (runner
-   * mode only). Part of the spec hash so the container is recreated on the next explicit restart.
+   * Add the read-only attachments bind from the mounts layout inside the app container (runner mode
+   * only). Part of the spec hash so the container is recreated on the next explicit restart;
+   * `hostMountsAppDir` stays out of `specHash`.
    */
   attachmentsReadOnly?: boolean;
   /**

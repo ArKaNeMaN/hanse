@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CliIo, runCli } from "../src/cli/cli.js";
 import { serveCommand } from "../src/cli/commands.js";
 import type { ImageServiceOptions } from "../src/images/service.js";
-import { coordinatorDbPath } from "../src/runtime/paths.js";
+import { coordinatorDbPath, coordinatorStateDir } from "../src/runtime/paths.js";
 import { claimPersistedRestart, openCoordinatorDatabase } from "../src/store/index.js";
 
 const cliEvents = vi.hoisted(() => ({
@@ -331,5 +331,94 @@ describe("serve startup order", () => {
     expect(recovery).toBeGreaterThanOrEqual(0);
     expect(schedulerStart).toBeGreaterThan(recovery);
     expect(coordinatorDbPath(stateHome)).toContain("coordinator.db");
+  });
+
+  it("continues serving when the legacy and mounts attachments trees conflict", async () => {
+    const workspace = tempDir("hanse-cli-workspace-");
+    const stateHome = tempDir("hanse-cli-state-");
+    const hostWorkspace = tempDir("hanse-cli-host-workspace-");
+    const hostAgents = tempDir("hanse-cli-host-agents-");
+    const hostMounts = tempDir("hanse-cli-host-mounts-");
+    // The importer reads agentsHome() = HANSE_AGENTS_HOME, not HANSE_HOST_AGENTS.
+    const agentsHome = tempDir("hanse-cli-agents-home-");
+    const now = new Date().toISOString();
+    // Without this apps row the importer iterates zero apps and the test is a false green.
+    const seeded = openCoordinatorDatabase(stateHome);
+    try {
+      seeded
+        .prepare(
+          "INSERT INTO projects (id,name,base_branch,root_path,created_at,updated_at) VALUES ('p','P','main',?,?,?)",
+        )
+        .run(workspace, now, now);
+      seeded
+        .prepare(
+          "INSERT INTO apps (id,project_id,app_key,path,contract,created_at) VALUES ('p:a','p','a','apps/a','AGENTS.md',?)",
+        )
+        .run(now);
+    } finally {
+      seeded.close();
+    }
+    const legacyFile = path.join(agentsHome, "p", "a", "attachments", "ses_1", "file.txt");
+    mkdirSync(path.dirname(legacyFile), { recursive: true });
+    writeFileSync(legacyFile, "legacy-attachment");
+    const mountsFile = path.join(hostMounts, "p", "a", "attachments", "ses_1", "file.txt");
+    mkdirSync(path.dirname(mountsFile), { recursive: true });
+    writeFileSync(mountsFile, "mounts-attachment");
+
+    const { lines, io } = collector();
+    const variables = {
+      HANSE_RUNNER_URL: process.env.HANSE_RUNNER_URL,
+      HANSE_RUNTIME_TOKEN: process.env.HANSE_RUNTIME_TOKEN,
+      HANSE_HOST_WORKSPACE: process.env.HANSE_HOST_WORKSPACE,
+      HANSE_HOST_AGENTS: process.env.HANSE_HOST_AGENTS,
+      HANSE_HOST_MOUNTS: process.env.HANSE_HOST_MOUNTS,
+      HANSE_AGENTS_HOME: process.env.HANSE_AGENTS_HOME,
+      HANSE_IDE: process.env.HANSE_IDE,
+    };
+    process.env.HANSE_RUNNER_URL = "http://127.0.0.1:9";
+    process.env.HANSE_RUNTIME_TOKEN = "test-runtime-token";
+    process.env.HANSE_HOST_WORKSPACE = hostWorkspace;
+    process.env.HANSE_HOST_AGENTS = hostAgents;
+    process.env.HANSE_HOST_MOUNTS = hostMounts;
+    process.env.HANSE_AGENTS_HOME = agentsHome;
+    process.env.HANSE_IDE = "0";
+    const priorListeners = process.listeners("SIGTERM");
+    try {
+      const pending = serveCommand(
+        { workspace, hostname: "127.0.0.1", port: 0 },
+        { cwd: workspace, stateHome, io },
+      );
+      while (!lines.some((line) => line.includes("serving"))) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        // A non-migration `serve:` line is a real startup failure (the migration info line is not).
+        if (
+          lines.some(
+            (line) => line.includes("serve:") && !line.includes("migrated runner mount layout"),
+          )
+        ) {
+          break;
+        }
+      }
+      process.emit("SIGTERM");
+      await expect(pending).resolves.toBe(0);
+    } finally {
+      for (const listener of process.listeners("SIGTERM")) {
+        if (!priorListeners.includes(listener)) {
+          process.removeListener("SIGTERM", listener);
+        }
+      }
+      for (const [key, value] of Object.entries(variables)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+
+    // Reached listening instead of the old `return 1` abort on runner_layout_conflict.
+    expect(lines.some((line) => line.includes("serving"))).toBe(true);
+    expect(readFileSync(mountsFile, "utf8")).toBe("mounts-attachment");
+    const marker = JSON.parse(
+      readFileSync(path.join(coordinatorStateDir(stateHome), "runner-layout.json"), "utf8"),
+    ) as { apps: Array<{ projectId: string; appKey: string }> };
+    expect(marker.apps).toContainEqual(expect.objectContaining({ projectId: "p", appKey: "a" }));
   });
 });

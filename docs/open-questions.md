@@ -1,5 +1,25 @@
 # Open questions
 
+> Stage: `0054-mount-layout-cutover`. Owner decisions were collected on 2026-12-10 after the design
+> review. There are no open items for this stage.
+
+## Stage `0054-mount-layout-cutover` - resolved owner decisions
+
+1. **Old attachments** - loss of pre-cutover operator attachments is acceptable; the hard requirement
+   is that new attachments keep working correctly.
+2. **Source of truth** - `<HANSE_HOST_MOUNTS>/<project>/<app>/{attachments,git}` is authoritative; the
+   app container must not mount either leaf inside the agents root.
+3. **Importer** - keep a best-effort legacy import that only fills missing/empty destinations, never
+   overwrites a populated mounts leaf, and never aborts `serve`; deletion of the importer is the
+   fallback, not the choice.
+4. **Agent-media limitation** - `show_image`/`send_file` keep their existing roots and do not accept
+   `/run/hanse/attachments` in this stage; this is documented as a pre-existing limitation after the
+   mounts split, with a follow-up possible.
+5. **Compatibility** - the runner API is bumped to `4`; coordinator and runner move as a unit, with no
+   runner-only rollback. Rollback is only safe to a revision that contains the empty-legacy hotfix.
+6. **Delivery cycle** - the owner authorized design, design review, owner questions, plan, plan
+   review, implementation, record, and one commit. No push and no deployment in this stage.
+
 > Stage: `0052-agent-file-delivery`. Owner decisions were collected on 2026-12-01. There are no open
 > items for this stage.
 

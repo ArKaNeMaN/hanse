@@ -189,6 +189,17 @@ describe("agent file service", () => {
     expect(db.prepare("SELECT COUNT(*) AS count FROM agent_media").get()).toEqual({ count: 0 });
   });
 
+  it("rejects the mounts attachments root in runner mode", async () => {
+    const { db, target } = fixture();
+    const service = new AgentMediaService(db, { ...target, pathMode: "runner" });
+    expect(
+      await service.sendFile({ path: "/run/hanse/attachments/ses_1/report.pdf" }),
+    ).toMatchObject({
+      ok: false,
+      code: "path_outside_app",
+    });
+  });
+
   it("accepts an in-root symlink and rejects a symlink escape", async () => {
     const { db, target, appDir, appRoot } = fixture();
     writeFileSync(path.join(appDir, "target.pdf"), pdf());

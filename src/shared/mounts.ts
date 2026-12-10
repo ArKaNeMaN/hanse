@@ -6,6 +6,11 @@ export const MOUNTS_ATTACHMENTS_DIR = "attachments";
 /** Managed git credential leaf name under the mounts root. */
 export const MOUNTS_GIT_DIR = "git";
 
+/** Fixed app-container path for the managed git credential leaf (read-only). */
+export const GIT_CONTAINER_APP_CREDENTIAL_DIR = "/run/hanse/git/app";
+/** Fixed app-container path for the operator attachments leaf (read-only). */
+export const ATTACHMENTS_CONTAINER_DIR = "/run/hanse/attachments";
+
 /**
  * Coordinator-owned bind-source root for one application: `<mounts>/<project>/<app>`.
  *

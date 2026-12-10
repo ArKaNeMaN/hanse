@@ -1,6 +1,6 @@
 # Hanse - Current State (read this first)
 
-> Last updated: 2026-11-16. This is the canonical description of what is **implemented right now**.
+> Last updated: 2026-12-10. This is the canonical description of what is **implemented right now**.
 > If this document and the code disagree, the code wins - update this document.
 > History and rationale: `docs/design/overview.md`, `docs/plans/0001-core.md`,
 > `docs/journal/0001-core.md`. Deployment: `docs/deployment.md`.
@@ -42,9 +42,9 @@ a host `opencode` auth file.
   sources). It validates runtime specs, builds app images, and creates one app container per
   application.
 - **`hanse-app-<project>-<app>`** (dynamic): one `agent-default` container per app, on its own
-  `hanse-app-*` bridge network. It mounts only the app directory and `/data/agents/<project>/<app>`,
-  plus read-only leaves from `HANSE_HOST_MOUNTS` at `/data/agents/<project>/<app>/attachments` and
-  `/data/agents/<project>/<app>/home/.config/hanse/git`; uid 1000, read-only root, `cap_drop: ALL`,
+  `hanse-app-*` bridge network. It mounts the app directory and `/data/agents/<project>/<app>`,
+  plus read-only leaves from `HANSE_HOST_MOUNTS` at `/run/hanse/attachments` and
+  `/run/hanse/git/app`; uid 1000, read-only root, `cap_drop: ALL`,
   no state, no Docker socket, no operator/runtime token.
   The runner sets Docker `HostConfig.Init`, so a small init process is PID 1 and `opencode serve` is
   its child; orphaned shell/tool/MCP/terminal children are reaped instead of accumulating as zombies.
@@ -243,10 +243,10 @@ The runner exposes two runtime-token endpoints; the coordinator wraps them as hu
 
 ## Runner API (memory stats and OOM events)
 
-- The runner API stays at version `3`. The memory endpoints are additive: an older runner answers
-  `404` for `GET /v1/app-stats`, and an older runner ignores the optional `since` query and returns
-  the status without `oomEvents`. A new runner still serves an older coordinator, so coordinator-only
-  and runner-only rollback remain possible.
+- The runner API is version `4`. API 4 is the mount-layout isolation boundary: both app-container
+  leaves are fixed read-only `/run` targets, and coordinator+runner move as a unit with no
+  runner-only rollback. The memory endpoints remain additive (`GET /v1/app-stats`, optional
+  `oomEvents`/`since`), but a pre-4 runner is refused at startup.
 - `GET /v1/app-stats` returns `{apps: RuntimeAppMemoryStat[]}` for managed containers in the
   `running` state, one row per app id, with the newest Docker `Created` winning if a recreate briefly
   leaves two generations. Rows carry `usageBytes`, `workingSetBytes`, `limitBytes`, and optional
@@ -1138,9 +1138,9 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   100 MiB/file, 25 MiB image, 5 GiB/app, 2 concurrent, 256 MiB global in-flight). Files are
   sniffed, name-sanitized, committed to `app_attachments`, downloaded with `O_NOFOLLOW` + size
   verification, and removed with the session/app. The model-visible path is
-  `/data/agents/<project>/<app>/attachments/...` in runner mode (nested read-only bind, policy
-  trusted root, spec-hash marker) and the host agents path in supervisor mode (weaker: the agent
-  shares the host filesystem). Uploads/reconciles are crash-safe: startup settles `uploading`
+  `/run/hanse/attachments/<session>/<name>` in runner mode (fixed read-only bind, policy trusted
+  root) and the host agents path in supervisor mode (weaker: the agent shares the host filesystem).
+  Uploads/reconciles are crash-safe: startup settles `uploading`
   rows, `.tmp`/orphan files are swept, and missing files become `missing` and are excluded from
   prompts/quota.
 - The chat composer has an attach button, hidden file input, drag/drop, and paste staging; chips show
@@ -1349,7 +1349,7 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
 - On instance start the coordinator materializes the effective identity and credentials into
   `<HANSE_HOST_MOUNTS>/<project>/<app>/git/` (`config`, `ssh`, `askpass`, and, when configured, `id`,
   `known_hosts`, `token`, `username`, `https_hosts`; dirs 0700, secrets 0600, wrappers 0700) and binds
-  it read-only at the unchanged app-visible `<app>/home/.config/hanse/git/`. The app
+  it read-only at the fixed app-visible `/run/hanse/git/app/`. The app
   env contains paths only (`GIT_CONFIG_GLOBAL`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`,
   `GIT_ASKPASS_REQUIRE=force`, `HANSE_CREDENTIALS_DIR`). A settings change is applied on an explicit
   agent restart; the existing `pendingRestart` marker covers secret-only changes because
@@ -1800,10 +1800,11 @@ Host `./agents` is mounted at `/data/agents` read-write in `hanse` and read-only
   skills, rebuilt at each agent start. `config/opencode/skill/` (legacy alias),
   `config/opencode/.hanse-skills-initialized`, and `config/opencode/skills-replaced/` are also
   Hanse-owned per-instance state.
-- `<projectId>/<appKey>/home/.config/hanse/git/` is the app-visible mount point only; the files live
-  under `HANSE_HOST_MOUNTS` (see below).
-- `<projectId>/<appKey>/attachments/` is the app-visible mount point only; files live under
-  `HANSE_HOST_MOUNTS` (see below).
+- `<projectId>/<appKey>/home/.config/hanse/git/` and `<projectId>/<appKey>/attachments/` are legacy
+  backup/source paths inside the app's agents root; they are no longer app-visible mount points. The
+  live files live under `HANSE_HOST_MOUNTS` and are mounted read-only at `/run/hanse/git/app` and
+  `/run/hanse/attachments` (see below). Pre-existing legacy dirs are potentially agent-writable
+  depending on ownership; the importer reads them only.
 - The reconciled opencode `auth.json`, opencode Basic-auth password, and per-app MCP token live under
   that app's state (`0600`).
 - `<workspace>/.hanse-master/AGENTS.md` - the coordinator-owned master instructions. The directory is
@@ -1818,11 +1819,15 @@ Host `HANSE_HOST_MOUNTS` is mounted at the same absolute path read-write in `han
 
 - `<projectId>/<appKey>/attachments/` - attachment files (`<session>/<id>-<safeName>`), app-immutable.
 - `<projectId>/<appKey>/git/` - managed git identity and credential files, app-immutable.
-- `state/hanse/runner-layout.json` records the verified copy from the legacy `agents` layout (mode
-  `0600`). Completion is written per app; a completed app is skipped even if its legacy tree still
-  differs, and a missing/damaged mounts leaf is re-copied. An unrecorded app with conflicting old/new
-  content fails startup closed and logs its project id and app key. A rollback requires restoring
-  the pre-upgrade `agents`/`state` backup (or a reverse copy); the old copy is a backup, not a
+- `state/hanse/runner-layout.json` records the best-effort import from the legacy `agents` layout
+  (mode `0600`). Completion is written per app; a completed app is skipped even if its legacy tree
+  still differs, and a missing/damaged mounts leaf is re-copied. An empty legacy leaf is treated as
+  absent (nothing to migrate), so it never conflicts with a populated mounts leaf; an empty mounts
+  leaf is filled from a populated legacy one. If both copies are non-empty and differ, the populated
+  mounts destination is kept, the app is recorded as handled, and `runner_layout_conflict` is logged
+  once; the import never aborts `serve`. It may delay listening while hashing a first/large tree; the
+  marker keeps later starts fast. A rollback is image-only for both coordinator and runner, to a
+  revision that contains the empty-legacy hotfix; the old legacy copy is a backup/source, not a
   lossless rollback.
 - The IDE never sees this volume.
 
@@ -1947,7 +1952,8 @@ B1.5 live smoke: git status and fetch returned `200` through the coordinator/run
 passed again after the deploy.
 Git credential live smoke on `sha-e2d89a2`: migrations `[1..9]` applied, `setting_secrets` exists,
 the legacy `secrets` table is absent, and the SSH tables remain. `demo-app` was lazily started with the
-managed directory `<app>/home/.config/hanse/git/{config,ssh,askpass}`; its environment contains only
+then-current managed directory `<app>/home/.config/hanse/git/{config,ssh,askpass}` (historical; the
+current app-visible path is `/run/hanse/git/app`); its environment contained only
 the path variables and no `HANSE_GIT_*`. Authenticated `git/status` and `git/fetch` returned `200`
 for the public HTTPS remote and left no one-shot container. Test connection rejected an invalid draft
 key with `400 invalid_git_credential`, accepted a valid draft key far enough to reach GitHub, then

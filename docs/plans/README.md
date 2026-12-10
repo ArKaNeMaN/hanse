@@ -1,5 +1,11 @@
 # Plans
 
+- [0054 - Mount layout cutover](./0054-mount-layout-cutover.md) - the mounts root becomes
+  authoritative: app containers get fixed read-only `/run/hanse/attachments` and
+  `/run/hanse/git/app` leaves, the coordinator materializes the matching git env and model-visible
+  attachments root, the legacy importer is best-effort and never aborts `serve`, and the runner API
+  bumps to 4. No DB migration. Status: implemented and verified; all gates green (journal 0067);
+  design `oracle` PASS; plan `momus` OKAY WITH FIXES.
 - [0053 - Overview redesign](./0053-overview-redesign.md) - the `/` overview re-centred on up to ten
   recent app chats with rail-style status/waiting, plus an attention-only rail (pending approvals +
   seven-day failures). No migration; server recent-session aggregation with per-app cache/timeout,

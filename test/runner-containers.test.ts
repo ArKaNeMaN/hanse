@@ -548,9 +548,17 @@ describe("RunnerService per-app containers", () => {
     expect(docker.creates[0]?.binds).toEqual([
       `${path.join(f.workspace, "project", "a")}:/data/workspace/project/a:rw`,
       `${path.join(f.agents, "project", "a")}:/data/agents/project/a:rw`,
-      `${path.join(mountsAppDir, "attachments")}:/data/agents/project/a/attachments:ro`,
-      `${path.join(mountsAppDir, "git")}:/data/agents/project/a/home/.config/hanse/git:ro`,
+      `${path.join(mountsAppDir, "attachments")}:/run/hanse/attachments:ro`,
+      `${path.join(mountsAppDir, "git")}:/run/hanse/git/app:ro`,
     ]);
+
+    const containerAgentsRoot = "/data/agents/project/a";
+    for (const bind of docker.creates[0]?.binds ?? []) {
+      const target = bind.split(":")[1];
+      if (target === undefined) throw new Error(`cannot parse bind target: ${bind}`);
+      if (target === containerAgentsRoot) continue;
+      expect(target.startsWith(`${containerAgentsRoot}/`)).toBe(false);
+    }
 
     await expect(
       service.ensure(

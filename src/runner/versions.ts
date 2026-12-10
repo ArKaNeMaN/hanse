@@ -4,8 +4,8 @@
  * These constants back `GET /v1/meta`, which is also the coordinator handshake source. The legacy
  * `/healthz` endpoint is now a constant liveness response and carries no version data.
  */
-export const RUNNER_API_VERSION = 3;
-export const MIN_RUNNER_API_VERSION = 3;
+export const RUNNER_API_VERSION = 4;
+export const MIN_RUNNER_API_VERSION = 4;
 export const NAME_VERSION = 2;
 export const RECORD_VERSION = 1;
 

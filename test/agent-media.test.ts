@@ -129,6 +129,17 @@ describe("agent media service", () => {
     });
   });
 
+  it("rejects the mounts attachments root in runner mode", async () => {
+    const { db, target } = fixture();
+    const service = new AgentMediaService(db, { ...target, pathMode: "runner" });
+    expect(
+      await service.showImage({ path: "/run/hanse/attachments/ses_1/shot.png" }),
+    ).toMatchObject({
+      ok: false,
+      code: "path_outside_app",
+    });
+  });
+
   it("rejects empty, unsupported, and missing files", async () => {
     const { db, target, appDir } = fixture();
     writeFileSync(path.join(appDir, "empty.png"), Buffer.alloc(0));

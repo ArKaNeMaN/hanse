@@ -16,6 +16,8 @@ export interface ManifestInput {
   projectId: string;
   appKey: string;
   pathMode: AttachmentPathMode;
+  /** When set (runner+mounts), the model-visible attachments root is `ATTACHMENTS_CONTAINER_DIR`. */
+  mountsHome?: string;
   sessionId: string;
   attachments: AttachmentRow[];
   /** Effective per-attachment delivery mode; defaults to `file`. */
@@ -29,6 +31,7 @@ export function attachmentVisiblePath(input: ManifestInput, row: AttachmentRow):
     projectId: input.projectId,
     appKey: input.appKey,
     pathMode: input.pathMode,
+    ...(input.mountsHome === undefined ? {} : { mountsHome: input.mountsHome }),
   });
   return `${root}/${input.sessionId}/${row.storedName ?? row.id}`;
 }

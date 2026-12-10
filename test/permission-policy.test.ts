@@ -120,6 +120,31 @@ function verifyWith(agents: unknown, pathInfo?: unknown): Promise<string[]> {
   });
 }
 
+describe("credential deny patterns", () => {
+  const base = {
+    appRoot: APP_ROOT,
+    home: HOME,
+    xdgDataHome: XDG_DATA,
+    passwordFile: PASSWORD,
+  };
+
+  it("appends the managed git dir last and keeps the existing four patterns", () => {
+    const legacy = credentialDenyPatterns(base);
+    expect(legacy).toHaveLength(4);
+    const managed = credentialDenyPatterns({ ...base, credentialsDir: "/run/hanse/git/app" });
+    expect(managed).toHaveLength(5);
+    expect(managed.slice(0, 4)).toEqual(legacy);
+    expect(managed.at(-1)).toBe("/run/hanse/git/app/*");
+  });
+
+  it("dedupes the managed dir when it equals the legacy home git pattern", () => {
+    const legacyGitDir = path.join(HOME, ".config", "hanse", "git");
+    expect(credentialDenyPatterns({ ...base, credentialsDir: legacyGitDir })).toEqual(
+      credentialDenyPatterns(base),
+    );
+  });
+});
+
 describe("final ruleset evaluation", () => {
   it("accepts a compliant agent", () => {
     expect(evaluate({ name: "build", permission: rules() })).toEqual([]);
@@ -174,7 +199,7 @@ describe("final ruleset evaluation", () => {
     for (const pattern of BASH_DENY_PATTERNS) {
       expect(policy.bash[pattern]).toBe("deny");
     }
-    expect(ATTACHMENTS_POLICY_VERSION).toBe(3);
+    expect(ATTACHMENTS_POLICY_VERSION).toBe(4);
   });
 
   it("requires every non-hidden agent including subagents to deny every bash probe", () => {

@@ -15,6 +15,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { finalPathFor, tempPathFor } from "../src/attachments/commit.js";
 import { attachmentsForRefs } from "../src/attachments/delivery.js";
+import { buildAttachmentManifest, buildInlineFilePart } from "../src/attachments/manifest.js";
 import { sniffMime } from "../src/attachments/mime.js";
 import {
   encodeContentDisposition,
@@ -36,12 +37,9 @@ import {
 import { openAttachmentFile } from "../src/attachments/storage.js";
 import { readAttachment } from "../src/attachments/store.js";
 import { attachmentTitle } from "../src/attachments/title.js";
-import type { AttachmentKind } from "../src/attachments/types.js";
+import type { AttachmentKind, AttachmentRow } from "../src/attachments/types.js";
 import { attachmentView, deriveAttachmentState } from "../src/attachments/views.js";
-import {
-  RunnerLayoutMigrationError,
-  runRunnerLayoutMigration,
-} from "../src/coordinator/runner-layout-migration.js";
+import { runRunnerLayoutMigration } from "../src/coordinator/runner-layout-migration.js";
 import {
   ATTACHMENTS_POLICY_VERSION,
   buildPermissionPolicy,
@@ -159,7 +157,7 @@ describe("attachment names and MIME", () => {
     });
   });
 
-  it("resolves host and runner-visible attachment roots", () => {
+  it("resolves host, supervisor, and mounts-visible attachment roots", () => {
     expect(
       attachmentsHostRoot({
         agentsHome: "/agents",
@@ -186,6 +184,16 @@ describe("attachment names and MIME", () => {
     expect(
       attachmentVisibleRoot({
         agentsHome: "/agents",
+        mountsHome: "/mounts",
+        projectId: "My Project",
+        appKey: "My App",
+        pathMode: "host",
+      }),
+    ).toBe("/run/hanse/attachments");
+    expect(
+      attachmentVisibleRoot({
+        agentsHome: "/agents",
+        mountsHome: "/mounts",
         projectId: "p",
         appKey: "a",
         pathMode: "container",
@@ -195,12 +203,57 @@ describe("attachment names and MIME", () => {
 });
 
 describe("attachment policy root", () => {
-  it("adds the visible attachments root to trusted paths and carries a version", () => {
-    const roots = resolvePermissionPaths({ attachmentsRoot: "/data/agents/p/a/attachments" });
-    expect(roots).toContain("/data/agents/p/a/attachments");
+  it("adds the mounts-visible attachments root to trusted paths and carries a version", () => {
+    const roots = resolvePermissionPaths({ attachmentsRoot: "/run/hanse/attachments" });
+    expect(roots).toContain("/run/hanse/attachments");
     const policy = buildPermissionPolicy(roots);
-    expect(policy.external_directory["/data/agents/p/a/attachments/*"]).toBe("allow");
+    expect(policy.external_directory["/run/hanse/attachments/*"]).toBe("allow");
     expect(ATTACHMENTS_POLICY_VERSION).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("attachment manifest visible paths", () => {
+  const row: AttachmentRow = {
+    id: "att_1",
+    appId: "p:a",
+    sessionId: "ses_1",
+    originalName: "file.txt",
+    storedName: "att_1-file.txt",
+    relPath: "attachments/ses_1/att_1-file.txt",
+    tempRelPath: null,
+    mime: "text/plain",
+    size: 3,
+    declaredSize: null,
+    kind: "file",
+    mode: "auto",
+    state: "available",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const base = {
+    agentsHome: "/agents",
+    projectId: "p",
+    appKey: "a",
+    pathMode: "host" as const,
+    sessionId: "ses_1",
+    attachments: [row],
+  };
+
+  it("uses the mounts-visible root for the manifest and inline file parts", () => {
+    const manifest = buildAttachmentManifest({ ...base, mountsHome: "/mounts" });
+    expect(manifest.text).toContain("/run/hanse/attachments/ses_1/att_1-file.txt");
+
+    const inline = buildInlineFilePart({
+      manifest: { ...base, mountsHome: "/mounts" },
+      row,
+      partId: "prt_1",
+    });
+    expect(inline.url).toBe("file:///run/hanse/attachments/ses_1/att_1-file.txt");
+  });
+
+  it("keeps the old agents-root path without mounts", () => {
+    const manifest = buildAttachmentManifest(base);
+    expect(manifest.text).toContain("/data/agents/p/a/attachments/ses_1/att_1-file.txt");
   });
 });
 
@@ -527,11 +580,89 @@ describe("runner mount layout migration", () => {
     ).toBe("attachment-body");
   });
 
-  it("fails closed when old and new trees exist with different content", async () => {
+  it("keeps the destination and reports a conflict when both attachment trees differ", async () => {
     const f = migrationFixture();
     const newAttachments = path.join(f.mounts, "p", "a", "attachments", "ses_1");
     mkdirSync(newAttachments, { recursive: true });
     writeFileSync(path.join(newAttachments, "file.txt"), "different-body");
+    const conflicts: Array<{ projectId: string; appKey: string; message: string }> = [];
+
+    const result = await runRunnerLayoutMigration({
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+      onConflict: (conflict: { projectId: string; appKey: string; message: string }) => {
+        conflicts.push(conflict);
+      },
+    });
+    expect(result).toMatchObject({ migrated: 1, conflicts: 1, failed: 0 });
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({ projectId: "p", appKey: "a" });
+    expect(conflicts[0]?.message).toContain("exists in both");
+    expect(readFileSync(path.join(f.oldAppRoot, "attachments", "ses_1", "file.txt"), "utf8")).toBe(
+      "attachment-body",
+    );
+    expect(readFileSync(path.join(newAttachments, "file.txt"), "utf8")).toBe("different-body");
+    expect(existsSync(f.markerPath)).toBe(true);
+  });
+
+  it("treats an empty legacy git tree as absent next to a populated destination", async () => {
+    const f = migrationFixture();
+    const oldGit = path.join(f.oldAppRoot, "home", ".config", "hanse", "git");
+    rmSync(oldGit, { recursive: true, force: true });
+    mkdirSync(oldGit, { recursive: true });
+    const newGit = path.join(f.mounts, "p", "a", "git");
+    mkdirSync(newGit, { recursive: true });
+    writeFileSync(path.join(newGit, "config"), "new-config");
+    writeFileSync(path.join(newGit, "id"), "new-key", { mode: 0o600 });
+    const options = {
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+    };
+
+    await expect(runRunnerLayoutMigration(options)).resolves.toMatchObject({ migrated: 1 });
+    expect(existsSync(path.join(oldGit, "config"))).toBe(false);
+    expect(readFileSync(path.join(newGit, "config"), "utf8")).toBe("new-config");
+    expect(readFileSync(path.join(newGit, "id"), "utf8")).toBe("new-key");
+    await expect(runRunnerLayoutMigration(options)).resolves.toMatchObject({
+      migrated: 0,
+      skipped: 1,
+      alreadyDone: true,
+    });
+  });
+
+  it("treats an empty legacy attachments tree as absent next to a populated destination", async () => {
+    const f = migrationFixture();
+    const oldAttachments = path.join(f.oldAppRoot, "attachments");
+    rmSync(oldAttachments, { recursive: true, force: true });
+    mkdirSync(oldAttachments, { recursive: true });
+    const newAttachments = path.join(f.mounts, "p", "a", "attachments", "ses_9");
+    mkdirSync(newAttachments, { recursive: true });
+    writeFileSync(path.join(newAttachments, "file.txt"), "new-attachment");
+    const options = {
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+    };
+
+    await expect(runRunnerLayoutMigration(options)).resolves.toMatchObject({ migrated: 1 });
+    expect(existsSync(path.join(oldAttachments, "ses_1"))).toBe(false);
+    expect(readFileSync(path.join(newAttachments, "file.txt"), "utf8")).toBe("new-attachment");
+    await expect(runRunnerLayoutMigration(options)).resolves.toMatchObject({
+      migrated: 0,
+      skipped: 1,
+      alreadyDone: true,
+    });
+  });
+
+  it("copies legacy content into an empty destination instead of conflicting", async () => {
+    const f = migrationFixture();
+    const newAttachments = path.join(f.mounts, "p", "a", "attachments");
+    mkdirSync(newAttachments, { recursive: true });
 
     await expect(
       runRunnerLayoutMigration({
@@ -540,12 +671,36 @@ describe("runner mount layout migration", () => {
         apps: [{ projectId: "p", appKey: "a" }],
         markerPath: f.markerPath,
       }),
-    ).rejects.toMatchObject({ code: "runner_layout_conflict" });
-    expect(readFileSync(path.join(f.oldAppRoot, "attachments", "ses_1", "file.txt"), "utf8")).toBe(
+    ).resolves.toMatchObject({ migrated: 1 });
+    expect(readFileSync(path.join(newAttachments, "ses_1", "file.txt"), "utf8")).toBe(
       "attachment-body",
     );
-    expect(readFileSync(path.join(newAttachments, "file.txt"), "utf8")).toBe("different-body");
-    expect(existsSync(f.markerPath)).toBe(false);
+  });
+
+  it("keeps the destination and reports a conflict when both git trees differ", async () => {
+    const f = migrationFixture();
+    const newGit = path.join(f.mounts, "p", "a", "git");
+    mkdirSync(newGit, { recursive: true });
+    writeFileSync(path.join(newGit, "config"), "different-config");
+    const conflicts: Array<{ projectId: string; appKey: string; message: string }> = [];
+
+    const result = await runRunnerLayoutMigration({
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+      onConflict: (conflict: { projectId: string; appKey: string; message: string }) => {
+        conflicts.push(conflict);
+      },
+    });
+    expect(result).toMatchObject({ migrated: 1, conflicts: 1, failed: 0 });
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({ projectId: "p", appKey: "a" });
+    expect(
+      readFileSync(path.join(f.oldAppRoot, "home", ".config", "hanse", "git", "config"), "utf8"),
+    ).toBe("config-body");
+    expect(readFileSync(path.join(newGit, "config"), "utf8")).toBe("different-config");
+    expect(existsSync(f.markerPath)).toBe(true);
   });
 
   it("skips a completed app even after its legacy tree changes", async () => {
@@ -568,7 +723,7 @@ describe("runner mount layout migration", () => {
     ).toBe("attachment-body");
   });
 
-  it("records completed apps before a later conflict and reports the app id", async () => {
+  it("records completed apps alongside a later conflict and reports both apps", async () => {
     const f = migrationFixture();
     const oldB = path.join(f.agents, "p", "b");
     mkdirSync(path.join(oldB, "attachments"), { recursive: true });
@@ -590,8 +745,10 @@ describe("runner mount layout migration", () => {
       },
     };
 
-    await expect(runRunnerLayoutMigration(options)).rejects.toMatchObject({
-      code: "runner_layout_conflict",
+    await expect(runRunnerLayoutMigration(options)).resolves.toMatchObject({
+      migrated: 2,
+      conflicts: 1,
+      failed: 0,
     });
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0]).toMatchObject({ projectId: "p", appKey: "b" });
@@ -599,7 +756,7 @@ describe("runner mount layout migration", () => {
     const marker = JSON.parse(readFileSync(f.markerPath, "utf8")) as {
       apps: Array<{ appKey: string }>;
     };
-    expect(marker.apps.map((entry) => entry.appKey)).toEqual(["a"]);
+    expect(marker.apps.map((entry) => entry.appKey)).toEqual(["a", "b"]);
 
     rmSync(newB, { recursive: true, force: true });
     await expect(runRunnerLayoutMigration(options)).resolves.toMatchObject({
@@ -625,20 +782,110 @@ describe("runner mount layout migration", () => {
     await expect(runRunnerLayoutMigration(options)).resolves.toMatchObject({ migrated: 0 });
   });
 
-  it("rejects a symlinked legacy source without publishing a marker", async () => {
+  it("reports a symlinked legacy source as a failed app without publishing a marker", async () => {
     const f = migrationFixture();
     const outside = path.join(f.base, "outside");
     mkdirSync(outside, { recursive: true });
     symlinkSync(outside, path.join(f.oldAppRoot, "attachments", "ses_1", "link"));
+    const conflicts: Array<{ projectId: string; appKey: string; message: string }> = [];
+    const errors: Array<{ projectId?: string; appKey?: string; code: string; message: string }> =
+      [];
 
-    await expect(
-      runRunnerLayoutMigration({
-        agentsHome: f.agents,
-        mountsRoot: f.mounts,
-        apps: [{ projectId: "p", appKey: "a" }],
-        markerPath: f.markerPath,
-      }),
-    ).rejects.toBeInstanceOf(RunnerLayoutMigrationError);
+    const result = await runRunnerLayoutMigration({
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+      onConflict: (conflict: { projectId: string; appKey: string; message: string }) => {
+        conflicts.push(conflict);
+      },
+      onError: (error: { projectId?: string; appKey?: string; code: string; message: string }) => {
+        errors.push(error);
+      },
+    });
+    expect(result).toMatchObject({ migrated: 0, conflicts: 0, failed: 1 });
+    expect(conflicts).toHaveLength(0);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      projectId: "p",
+      appKey: "a",
+      code: "runner_layout_source_unsafe",
+    });
     expect(existsSync(f.markerPath)).toBe(false);
+  });
+
+  it("continues and rewrites a corrupt marker", async () => {
+    const f = migrationFixture();
+    mkdirSync(path.dirname(f.markerPath), { recursive: true });
+    writeFileSync(f.markerPath, "{not valid json");
+    const errors: Array<{ code: string; message: string }> = [];
+
+    const result = await runRunnerLayoutMigration({
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+      onError: (error: { code: string; message: string }) => {
+        errors.push(error);
+      },
+    });
+    expect(result).toMatchObject({ migrated: 1, failed: 0 });
+    expect(errors.some((error) => error.code === "runner_layout_marker_invalid")).toBe(true);
+    expect(
+      readFileSync(path.join(f.mounts, "p", "a", "attachments", "ses_1", "file.txt"), "utf8"),
+    ).toBe("attachment-body");
+    const marker = JSON.parse(readFileSync(f.markerPath, "utf8")) as {
+      apps: Array<{ appKey: string }>;
+    };
+    expect(marker.apps.map((entry) => entry.appKey)).toEqual(["a"]);
+  });
+
+  it("does not abort the pass when the marker write fails", async () => {
+    const f = migrationFixture();
+    writeFileSync(path.dirname(f.markerPath), "not a directory");
+    const errors: Array<{ code: string; message: string }> = [];
+
+    const result = await runRunnerLayoutMigration({
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+      onError: (error: { code: string; message: string }) => {
+        errors.push(error);
+      },
+    });
+    expect(result).toMatchObject({ migrated: 1, failed: 0 });
+    expect(errors.some((error) => error.code === "runner_layout_marker_write_failed")).toBe(true);
+    expect(
+      readFileSync(path.join(f.mounts, "p", "a", "attachments", "ses_1", "file.txt"), "utf8"),
+    ).toBe("attachment-body");
+    expect(existsSync(f.markerPath)).toBe(false);
+  });
+
+  it("counts a both-leaves divergence once and records the app", async () => {
+    const f = migrationFixture();
+    const newAttachments = path.join(f.mounts, "p", "a", "attachments", "ses_1");
+    mkdirSync(newAttachments, { recursive: true });
+    writeFileSync(path.join(newAttachments, "file.txt"), "different-body");
+    const newGit = path.join(f.mounts, "p", "a", "git");
+    mkdirSync(newGit, { recursive: true });
+    writeFileSync(path.join(newGit, "config"), "different-config");
+    const conflicts: Array<{ projectId: string; appKey: string; message: string }> = [];
+
+    const result = await runRunnerLayoutMigration({
+      agentsHome: f.agents,
+      mountsRoot: f.mounts,
+      apps: [{ projectId: "p", appKey: "a" }],
+      markerPath: f.markerPath,
+      onConflict: (conflict: { projectId: string; appKey: string; message: string }) => {
+        conflicts.push(conflict);
+      },
+    });
+    expect(result).toMatchObject({ migrated: 1, conflicts: 1, failed: 0 });
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.message).toContain("attachments and git");
+    expect(readFileSync(path.join(newAttachments, "file.txt"), "utf8")).toBe("different-body");
+    expect(readFileSync(path.join(newGit, "config"), "utf8")).toBe("different-config");
+    expect(existsSync(f.markerPath)).toBe(true);
   });
 });

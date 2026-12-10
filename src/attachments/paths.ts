@@ -3,7 +3,7 @@ import { DEFAULT_AGENT_AGENTS_ROOT } from "../agent/spec.js";
 import { isSessionId } from "../chat/state.js";
 import { sanitizeAppKey } from "../opencode/instance.js";
 import { isInside, resolveWithinRoot } from "../runtime/app-path.js";
-import { mountsAppRoot } from "../shared/mounts.js";
+import { ATTACHMENTS_CONTAINER_DIR, mountsAppRoot } from "../shared/mounts.js";
 
 /** Host-side app root under the agents volume. */
 export function appStateRoot(agentsHome: string, projectId: string, appKey: string): string {
@@ -35,16 +35,22 @@ export type AttachmentPathMode = "host" | "container";
 /**
  * The one model-visible attachments root used by the manifest and the permission policy.
  *
- * Runner mode maps the per-app agents directory to the fixed container root; supervisor mode shares
- * the host filesystem with the agent process, so the host root is model-visible.
+ * When mounts are configured (`mountsHome` set), runner mode maps the read-only attachments leaf to
+ * the fixed container root. Without mounts, runner mode keeps the per-app agents directory path.
+ * Supervisor mode shares the host filesystem with the agent process, so the host root is visible.
  */
 export function attachmentVisibleRoot(input: {
   agentsHome: string;
   projectId: string;
   appKey: string;
   pathMode: AttachmentPathMode;
+  /** When set (runner+mounts), the model-visible root is `ATTACHMENTS_CONTAINER_DIR`. */
+  mountsHome?: string;
 }): string {
   const suffix = path.join("attachments");
+  if (input.pathMode === "host" && input.mountsHome !== undefined) {
+    return ATTACHMENTS_CONTAINER_DIR;
+  }
   if (input.pathMode === "host") {
     return path.posix.join(
       DEFAULT_AGENT_AGENTS_ROOT,

@@ -8,6 +8,7 @@ import { appContainerName, appNetworkName } from "../src/runner/names.js";
 import {
   hostPathForSpecEnv,
   loadRunnerConfig,
+  MountSourceUnsafeError,
   RUNNER_APP_PORT,
   validateRunnerSpec,
 } from "../src/runner/validate.js";
@@ -111,6 +112,42 @@ function expectConfigError(fn: () => unknown, code?: string): void {
     return;
   }
   throw new Error("expected ConfigError");
+}
+
+const MOUNTS_GIT_CONTAINER_DIR = "/run/hanse/git/app";
+
+function mountsEnv(f: Fixture): Record<string, string> {
+  return {
+    ...(raw(f).env as Record<string, string>),
+    GIT_CONFIG_GLOBAL: `${MOUNTS_GIT_CONTAINER_DIR}/config`,
+    GIT_ASKPASS: `${MOUNTS_GIT_CONTAINER_DIR}/askpass`,
+    GIT_SSH_COMMAND: `'${MOUNTS_GIT_CONTAINER_DIR}/ssh'`,
+    HANSE_CREDENTIALS_DIR: MOUNTS_GIT_CONTAINER_DIR,
+  };
+}
+
+function mountsRaw(
+  f: Fixture,
+  envOverrides: Record<string, string> = {},
+  specOverrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return raw(f, {
+    hostMountsAppDir: f.mountsAppDir,
+    env: { ...mountsEnv(f), ...envOverrides },
+    ...specOverrides,
+  });
+}
+
+function expectMountSourceUnsafe(fn: () => unknown): void {
+  try {
+    fn();
+  } catch (error) {
+    expect(error).toBeInstanceOf(MountSourceUnsafeError);
+    expect((error as MountSourceUnsafeError).code).toBe("mount_source_unsafe");
+    expect((error as MountSourceUnsafeError).status).toBe(409);
+    return;
+  }
+  throw new Error("expected MountSourceUnsafeError");
 }
 
 describe("runner spec validation", () => {
@@ -319,6 +356,49 @@ describe("runner spec validation", () => {
         validateRunnerSpec(raw(f, { env: { ...env, [key]: "/etc/credentials" } }), config(f)),
       );
     }
+  });
+
+  it("accepts the fixed /run managed-git env with a mounts layout and maps it back", () => {
+    const f = fixture();
+    mkdirSync(path.join(f.mountsAppDir, "attachments"), { recursive: true });
+    mkdirSync(path.join(f.mountsAppDir, "git"), { recursive: true });
+
+    const spec = validateRunnerSpec(mountsRaw(f), config(f));
+
+    expect(spec.hostMountsAppDir).toBe(f.mountsAppDir);
+    expect(spec.hostAgentsRoot).toBe(f.agentsRoot);
+    expect(spec.containerAgentsRoot).toBe("/data/agents/project/app");
+    expect(hostPathForSpecEnv(spec, "GIT_CONFIG_GLOBAL")).toBe(
+      path.join(f.mountsAppDir, "git", "config"),
+    );
+    expect(hostPathForSpecEnv(spec, "GIT_ASKPASS")).toBe(
+      path.join(f.mountsAppDir, "git", "askpass"),
+    );
+    expect(hostPathForSpecEnv(spec, "HANSE_CREDENTIALS_DIR")).toBe(
+      path.join(f.mountsAppDir, "git"),
+    );
+  });
+
+  it("rejects a non-managed env path under the fixed /run git dir", () => {
+    const f = fixture();
+    expectConfigError(() =>
+      validateRunnerSpec(mountsRaw(f, { HOME: `${MOUNTS_GIT_CONTAINER_DIR}/home` }), config(f)),
+    );
+  });
+
+  it("rejects the fixed /run managed-git env when hostMountsAppDir is absent", () => {
+    const f = fixture();
+    expectConfigError(() => validateRunnerSpec(raw(f, { env: mountsEnv(f) }), config(f)));
+  });
+
+  it("rejects a hostMountsAppDir whose segments differ from the agents root", () => {
+    const f = fixture();
+    const otherAppDir = path.join(f.hostMounts, "project", "other");
+    mkdirSync(otherAppDir, { recursive: true });
+
+    expectMountSourceUnsafe(() =>
+      validateRunnerSpec(raw(f, { hostMountsAppDir: otherAppDir, env: mountsEnv(f) }), config(f)),
+    );
   });
 });
 

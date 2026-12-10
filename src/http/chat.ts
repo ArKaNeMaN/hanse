@@ -1028,6 +1028,7 @@ function attachParts(input: {
     projectId: input.found.project.id,
     appKey: input.found.app.appKey,
     pathMode: attachmentPathMode(input.deps),
+    ...(input.deps.mountsHome === undefined ? {} : { mountsHome: input.deps.mountsHome }),
     sessionId: input.sessionId,
     attachments: input.attachments,
   });

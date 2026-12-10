@@ -25,15 +25,15 @@ describe("runner API handshake", () => {
   it("reads the compatibility window from /v1/meta", async () => {
     const handshake = await client({
       apiVersion: RUNNER_API_VERSION,
-      minApiVersion: 3,
+      minApiVersion: 4,
       nameVersion: 2,
       recordVersion: 1,
       runnerVersion: "0.1.0",
     }).handshake();
     expect(handshake).toEqual({
-      apiVersion: 3,
-      minApiVersion: 3,
-      maxApiVersion: 3,
+      apiVersion: 4,
+      minApiVersion: 4,
+      maxApiVersion: 4,
       hanseVersion: "0.1.0",
     });
     expect(isRunnerCompatible(handshake)).toBe(true);
@@ -58,8 +58,8 @@ describe("runner API handshake", () => {
 
   it("rejects a runner that is outside the coordinator API window", async () => {
     const handshake = await client({
-      apiVersion: 4,
-      minApiVersion: 4,
+      apiVersion: RUNNER_API_VERSION + 1,
+      minApiVersion: RUNNER_API_VERSION + 1,
       nameVersion: 2,
       recordVersion: 1,
       runnerVersion: "0.3.0",
@@ -108,8 +108,8 @@ describe("runner API handshake", () => {
       });
       expect(meta.status).toBe(200);
       expect(await meta.json()).toEqual({
-        apiVersion: 3,
-        minApiVersion: 3,
+        apiVersion: 4,
+        minApiVersion: 4,
         nameVersion: 2,
         recordVersion: 1,
         runnerVersion: VERSION,

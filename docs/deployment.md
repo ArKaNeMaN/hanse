@@ -12,7 +12,8 @@ container per application:
 - **`hanse-runner`** - the container runner: it owns the Docker socket, validates runtime specs, and
   creates one app container per application on an isolated app network.
 - **`hanse-app-<project>-<app>`** - the per-app runtime, created lazily on first chat/use from the
-  default agent image. It mounts only that app's directory and `/data/agents/<project>/<app>`.
+  default agent image. It mounts that app's directory and `/data/agents/<project>/<app>`, plus the
+  read-only `HANSE_HOST_MOUNTS` leaves at `/run/hanse/attachments` and `/run/hanse/git/app`.
 
 Only the coordinator publishes a host port. The IDE is on the `front` network, the runner is on the
 `control` network, and app containers live on their own `hanse-app-*` networks; app containers cannot
@@ -185,7 +186,8 @@ deployment; the runner does not chmod an existing host-owned directory (it has n
 `POST /v1/images/builds/:id/cancel` aborts the runner's build request and marks the record
 `cancelled` with its logs kept. Cancellation is best-effort: Docker may keep building the image in
 the background, and the build-id-unique tag means a later build cannot adopt that result. The
-coordinator and runner are upgraded together as API 3 for these records and cancellation semantics.
+coordinator and runner are upgraded together for these records and cancellation semantics (API 3
+introduced them; the current runner API is 4).
 
 ### Idle agent maintenance
 
@@ -355,9 +357,8 @@ deleted. Rollback is image-only with a UI-build check.
   because it contains model credentials and MCP tokens.
 - `HANSE_HOST_MOUNTS` -> the same absolute path in the coordinator and runner: coordinator-owned
   bind sources at `<mounts>/<project>/<app>/{attachments,git}`. The coordinator mounts it read-write
-  and the runner mounts it read-only; app containers receive only read-only leaves at the unchanged
-  paths `/data/agents/<project>/<app>/attachments` and
-  `/data/agents/<project>/<app>/home/.config/hanse/git`. The mounts root is never app-writable.
+  and the runner mounts it read-only; app containers receive only read-only leaves at
+  `/run/hanse/attachments` and `/run/hanse/git/app`. The mounts root is never app-writable.
   **Back it up and keep it private** because `git` contains credentials.
 - `HANSE_HOST_RUNNER_TMP` -> the same absolute path in the runner: writable host space for ephemeral
   Test-connection credential directories. The runner creates a `0700` `git-test-<uuid>` directory,
@@ -374,27 +375,27 @@ writes. Repair with `sudo chown -R 1000:1000 workspace state agents mounts`.
 
 ### Runner mount layout migration
 
-The coordinator copies the legacy per-app `attachments` tree and
+The coordinator best-effort imports the legacy per-app `attachments` tree and
 `home/.config/hanse/git` credentials from `agents/` into `HANSE_HOST_MOUNTS` during startup, before
-serving requests, and records completion in `state/hanse/runner-layout.json` (mode `0600`). The copy
+serving requests, and records progress in `state/hanse/runner-layout.json` (mode `0600`). The copy
 is verified (file count, size, and SHA-256), idempotent, and never deletes or overwrites the legacy
-tree. Completion is recorded per app as soon as that app verifies, so a later conflict does not
-discard apps that already succeeded. A completed app is skipped even if its legacy tree still
-differs; only a missing or damaged mounts leaf is re-copied. Each conflict is logged with the
-project id and app key, and the run still fails closed after visiting every app. If the old and new
-copies both exist with different content for an app that is not recorded complete, startup fails
-instead of choosing one. Stop app containers before upgrading so the legacy trees are quiescent.
+tree. It fills only a missing/empty mounts leaf; if both copies are non-empty and differ, the mounts
+destination wins, the app is recorded as handled, and `runner_layout_conflict` is logged once. An
+empty legacy leaf is treated as absent. No importer error aborts `serve`: per-app and marker errors
+are logged and skipped. Stop app containers before upgrading so the legacy trees are quiescent.
 
 The first start after this migration may take several minutes on a large workspace because it reads
 and hashes every legacy tree before listening. The Compose healthcheck uses `start_period: 300s` so a
 normal migration is not marked unhealthy; allow up to five minutes before treating a first start as
-stuck. Subsequent starts skip completed apps and are fast. After verifying the mounts leaves and
-taking a backup, the legacy `agents` trees may be retired; the coordinator never deletes them.
+stuck. The grace does not bound the hashing work; a very large first import can still delay listening.
+Subsequent starts skip completed apps and are fast. After verifying the mounts leaves and taking a
+backup, the legacy `agents` trees may be retired; the coordinator never deletes them.
 
-The copy is a backup, not a lossless rollback: after the cutover every write goes only to the mounts
-root. To roll back, stop the coordinator, restore the pre-upgrade `agents/` and `state/` backup (or
-copy the mounts leaves back into `agents/`), and run the older image. Deleting an app now removes its
-`<mounts>/<project>/<app>` directory as well as its agents state.
+The mounts root is authoritative. Rolling back requires moving both coordinator and runner images
+together to a revision that contains the empty-legacy hotfix; a pre-hotfix rollback can crash-loop
+again, and there is no runner-only rollback (API 4). After the cutover every write goes only to the
+mounts root; the legacy `agents` trees are a backup/source, not a lossless rollback. Deleting an app
+removes its `<mounts>/<project>/<app>` directory as well as its agents state.
 
 ## Network exposure and security
 
@@ -519,12 +520,12 @@ The coordinator must work with the previous IDE for one release. Images carry
 `org.hanse.api.min` / `org.hanse.api.max` and `org.hanse.schema.min` / `org.hanse.schema.max` labels.
 The coordinator image currently declares API `1..1` and schema `1..29`; the IDE and agent
 images declare API `1..1` and schema `0..0` (they do not read the coordinator database). The runner
-declares API `3..3` and schema `0..0`; the runner API bump is the isolation boundary, so the
-coordinator and runner are upgraded as a unit rather than N-1. API 3 adds durable build records and
-best-effort build cancellation. Container memory stats (`GET /v1/app-stats`) and per-app
-`oomEvents`/`since` on the status route are additive within API 3: the runner API version stays `3`,
-an older runner's `404` for the stats route is treated as "metrics unavailable", and an older
-runner's status response simply has no `oomEvents`.
+declares API `4..4` and schema `0..0`; the runner API bump is the isolation boundary, so the
+coordinator and runner are upgraded as a unit rather than N-1. API 4 is the mount-layout isolation
+boundary; API 3 added durable build records and best-effort build cancellation. Container memory
+stats (`GET /v1/app-stats`) and per-app `oomEvents`/`since` on the status route remain additive
+within the current API: an older runner's `404` for the stats route is treated as "metrics
+unavailable", and an older runner's status response simply has no `oomEvents`.
 
 The coordinator reads the runner's authenticated `GET /v1/meta` endpoint (`apiVersion`,
 `minApiVersion`, `runnerVersion`) at startup when `HANSE_RUNNER_URL` is set. A runner that does not
@@ -535,7 +536,7 @@ Update both with `docker compose up -d hanse runner`; the IDE can follow separat
 runner more than one release ahead of the coordinator.
 
 Idle maintenance adds one stricter requirement: upgrade the coordinator and runner together. Auto-pull,
-the pull disk guard, and pinned-image `ensure` all need the new runner; a pre-v3 runner is refused at
+the pull disk guard, and pinned-image `ensure` all need the new runner; a pre-v4 runner is refused at
 startup. Recreate both with `docker compose up -d hanse runner` after the migration and confirm
 `GET /v1/meta` succeeds; the IDE can follow separately.
 
@@ -956,9 +957,9 @@ application scope; the design and threat model are in
   `ssh-keygen` for save validation.
 - **Materialized files**: the coordinator writes each app's managed credential set under
   `<mounts>/<project>/<app>/git/` (`config`, `ssh`, `askpass`, plus optional `id`, `known_hosts`,
-  `token`, `username`, `https_hosts`) and binds it read-only at the unchanged app-visible path
-  `/data/agents/<project>/<app>/home/.config/hanse/git/`. The agent can read its own credentials by
-  design; scope keys and tokens accordingly.
+  `token`, `username`, `https_hosts`) and binds it read-only at the fixed app-visible path
+  `/run/hanse/git/app/`. The agent can read its own credentials by design; scope keys and tokens
+  accordingly.
 - **Add-app clone**: when an application is added from a remote, the coordinator clones it with
   the target project's effective `global` + `project` git credential (never `app` scope, which does
   not exist yet). SSH remotes require an SSH credential and fail with a clear "no SSH git credential

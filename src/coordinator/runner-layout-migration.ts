@@ -16,12 +16,13 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  type Stats,
   writeSync,
 } from "node:fs";
 import path from "node:path";
 import { appStateRoot } from "../attachments/paths.js";
 import { sanitizeAppKey } from "../opencode/instance.js";
-import { MOUNTS_ATTACHMENTS_DIR, MOUNTS_GIT_DIR } from "../shared/mounts.js";
+import { MOUNTS_ATTACHMENTS_DIR, MOUNTS_GIT_DIR, mountsAppRoot } from "../shared/mounts.js";
 
 const MARKER_VERSION = 1;
 const MIGRATION_TEMP_PREFIX = ".hanse-migration-";
@@ -49,20 +50,35 @@ export interface RunnerLayoutMigrationConflict {
   message: string;
 }
 
+export interface RunnerLayoutMigrationErrorInfo {
+  projectId?: string;
+  appKey?: string;
+  code: string;
+  message: string;
+}
+
 export interface RunnerLayoutMigrationOptions {
   agentsHome: string;
   mountsRoot: string;
   apps: readonly RunnerLayoutMigrationApp[];
   markerPath: string;
   now?: () => Date;
-  /** Called once for each conflicting app. The run still fails closed after visiting every app. */
+  /** Called once per app that keeps a populated destination on divergence. */
   onConflict?: (conflict: RunnerLayoutMigrationConflict) => void;
+  /** Called for marker read/write errors and per-app non-fatal errors. Never throws. */
+  onError?: (error: RunnerLayoutMigrationErrorInfo) => void;
 }
 
 export interface TreeSummary {
   files: number;
   bytes: number;
   sha256: string;
+}
+
+interface LeafMigration {
+  summary: TreeSummary | null;
+  /** true only for a both-non-empty divergence that kept the destination (does not throw). */
+  conflict: boolean;
 }
 
 interface MarkerApp extends RunnerLayoutMigrationApp {
@@ -78,8 +94,15 @@ interface Marker {
 }
 
 export interface RunnerLayoutMigrationResult {
+  /** Apps recorded/refreshed in the marker this pass, including a divergence recorded as handled. */
   migrated: number;
+  /** Completed apps with no recovery needed. */
   skipped: number;
+  /** Subset of `migrated`: apps that kept a populated destination on divergence, once per app. */
+  conflicts: number;
+  /** Per-app non-fatal errors that were not recorded. */
+  failed: number;
+  /** migrated === 0 && failed === 0 && markerWasReadable (a fresh install is false). */
   alreadyDone: boolean;
 }
 
@@ -431,29 +454,51 @@ function cleanupStaleTemps(mountsAppDir: string): void {
   }
 }
 
+function requireDestinationSummary(stat: Stats, destination: string, label: string): TreeSummary {
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new RunnerLayoutMigrationError(
+      "runner_layout_destination_unsafe",
+      `${label} destination is not a real directory`,
+    );
+  }
+  return summarizeTree(destination);
+}
+
 function copyLeaf(
   source: string,
   destination: string,
   mountsAppDir: string,
   label: string,
-): TreeSummary {
+): LeafMigration {
+  const sourceStat = lstatSync(source, { throwIfNoEntry: false });
+  const destinationStat = lstatSync(destination, { throwIfNoEntry: false });
+  if (sourceStat === undefined) {
+    if (destinationStat === undefined) return { summary: null, conflict: false };
+    return {
+      summary: requireDestinationSummary(destinationStat, destination, label),
+      conflict: false,
+    };
+  }
+  if (sourceStat.isSymbolicLink() || !sourceStat.isDirectory()) {
+    throw new RunnerLayoutMigrationError(
+      "runner_layout_source_unsafe",
+      `${label} source is not a real directory`,
+    );
+  }
   const sourceSummary = summarizeTree(source);
-  const existing = lstatSync(destination, { throwIfNoEntry: false });
-  if (existing !== undefined) {
-    if (existing.isSymbolicLink() || !existing.isDirectory()) {
-      throw new RunnerLayoutMigrationError(
-        "runner_layout_destination_unsafe",
-        `${label} destination is not a real directory`,
-      );
+  let replaceEmptyDestination = false;
+  if (destinationStat !== undefined) {
+    const destinationSummary = requireDestinationSummary(destinationStat, destination, label);
+    if (sameSummary(sourceSummary, destinationSummary) || sourceSummary.files === 0) {
+      return { summary: destinationSummary, conflict: false };
     }
-    const destinationSummary = summarizeTree(destination);
-    if (!sameSummary(sourceSummary, destinationSummary)) {
-      throw new RunnerLayoutMigrationError(
-        "runner_layout_conflict",
-        `${label} exists in both the old and new layout with different content`,
-      );
+    if (destinationSummary.files !== 0) {
+      return { summary: destinationSummary, conflict: true };
     }
-    return destinationSummary;
+    replaceEmptyDestination = true;
+  }
+  if (sourceSummary.files === 0) {
+    return { summary: sourceSummary, conflict: false };
   }
 
   const temp = path.join(
@@ -469,9 +514,12 @@ function copyLeaf(
         `${label} copy did not verify byte-for-byte`,
       );
     }
+    if (replaceEmptyDestination) {
+      rmSync(destination, { recursive: true, force: true });
+    }
     renameSync(temp, destination);
     fsyncDirectory(mountsAppDir);
-    return copied;
+    return { summary: copied, conflict: false };
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -482,26 +530,25 @@ function migrateLeaf(
   destination: string,
   mountsAppDir: string,
   label: string,
-): TreeSummary | null {
-  const sourceStat = lstatSync(source, { throwIfNoEntry: false });
-  if (sourceStat === undefined) {
-    const destinationStat = lstatSync(destination, { throwIfNoEntry: false });
-    if (destinationStat === undefined) return null;
-    if (destinationStat.isSymbolicLink() || !destinationStat.isDirectory()) {
-      throw new RunnerLayoutMigrationError(
-        "runner_layout_destination_unsafe",
-        `${label} destination is not a real directory`,
-      );
-    }
-    return summarizeTree(destination);
-  }
-  if (sourceStat.isSymbolicLink() || !sourceStat.isDirectory()) {
-    throw new RunnerLayoutMigrationError(
-      "runner_layout_source_unsafe",
-      `${label} source is not a real directory`,
-    );
-  }
+): LeafMigration {
   return copyLeaf(source, destination, mountsAppDir, label);
+}
+
+function treeHasFiles(root: string): boolean {
+  const pending = [root];
+  while (pending.length > 0) {
+    const directory = pending.pop();
+    if (directory === undefined) break;
+    for (const name of entries(directory)) {
+      const full = path.join(directory, name);
+      const stat = lstatSync(full, { throwIfNoEntry: false });
+      if (stat === undefined || stat.isSymbolicLink() || !stat.isDirectory()) {
+        return true;
+      }
+      pending.push(full);
+    }
+  }
+  return false;
 }
 
 function leafNeedsRecovery(source: string, destination: string): boolean {
@@ -510,11 +557,13 @@ function leafNeedsRecovery(source: string, destination: string): boolean {
     return false;
   }
   const destinationStat = lstatSync(destination, { throwIfNoEntry: false });
-  return (
-    destinationStat === undefined ||
-    destinationStat.isSymbolicLink() ||
-    !destinationStat.isDirectory()
-  );
+  if (destinationStat === undefined) {
+    return treeHasFiles(source);
+  }
+  if (destinationStat.isSymbolicLink() || !destinationStat.isDirectory()) {
+    return true;
+  }
+  return treeHasFiles(source) && !treeHasFiles(destination);
 }
 
 function writeMarker(markerPath: string, marker: Marker): void {
@@ -542,33 +591,50 @@ function writeMarker(markerPath: string, marker: Marker): void {
 }
 
 /**
- * Copy legacy attachment and git-credential trees into the coordinator-owned mounts root.
+ * Best-effort import of legacy attachment and git-credential trees into the coordinator-owned mounts
+ * root.
  *
- * The old trees are never modified or deleted. A missing marker is not a rollback signal: the
- * marker records verified apps, a rerun is idempotent, and conflicting old/new content fails
- * closed before any destination is published.
+ * The old trees are never modified or deleted. The mounts root is authoritative: a leaf is copied
+ * only when its destination is missing/empty, and a both-non-empty divergence keeps the destination
+ * and is reported once per app. No importer error is rethrown, so this never aborts `serve`.
  */
 export async function runRunnerLayoutMigration(
   options: RunnerLayoutMigrationOptions,
 ): Promise<RunnerLayoutMigrationResult> {
   const mountsRoot = path.resolve(options.mountsRoot);
-  const marker = readMarker(options.markerPath, mountsRoot);
+  let marker: Marker | undefined;
+  let markerWasReadable = false;
+  try {
+    marker = readMarker(options.markerPath, mountsRoot);
+    markerWasReadable = marker !== undefined;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    options.onError?.({ code: "runner_layout_marker_invalid", message });
+    marker = undefined;
+    markerWasReadable = false;
+  }
   const completed = new Set((marker?.apps ?? []).map(markerKey));
   const markerApps: MarkerApp[] = marker === undefined ? [] : [...marker.apps];
-  const conflicts: string[] = [];
   let migrated = 0;
   let skipped = 0;
+  let conflicts = 0;
+  let failed = 0;
   let wroteMarker = false;
 
   const persistMarker = (): void => {
-    const now = options.now?.() ?? new Date();
-    writeMarker(options.markerPath, {
-      version: MARKER_VERSION,
-      mountsRoot,
-      completedAt: now.toISOString(),
-      apps: markerApps,
-    });
-    wroteMarker = true;
+    try {
+      const now = options.now?.() ?? new Date();
+      writeMarker(options.markerPath, {
+        version: MARKER_VERSION,
+        mountsRoot,
+        completedAt: now.toISOString(),
+        apps: markerApps,
+      });
+      wroteMarker = true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      options.onError?.({ code: "runner_layout_marker_write_failed", message });
+    }
   };
 
   for (const app of options.apps) {
@@ -576,7 +642,7 @@ export async function runRunnerLayoutMigration(
     const oldAppRoot = appStateRoot(options.agentsHome, app.projectId, app.appKey);
     const oldAttachments = path.join(oldAppRoot, MOUNTS_ATTACHMENTS_DIR);
     const oldGit = path.join(oldAppRoot, "home", ".config", "hanse", MOUNTS_GIT_DIR);
-    const mountsAppDir = ensureMountsAppDir(mountsRoot, app.projectId, app.appKey);
+    const mountsAppDir = mountsAppRoot(mountsRoot, app.projectId, app.appKey);
     const newAttachments = path.join(mountsAppDir, MOUNTS_ATTACHMENTS_DIR);
     const newGit = path.join(mountsAppDir, MOUNTS_GIT_DIR);
     if (
@@ -587,47 +653,60 @@ export async function runRunnerLayoutMigration(
       skipped += 1;
       continue;
     }
-    cleanupStaleTemps(mountsAppDir);
+
     try {
+      const appDir = ensureMountsAppDir(mountsRoot, app.projectId, app.appKey);
+      cleanupStaleTemps(appDir);
       const attachments = migrateLeaf(
         oldAttachments,
         newAttachments,
-        mountsAppDir,
+        appDir,
         MOUNTS_ATTACHMENTS_DIR,
       );
-      const git = migrateLeaf(oldGit, newGit, mountsAppDir, MOUNTS_GIT_DIR);
-      const entry: MarkerApp = { projectId: app.projectId, appKey: app.appKey, attachments, git };
+      const git = migrateLeaf(oldGit, newGit, appDir, MOUNTS_GIT_DIR);
+      const conflictedLeaves: string[] = [];
+      if (attachments.conflict) conflictedLeaves.push(MOUNTS_ATTACHMENTS_DIR);
+      if (git.conflict) conflictedLeaves.push(MOUNTS_GIT_DIR);
+
+      const entry: MarkerApp = {
+        projectId: app.projectId,
+        appKey: app.appKey,
+        attachments: attachments.summary,
+        git: git.summary,
+      };
       const existingIndex = markerApps.findIndex((item) => markerKey(item) === key);
       if (existingIndex === -1) markerApps.push(entry);
       else markerApps[existingIndex] = entry;
       completed.add(key);
       migrated += 1;
-      persistMarker();
-    } catch (error) {
-      if (error instanceof RunnerLayoutMigrationError && error.code === "runner_layout_conflict") {
-        conflicts.push(`app ${app.projectId}/${app.appKey}: ${error.message}`);
+      if (conflictedLeaves.length > 0) {
+        conflicts += 1;
         options.onConflict?.({
           projectId: app.projectId,
           appKey: app.appKey,
           code: "runner_layout_conflict",
-          message: error.message,
+          message: `${conflictedLeaves.join(" and ")} exists in both the old and new layout with different content`,
         });
-        continue;
       }
-      throw error;
+      persistMarker();
+    } catch (error) {
+      const code =
+        error instanceof RunnerLayoutMigrationError ? error.code : "runner_layout_app_failed";
+      const message = error instanceof Error ? error.message : String(error);
+      options.onError?.({ projectId: app.projectId, appKey: app.appKey, code, message });
+      failed += 1;
     }
   }
 
-  if (conflicts.length > 0) {
-    throw new RunnerLayoutMigrationError(
-      "runner_layout_conflict",
-      `runner mount layout conflicts: ${conflicts.join("; ")}`,
-    );
-  }
-
-  if (!wroteMarker && (marker === undefined || migrated > 0)) {
+  if (migrated > 0 && !wroteMarker) {
     persistMarker();
   }
 
-  return { migrated, skipped, alreadyDone: migrated === 0 && marker !== undefined };
+  return {
+    migrated,
+    skipped,
+    conflicts,
+    failed,
+    alreadyDone: migrated === 0 && failed === 0 && markerWasReadable,
+  };
 }
