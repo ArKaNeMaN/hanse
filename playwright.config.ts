@@ -69,7 +69,9 @@ export default defineConfig({
       command: "node --import tsx e2e/support/server.ts",
       url: "http://127.0.0.1:4310/healthz",
       reuseExistingServer,
-      timeout: 60_000,
+      // The fixture seeds a DB and several git repos; on a loaded or cold runner startup can take
+      // well over a minute, so allow a generous window instead of aborting the whole run.
+      timeout: 180_000,
       env: fixtureEnv(4310),
     },
   ],

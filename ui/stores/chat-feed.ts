@@ -224,6 +224,24 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
     thread.value.pendingDeltas.delete(part.id);
   }
 
+  // A running tool part is still being streamed and may not be persisted upstream yet, so a
+  // dropped body could not be re-fetched. Keep it inline until the part reaches a terminal status.
+  function partIsStreaming(part: FeedPartRecord): boolean {
+    if (part.type !== "tool") return false;
+    const state = part.data.state;
+    const stateRecord =
+      state !== null && typeof state === "object" && !Array.isArray(state)
+        ? (state as Record<string, unknown>)
+        : {};
+    const status =
+      typeof stateRecord.status === "string"
+        ? stateRecord.status
+        : typeof part.data.status === "string"
+          ? part.data.status
+          : "";
+    return status === "running" || status === "pending";
+  }
+
   function setPartOpen(id: string, open: boolean): void {
     if (thread.value.openParts.has(id) === open) {
       return;
@@ -623,7 +641,11 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
       part.bodyOmitted = true;
       part.bodyLoaded = false;
       part.bodyPending = false;
-    } else if ((part.type === "tool" || part.type === "reasoning") && !isPartOpen(action.partID)) {
+    } else if (
+      (part.type === "tool" || part.type === "reasoning") &&
+      !isPartOpen(action.partID) &&
+      !partIsStreaming(part)
+    ) {
       dropPartBody(part);
     } else {
       part.bodyOmitted = false;

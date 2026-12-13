@@ -637,6 +637,22 @@ describe("draft, patch, and delete", () => {
     expect(existsSync(fileFor(f, row?.relPath ?? ""))).toBe(false);
   });
 
+  it("treats deleting an already-absent attachment as idempotent", async () => {
+    const f = fixture();
+    useManager(f, undefined);
+    const response = await handleChat(
+      f.deps,
+      request({
+        method: "DELETE",
+        path: "/api/apps/storefront/attachments/att_missing",
+        query: { project: "p1" },
+        headers: auth(f.token),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body)).toEqual({ deleted: false });
+  });
+
   it("blocks delete-if-empty for an uploading row, a draft attachment, and an in-flight delivery", async () => {
     const f = fixture();
     useManager(f, undefined);

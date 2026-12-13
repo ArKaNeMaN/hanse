@@ -1774,6 +1774,9 @@ async function handleAttachmentMutation(
   }
   const row = readAttachment(deps.db, found.app.id, attachmentId);
   if (row === undefined) {
+    if (request.method === "DELETE") {
+      return json(200, { deleted: false });
+    }
     return json(404, { error: "attachment not found", code: "attachment_not_found" });
   }
   const key = sessionLockKey(found.app.id, row.sessionId);
@@ -1830,7 +1833,7 @@ async function handleAttachmentMutation(
   return sessionLocks.run(key, () => {
     const current = readAttachment(deps.db, found.app.id, attachmentId);
     if (current === undefined || current.state === "missing") {
-      return json(404, { error: "attachment not found", code: "attachment_not_found" });
+      return json(200, { deleted: false });
     }
     if (current.state === "uploading") {
       return json(409, { error: "attachment is still uploading", code: "attachment_uploading" });

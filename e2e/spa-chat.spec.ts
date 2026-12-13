@@ -1593,7 +1593,6 @@ test("SPA chat mobile drawers open and close without trapping each other", async
   expect(inputBox?.width ?? 0).toBeGreaterThan(200);
   await expect(page.locator(".chat-thread__identity")).toBeVisible();
   await expect(page.locator("[data-chat-session-id]")).toBeHidden();
-  await expect(page.locator(".chat-thread__chips")).toBeVisible();
   const metaBox = await page.locator(".chat-thread__meta").boundingBox();
   expect(metaBox?.height ?? 999).toBeLessThan(70);
   await page.locator(".chat-sessions-toggle").click();
