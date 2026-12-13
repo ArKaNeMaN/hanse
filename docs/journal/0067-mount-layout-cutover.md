@@ -68,7 +68,7 @@ no push and no deployment.
 - `npm run check:sensitive` - passed.
 - `npm run test:e2e` - not required: no rendered route or client surface changed.
 - The required Docker/runtime check that a real app container sees both `/run` binds was not run in
-  this environment (no deployment; `srv1` untouched). It remains a named deploy-runbook step.
+  this environment (no deployment host was touched). It remains a named deploy-runbook step.
 
 ## Residuals and accepted limits
 
