@@ -167,7 +167,7 @@ a host `opencode` auth file.
   `restart_required`, `rebuild_required`, or `not_ready`.
 - Dockerfile-mode build-spec hash stays version 3 (Dockerfile bytes, `.dockerignore` bytes, sorted
   build args, base kind). Packages-mode rows use version 4: normalized effective package plan,
-  `PACKAGES_RECIPE_VERSION` (`packages-v1`), and base kind `default`; warnings/unknown managers are
+  `PACKAGES_RECIPE_VERSION` (`packages-v2`), and base kind `default`; warnings/unknown managers are
   excluded. Legacy v1/v2 recomputation is unchanged. Base identity and lock drift are compared
   separately: packages artifacts store the canonical base identity and lock digest.
 - Package artifacts are content-addressed globally (`artifact_key = SHA-256(recipe version, canonical

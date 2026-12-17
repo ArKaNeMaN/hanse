@@ -109,7 +109,7 @@ digests from `RepoDigests`. Tags and `Config.Image` are never identities, and an
 - `build.base` and `build.args` are Dockerfile-only; setting either with effective packages and no
   active Dockerfile is a manifest error (`PACKAGES_BASE_UNSUPPORTED` / `PACKAGES_ARGS_UNSUPPORTED`).
 - Packages build-spec hash is version 4; Dockerfile hash remains version 3. Package installs use the
-  shared `PACKAGES_RECIPE_VERSION` (`packages-v1`); a recipe bump intentionally rebuilds packages
+  shared `PACKAGES_RECIPE_VERSION` (`packages-v2`); a recipe bump intentionally rebuilds packages
   apps. Package drift is explicit-check only; no background resolver runs. Build history/log APIs are
   human-only same-origin (`/api/apps/:app/image/history`, `/image/history/:id/log`). Runner API 5 is
   required for packages endpoints; `hanse images build` stays Dockerfile-only (v1 limitation).

@@ -231,6 +231,7 @@ export function validateDockerfileFrom(input: ValidateDockerfileFromInput): void
 
   const manifestArgs = input.args ?? {};
   const globalArgs = new Map<string, string>();
+  const globalDeclaredArgs = new Set<string>();
   const aliases = new Set<string>();
   let pendingArgs = new Map<string, string>();
   let currentStageArgs = new Map<string, string>();
@@ -239,6 +240,10 @@ export function validateDockerfileFrom(input: ValidateDockerfileFromInput): void
 
   for (const instruction of instructions) {
     if (instruction.keyword === "ARG") {
+      if (!sawFrom) {
+        const parsedArg = parseArg(instruction.rest);
+        if (parsedArg !== null) globalDeclaredArgs.add(parsedArg.name);
+      }
       applyArg(instruction.rest, sawFrom ? pendingArgs : globalArgs);
       if (sawFrom) {
         applyArg(instruction.rest, currentStageArgs);
@@ -259,7 +264,15 @@ export function validateDockerfileFrom(input: ValidateDockerfileFromInput): void
       }
       currentStage += 1;
       currentStageArgs = visible;
-      validateFromImage(parsed.image, visible, manifestArgs, aliases, currentStage, input);
+      validateFromImage(
+        parsed.image,
+        visible,
+        globalDeclaredArgs,
+        manifestArgs,
+        aliases,
+        currentStage,
+        input,
+      );
       if (parsed.alias !== null) {
         if (!STAGE_ALIAS.test(parsed.alias)) {
           throw new DockerfileBuildError(
@@ -300,6 +313,7 @@ export function validateDockerfileFrom(input: ValidateDockerfileFromInput): void
 function validateFromImage(
   image: string,
   stageArgs: ReadonlyMap<string, string>,
+  declaredArgs: ReadonlySet<string>,
   manifestArgs: Record<string, string>,
   aliases: ReadonlySet<string>,
   currentStage: number,
@@ -308,6 +322,12 @@ function validateFromImage(
   const expansion = expandToken(image, stageArgs, manifestArgs, new Set(), input.baseImage);
   if (expansion.unresolved) {
     throw new DockerfileBuildError("invalid_from", `unresolved build variable in FROM: ${image}`);
+  }
+  if (expansion.referencesBase && !declaredArgs.has("HANSE_BASE")) {
+    throw new DockerfileBuildError(
+      "invalid_from",
+      `FROM uses HANSE_BASE without a preceding ARG HANSE_BASE: ${image}`,
+    );
   }
   assertAllowedImage(expansion.value.trim(), aliases, currentStage, input, false);
 }
@@ -629,15 +649,20 @@ function stagesFromInstructions(instructions: readonly Instruction[]): Stage[] {
   return stages;
 }
 
-function applyArg(rest: string, target: Map<string, string>): void {
+function parseArg(rest: string): { name: string; value: string | undefined } | null {
   const [key, ...valueParts] = rest.split("=");
   const name = key?.trim() ?? "";
-  if (!VARIABLE_NAME.test(name)) return;
-  const value = valueParts.length === 0 ? undefined : valueParts.join("=").trim();
-  if (value !== undefined && value.length > 0) {
-    target.set(name, value);
+  if (!VARIABLE_NAME.test(name)) return null;
+  return { name, value: valueParts.length === 0 ? undefined : valueParts.join("=").trim() };
+}
+
+function applyArg(rest: string, target: Map<string, string>): void {
+  const parsed = parseArg(rest);
+  if (parsed === null) return;
+  if (parsed.value !== undefined && parsed.value.length > 0) {
+    target.set(parsed.name, parsed.value);
   } else {
-    target.delete(name);
+    target.delete(parsed.name);
   }
 }
 

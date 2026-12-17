@@ -581,7 +581,7 @@ describe("runner image build API", () => {
     mkdirSync(path.join(f.workspace, "project", "other", ".hanse"), { recursive: true });
     writeFileSync(
       path.join(f.workspace, "project", "other", ".hanse", "Dockerfile"),
-      `FROM \${HANSE_BASE}\n`,
+      `ARG HANSE_BASE\nFROM \${HANSE_BASE}\n`,
     );
 
     expect((await postBuild(base, bodyFor(f))).status).toBe(202);

@@ -2,7 +2,7 @@ import { canonicalJson, normalizePackageLock } from "./specs.js";
 import type { PackageLock } from "./types.js";
 
 /** Version of the generated resolver/install recipe; bump when recipe semantics change. */
-export const PACKAGES_RECIPE_VERSION = "packages-v1" as const;
+export const PACKAGES_RECIPE_VERSION = "packages-v2" as const;
 export const RESOLVE_RESULT_PREFIX = "HANSE_RESOLVE_RESULT:";
 export const RESOLVE_ERROR_PREFIX = "HANSE_RESOLVE_ERROR:";
 export const MAX_RECIPE_LOCK_BYTES = 2 * 1024 * 1024;
@@ -29,7 +29,7 @@ export function buildInstallContext(rawLock: PackageLock, recipeVersion: string)
   }
   const files: Record<string, string> = {};
   // biome-ignore lint/suspicious/noTemplateCurlyInString: Dockerfile variable syntax is intentional
-  const lines: string[] = ["FROM ${HANSE_BASE}", "USER root"];
+  const lines: string[] = ["ARG HANSE_BASE", "FROM ${HANSE_BASE}", "USER root"];
   if (lock.npm !== undefined) {
     const npmLock = lock.npm as {
       packages?: Record<

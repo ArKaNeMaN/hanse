@@ -262,6 +262,15 @@ describe("validateDockerfileFrom", () => {
     );
   });
 
+  it("rejects HANSE_BASE in FROM without a preceding global ARG HANSE_BASE", () => {
+    expectFromError(() => validateFrom("FROM ${HANSE_BASE}\n"), "invalid_from");
+    expectFromError(() => validateFrom("FROM ${HANSE_BASE} AS root\n"), "invalid_from");
+    expectFromError(
+      () => validateFrom("FROM node:20\nARG HANSE_BASE\nFROM ${HANSE_BASE}\n"),
+      "invalid_from",
+    );
+  });
+
   it("rejects unknown variables and malformed references", () => {
     expectFromError(() => validateFrom("FROM ${MISSING}\n"), "invalid_from");
     expectFromError(() => validateFrom("FROM node:20:bad ref\n"), "invalid_from");
@@ -399,56 +408,73 @@ describe("validateDockerfileFrom", () => {
 
 describe("validateDockerfileFrom COPY and RUN mount sources", () => {
   it("validates COPY --from against prior stages, indices, and the allowlist", () => {
-    const builderStage = "FROM node:20 AS builder\nFROM ${HANSE_BASE}\n";
+    const builderStage = "ARG HANSE_BASE\nFROM node:20 AS builder\nFROM ${HANSE_BASE}\n";
     expect(() => validateFrom(`${builderStage}COPY --from=builder /x /y\n`)).not.toThrow();
     expect(() => validateFrom(`${builderStage}COPY --from builder /x /y\n`)).not.toThrow();
     expect(() => validateFrom(`${builderStage}COPY --from=BuIlDeR /x /y\n`)).not.toThrow();
     expect(() =>
-      validateFrom(`FROM node:20 AS first\nFROM \${HANSE_BASE}\nCOPY --from=0 /x /y\n`),
+      validateFrom(
+        `ARG HANSE_BASE\nFROM node:20 AS first\nFROM \${HANSE_BASE}\nCOPY --from=0 /x /y\n`,
+      ),
     ).not.toThrow();
-    expect(() => validateFrom(`FROM \${HANSE_BASE}\nCOPY --from=node:20 /x /y\n`)).not.toThrow();
+    expect(() =>
+      validateFrom(`ARG HANSE_BASE\nFROM \${HANSE_BASE}\nCOPY --from=node:20 /x /y\n`),
+    ).not.toThrow();
 
     expectFromError(
       () => validateFrom(`${builderStage}COPY --from=evil:latest /x /y\n`),
       "invalid_from",
     );
     expectFromError(
-      () => validateFrom(`FROM \${HANSE_BASE}\nCOPY --from=0 /x /y\n`),
+      () => validateFrom(`ARG HANSE_BASE\nFROM \${HANSE_BASE}\nCOPY --from=0 /x /y\n`),
       "invalid_from",
     );
-    expectFromError(() => validateFrom(`FROM \${HANSE_BASE}\nCOPY --from /x /y\n`), "invalid_from");
+    expectFromError(
+      () => validateFrom(`ARG HANSE_BASE\nFROM \${HANSE_BASE}\nCOPY --from /x /y\n`),
+      "invalid_from",
+    );
   });
 
   it("validates RUN --mount from sources", () => {
+    const base = "ARG HANSE_BASE\n";
     expect(() =>
       validateFrom(
-        "FROM node:20 AS builder\nFROM ${HANSE_BASE}\nRUN --mount=type=bind,from=builder,target=/src true\n",
+        `${base}FROM node:20 AS builder\nFROM \${HANSE_BASE}\nRUN --mount=type=bind,from=builder,target=/src true\n`,
       ),
     ).not.toThrow();
     expect(() =>
-      validateFrom("FROM ${HANSE_BASE}\nRUN --mount=type=bind,from=context,target=/src true\n"),
+      validateFrom(
+        `${base}FROM \${HANSE_BASE}\nRUN --mount=type=bind,from=context,target=/src true\n`,
+      ),
     ).not.toThrow();
     expect(() =>
-      validateFrom("FROM ${HANSE_BASE}\nRUN --mount=type=bind,from=node:20,target=/src true\n"),
+      validateFrom(
+        `${base}FROM \${HANSE_BASE}\nRUN --mount=type=bind,from=node:20,target=/src true\n`,
+      ),
     ).not.toThrow();
 
     expectFromError(
       () =>
         validateFrom(
-          "FROM ${HANSE_BASE}\nRUN --mount=type=bind,from=evil:latest,target=/src true\n",
+          `${base}FROM \${HANSE_BASE}\nRUN --mount=type=bind,from=evil:latest,target=/src true\n`,
         ),
       "invalid_from",
     );
     expectFromError(
-      () => validateFrom("FROM ${HANSE_BASE}\nRUN --mount=type=bind,,from=builder true\n"),
+      () => validateFrom(`${base}FROM \${HANSE_BASE}\nRUN --mount=type=bind,,from=builder true\n`),
       "invalid_from",
     );
     expectFromError(
-      () => validateFrom("FROM ${HANSE_BASE}\nRUN --mount=type=bind,from= true\n"),
+      () => validateFrom(`${base}FROM \${HANSE_BASE}\nRUN --mount=type=bind,from= true\n`),
       "invalid_from",
     );
-    expectFromError(() => validateFrom("FROM ${HANSE_BASE}\nRUN --mount true\n"), "invalid_from");
-    expect(() => validateFrom("FROM ${HANSE_BASE}\nRUN --mount=target=/src true\n")).not.toThrow();
+    expectFromError(
+      () => validateFrom(`${base}FROM \${HANSE_BASE}\nRUN --mount true\n`),
+      "invalid_from",
+    );
+    expect(() =>
+      validateFrom(`${base}FROM \${HANSE_BASE}\nRUN --mount=target=/src true\n`),
+    ).not.toThrow();
   });
 
   it("still accepts a normal multi-stage build with COPY --from=builder", () => {

@@ -242,6 +242,17 @@ describe("runner package resolution and builds", () => {
     expect(docker.builds[0]?.labels?.["hanse.artifact.key"]).toBeTruthy();
     expect(docker.builds[0]?.labels?.["hanse.recipe.version"]).toBe(PACKAGES_RECIPE_VERSION);
     expect(docker.builds[0]?.baseImage).toBe(`agent-default:test@${BASE_DIGEST}`);
+    expect(docker.builds[0]?.buildArgs).toEqual({
+      HANSE_BASE: `agent-default:test@${BASE_DIGEST}`,
+    });
+    const syntheticTar = docker.builds[0]?.tar.toString("utf8") ?? "";
+    expect(syntheticTar).toContain("Dockerfile");
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: Dockerfile variable syntax is intentional
+    expect(syntheticTar).toContain("ARG HANSE_BASE\nFROM ${HANSE_BASE}");
+    expect(syntheticTar).toContain("package.json");
+    expect(syntheticTar).toContain("package-lock.json");
+    expect(syntheticTar).toContain("requirements.txt");
+    expect(syntheticTar).toContain("USER 1000:1000");
     expect(docker.builds[0]?.tag).toContain("hanse-artifact-build-");
     expect(docker.tags).toEqual([{ source: docker.builds[0]?.tag, target: started.targetRef }]);
     expect(docker.removed).toContain(docker.builds[0]?.tag);

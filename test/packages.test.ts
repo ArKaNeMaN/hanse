@@ -137,11 +137,16 @@ describe("declarative package specs", () => {
       "package.json",
       "requirements.txt",
     ]);
+    const argIndex = context.dockerfile.indexOf("ARG HANSE_BASE");
+    const fromIndex = context.dockerfile.indexOf("FROM ${HANSE_BASE}");
+    expect(argIndex).toBeGreaterThanOrEqual(0);
+    expect(fromIndex).toBeGreaterThan(argIndex);
     expect(context.dockerfile).toContain("FROM ${HANSE_BASE}");
     expect(context.dockerfile).toContain("USER root");
     expect(context.dockerfile).toContain("npm ci --omit=dev");
     expect(context.dockerfile).toContain("uv pip install --system --require-hashes");
     expect(context.dockerfile).toContain("USER 1000:1000");
+    expect(PACKAGES_RECIPE_VERSION).toBe("packages-v2");
     expect(resolverRequestEnv({ npm: ["a@1"] }, PACKAGES_RECIPE_VERSION)).toHaveProperty(
       "HANSE_PACKAGE_REQUEST_B64",
     );

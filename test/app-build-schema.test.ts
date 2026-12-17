@@ -16,7 +16,7 @@ import type { RunnerConfig } from "../src/runner/validate.js";
 import { resolveBuildDockerfile } from "../src/runtime/build-spec.js";
 import { parseApp, safeParseApp } from "../src/schema/index.js";
 
-const FROM_BASE = `FROM \${HANSE_BASE}\n`;
+const FROM_BASE = `ARG HANSE_BASE\nFROM \${HANSE_BASE}\n`;
 const dirs: string[] = [];
 
 afterEach(async () => {
@@ -280,7 +280,7 @@ describe("ImageBuildService FROM allowlist", () => {
 
 describe("ImageBuildService build network", () => {
   it("fails closed when the build network exists with foreign labels", async () => {
-    const { base, appDir } = await appWithDockerfile("FROM ${HANSE_BASE}\n");
+    const { base, appDir } = await appWithDockerfile(FROM_BASE);
     const service = new ImageBuildService({
       config: runnerConfig(base),
       build: new FakeImageBuild(),
@@ -299,7 +299,7 @@ describe("ImageBuildService build network", () => {
   });
 
   it("creates a missing build network with the managed build labels", async () => {
-    const { base, appDir } = await appWithDockerfile("FROM ${HANSE_BASE}\n");
+    const { base, appDir } = await appWithDockerfile(FROM_BASE);
     const created: DockerNetworkSpec[] = [];
     let exists = false;
     const service = new ImageBuildService({
