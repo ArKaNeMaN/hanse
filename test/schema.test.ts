@@ -71,7 +71,7 @@ describe("app schema", () => {
       name: "web",
       build: { base: "base", args: { NODE_VERSION: "22" } },
     });
-    expect(app.build?.dockerfile).toBe("Dockerfile");
+    expect(app.build?.dockerfile).toBeUndefined();
     expect(app.build?.args).toEqual({ NODE_VERSION: "22" });
   });
 });

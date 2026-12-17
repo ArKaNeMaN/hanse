@@ -1210,4 +1210,87 @@ ALTER TABLE agent_media ADD COLUMN tool TEXT NOT NULL DEFAULT 'show_image'
   CHECK (tool IN ('show_image', 'send_file'));
 `,
   },
+  {
+    version: 31,
+    name: "declarative-app-packages",
+    backwardCompatible: true,
+    requiresExclusive: false,
+    sql: `
+-- v31: declarative package builds, shared artifacts, pending lock drift, and build history
+ALTER TABLE apps ADD COLUMN build_mode TEXT
+  CHECK (build_mode IS NULL OR build_mode IN ('none', 'dockerfile', 'packages'));
+ALTER TABLE apps ADD COLUMN image_warnings TEXT;
+ALTER TABLE apps ADD COLUMN image_artifact_key TEXT;
+ALTER TABLE apps ADD COLUMN image_lock_digest TEXT;
+ALTER TABLE apps ADD COLUMN image_pending_lock_digest TEXT;
+ALTER TABLE apps ADD COLUMN image_pending_lock TEXT;
+ALTER TABLE apps ADD COLUMN image_pending_lock_checked_at TEXT;
+ALTER TABLE apps ADD COLUMN image_base_identity_kind TEXT
+  CHECK (image_base_identity_kind IS NULL OR image_base_identity_kind IN ('manifest', 'image'));
+ALTER TABLE apps ADD COLUMN image_base_identity_value TEXT;
+ALTER TABLE apps ADD COLUMN image_base_image_id TEXT;
+
+ALTER TABLE app_image_versions ADD COLUMN artifact_key TEXT;
+ALTER TABLE app_image_versions ADD COLUMN build_mode TEXT
+  CHECK (build_mode IS NULL OR build_mode IN ('none', 'dockerfile', 'packages'));
+ALTER TABLE app_image_versions ADD COLUMN base_identity_kind TEXT
+  CHECK (base_identity_kind IS NULL OR base_identity_kind IN ('manifest', 'image'));
+ALTER TABLE app_image_versions ADD COLUMN base_identity_value TEXT;
+ALTER TABLE app_image_versions ADD COLUMN base_image_id TEXT;
+
+CREATE TABLE image_artifacts (
+  artifact_key TEXT PRIMARY KEY,
+  recipe_version TEXT NOT NULL,
+  image_ref TEXT NOT NULL UNIQUE,
+  image_id TEXT NOT NULL,
+  base_identity_kind TEXT NOT NULL CHECK (base_identity_kind IN ('manifest', 'image')),
+  base_identity_value TEXT NOT NULL,
+  base_image_id TEXT NOT NULL,
+  base_ref TEXT NOT NULL,
+  base_digest TEXT,
+  lock_digest TEXT NOT NULL,
+  lock_json TEXT NOT NULL,
+  resolved_json TEXT NOT NULL,
+  built_at TEXT NOT NULL,
+  validated_at TEXT NOT NULL,
+  origin_app_id TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX image_artifacts_created ON image_artifacts(created_at);
+CREATE INDEX image_artifacts_origin ON image_artifacts(origin_app_id);
+
+CREATE TABLE image_build_records (
+  id TEXT PRIMARY KEY,
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  runner_build_id TEXT,
+  trigger TEXT NOT NULL,
+  reason TEXT,
+  mode TEXT NOT NULL CHECK (mode IN ('dockerfile', 'packages')),
+  status TEXT NOT NULL CHECK (status IN ('building', 'ready', 'failed', 'cancelled')),
+  result TEXT CHECK (result IS NULL OR result IN ('built', 'reused', 'failed')),
+  artifact_key TEXT,
+  recipe_version TEXT,
+  spec_hash TEXT,
+  hash_version INTEGER,
+  image_ref TEXT,
+  image_id TEXT,
+  base_digest TEXT,
+  base_identity_kind TEXT,
+  base_identity_value TEXT,
+  base_image_id TEXT,
+  base_ref TEXT,
+  lock_digest TEXT,
+  lock_json TEXT,
+  resolved_json TEXT,
+  error TEXT,
+  log TEXT NOT NULL DEFAULT '',
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX image_build_records_app_created
+  ON image_build_records(app_id, created_at DESC, id DESC);
+CREATE INDEX image_build_records_runner ON image_build_records(runner_build_id);
+`,
+  },
 ];

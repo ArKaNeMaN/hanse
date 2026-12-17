@@ -3,12 +3,15 @@ import type { BigIntStats } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { isValidAppId } from "../agent/spec.js";
+import { buildInstallContext } from "../packages/recipe.js";
+import { artifactImageRef, sha256Hex } from "../packages/specs.js";
 import { resolveWithinRoot } from "../runtime/app-path.js";
 import { DockerfileBuildError, validateDockerfileFrom } from "../runtime/base-image.js";
 import { BUILD_SPEC_HASH_VERSION, boundedErrorMessage } from "../runtime/build-spec.js";
 import {
   BuildContextError,
   createBuildContext,
+  createSyntheticBuildContext,
   DEFAULT_DOCKERFILE,
   type RootIdentity,
 } from "./build-context.js";
@@ -31,6 +34,15 @@ import {
   ImageValidationService,
 } from "./image-validation.js";
 import { appContainerName } from "./names.js";
+import {
+  PackageResolveService,
+  PackageRunnerError,
+  type PackagesBuildInput,
+  type PackagesResolveInput,
+  type PackagesResolveResult,
+  validatePackagesBuildRequest,
+  validatePackagesResolveRequest,
+} from "./packages.js";
 import { DEFAULT_BUILD_NETWORK, normalizeImageReference, type RunnerConfig } from "./validate.js";
 
 export const MAX_BUILD_LOG_BYTES = 256 * 1024;
@@ -74,7 +86,7 @@ export const RUNNER_BASE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 export interface RunnerImageRecord {
-  appId: string;
+  appId: string | null;
   status: RunnerImageStatus;
   imageRef: string | null;
   imageId: string | null;
@@ -89,11 +101,16 @@ export interface RunnerImageRecord {
   baseKind: RunnerBaseKind | null;
   baseRef: string | null;
   baseDigest: string | null;
+  buildMode?: "dockerfile" | "packages";
+  artifactKey?: string | null;
+  baseImageId?: string | null;
+  baseIdentityKind?: "manifest" | "image" | null;
+  baseIdentityValue?: string | null;
 }
 
 export interface ImageBuildResult {
   readonly buildId: string;
-  readonly appId: string;
+  readonly appId: string | null;
   readonly status: "building";
   readonly targetRef: string;
 }
@@ -163,6 +180,16 @@ interface BuildJob {
   readonly tar: Buffer;
 }
 
+interface PackagesBuildJob {
+  readonly tag: string;
+  readonly candidateRef: string;
+  readonly labels: Record<string, string>;
+  readonly input: PackagesBuildInput;
+  readonly baseImage: string;
+  readonly ephemeralBaseTag: string | null;
+  readonly tar: Buffer;
+}
+
 export interface ImageBuildServiceOptions {
   readonly config: RunnerConfig;
   readonly build?: DockerBuildRuntime;
@@ -173,6 +200,11 @@ export interface ImageBuildServiceOptions {
   readonly network?: BuildNetworkRuntime;
   /** Test seam; defaults to a store under `config.buildRecordsDir` when configured. */
   readonly records?: BuildRecordStore;
+  readonly tagImage?: (source: string, target: string) => Promise<void>;
+  readonly removeImage?: (referenceOrId: string, force?: boolean) => Promise<void>;
+  readonly systemDf?: () => Promise<{
+    Images?: readonly { Id: string; RepoTags?: readonly string[] | null }[] | null;
+  }>;
 }
 
 export class ImageBuildService {
@@ -186,6 +218,13 @@ export class ImageBuildService {
   readonly #gate: ImageGate;
   readonly #network: BuildNetworkRuntime | undefined;
   readonly #store: BuildRecordStore | undefined;
+  readonly #tagImage: ((source: string, target: string) => Promise<void>) | undefined;
+  readonly #removeImage: ((referenceOrId: string, force?: boolean) => Promise<void>) | undefined;
+  readonly #systemDf:
+    | (() => Promise<{
+        Images?: readonly { Id: string; RepoTags?: readonly string[] | null }[] | null;
+      }>)
+    | undefined;
   readonly #byApp = new Map<string, RunnerImageRecord>();
   readonly #byBuild = new Map<string, RunnerImageRecord>();
   readonly #starting = new Map<string, string>();
@@ -201,6 +240,9 @@ export class ImageBuildService {
     this.#mutex = options.mutex ?? new ImageMutationMutex();
     this.#gate = options.gate ?? new ImageGate();
     this.#network = options.network;
+    this.#tagImage = options.tagImage;
+    this.#removeImage = options.removeImage;
+    this.#systemDf = options.systemDf;
     this.#store =
       options.records ??
       (this.#config.buildRecordsDir === undefined
@@ -219,6 +261,7 @@ export class ImageBuildService {
     for (const record of records) {
       if (record.buildId === null) continue;
       this.#byBuild.set(record.buildId, { ...record });
+      if (record.appId === null) continue;
       const parsed = record.updatedAt === null ? Number.NaN : Date.parse(record.updatedAt);
       const at = Number.isFinite(parsed) ? parsed : 0;
       const current = latest.get(record.appId);
@@ -348,6 +391,332 @@ export class ImageBuildService {
         lease.release();
         gateLease.release();
       }
+    }
+  }
+
+  /** Resolve package requirements in a bounded one-shot container on the pinned base image. */
+  async resolvePackages(raw: unknown): Promise<PackagesResolveResult> {
+    if (this.#validation === undefined) {
+      throw new ImageBuildError(501, "package resolution is not enabled", "packages_unavailable");
+    }
+    let input: PackagesResolveInput;
+    try {
+      input = validatePackagesResolveRequest(raw);
+    } catch (error) {
+      if (error instanceof PackageRunnerError) {
+        throw new ImageBuildError(error.status, error.message, error.code);
+      }
+      throw error;
+    }
+    const network = this.#config.buildNetwork ?? DEFAULT_BUILD_NETWORK;
+    if (network === "none") {
+      throw new ImageBuildError(
+        503,
+        "package resolution requires a build network; HANSE_BUILD_NETWORK=none",
+        "package_network_unavailable",
+      );
+    }
+    await this.#ensureBuildNetwork();
+    try {
+      return await new PackageResolveService({
+        config: this.#config,
+        runtime: this.#validation,
+      }).resolve(input);
+    } catch (error) {
+      if (error instanceof PackageRunnerError) {
+        throw new ImageBuildError(error.status, error.message, error.code);
+      }
+      throw new ImageBuildError(
+        502,
+        boundedErrorMessage(error instanceof Error ? error : new Error(String(error))),
+        "package_resolution_failed",
+      );
+    }
+  }
+
+  /** Start a package artifact build keyed by buildId/artifactKey (no appId/index by app). */
+  async startPackages(raw: unknown): Promise<ImageBuildResult> {
+    let input: PackagesBuildInput;
+    try {
+      input = validatePackagesBuildRequest(raw);
+    } catch (error) {
+      if (error instanceof PackageRunnerError) {
+        throw new ImageBuildError(error.status, error.message, error.code);
+      }
+      throw error;
+    }
+    if (this.#build === undefined) {
+      throw new ImageBuildError(501, "image builds are not enabled", "builds_unavailable");
+    }
+    if (this.#tagImage === undefined) {
+      throw new ImageBuildError(501, "image tagging is not enabled", "builds_unavailable");
+    }
+    let gateLease: ImageMutationLease;
+    try {
+      gateLease = this.#gate.tryShared("build");
+    } catch (error) {
+      if (error instanceof ImageMutationConflictError) {
+        throw new ImageBuildError(error.status, error.message, error.code);
+      }
+      throw error;
+    }
+    let lease: ImageMutationLease;
+    try {
+      lease = this.#mutex.tryAcquire("build");
+    } catch (error) {
+      gateLease.release();
+      if (error instanceof ImageMutationConflictError) {
+        throw new ImageBuildError(error.status, error.message, error.code);
+      }
+      throw error;
+    }
+    let handedOff = false;
+    let buildId: string | undefined;
+    let ephemeralTag: string | null = null;
+    try {
+      if (this.#active !== undefined) {
+        throw new ImageBuildError(409, "another image build is in progress", "build_in_progress");
+      }
+      buildId = randomUUID();
+      this.#active = buildId;
+      await this.#ensureBuildNetwork();
+      const pinned = await this.#pinBaseImage(input);
+      ephemeralTag = pinned.ephemeralTag;
+      const context = buildInstallContext(input.lock, input.recipeVersion);
+      const synthetic = createSyntheticBuildContext({
+        Dockerfile: context.dockerfile,
+        ...context.files,
+      });
+      validateDockerfileFrom({
+        dockerfile: synthetic.dockerfileContent,
+        allowedImages: new Set([...this.#buildImageAllowlist(), pinned.ref]),
+        args: {},
+        baseImage: pinned.ref,
+        normalize: normalizeImageReference,
+      });
+      const finalRef = artifactImageRef(input.artifactKey);
+      const candidateRef = `hanse-artifact-build-${buildId}`;
+      const labels: Record<string, string> = {
+        "hanse.artifact.key": input.artifactKey,
+        "hanse.recipe.version": input.recipeVersion,
+        "hanse.base.kind": "default",
+        "hanse.base.ref": input.baseImage,
+        "hanse.base.image.id": input.baseImageId,
+        ...(input.baseIdentityKind === "manifest"
+          ? { "hanse.base.digest": input.baseIdentityValue }
+          : {}),
+      };
+      const now = new Date().toISOString();
+      const record: RunnerImageRecord = {
+        appId: null,
+        status: "building",
+        imageRef: null,
+        imageId: null,
+        buildId,
+        logs: "",
+        error: null,
+        updatedAt: now,
+        targetRef: finalRef,
+        specHash: null,
+        specHashVersion: null,
+        hashVersion: null,
+        baseKind: "default",
+        baseRef: input.baseImage,
+        baseDigest: input.baseIdentityKind === "manifest" ? input.baseIdentityValue : null,
+        buildMode: "packages",
+        artifactKey: input.artifactKey,
+        baseImageId: input.baseImageId,
+        baseIdentityKind: input.baseIdentityKind,
+        baseIdentityValue: input.baseIdentityValue,
+      };
+      this.#byBuild.set(buildId, record);
+      this.#persist(record);
+      const controller = new AbortController();
+      this.#controllers.set(buildId, controller);
+      const job: PackagesBuildJob = {
+        tag: finalRef,
+        candidateRef,
+        labels,
+        input,
+        baseImage: pinned.ref,
+        ephemeralBaseTag: pinned.ephemeralTag,
+        tar: synthetic.tar,
+      };
+      void this.#executePackages(record, job, controller, lease, gateLease).catch(() => undefined);
+      handedOff = true;
+      return { buildId, appId: null, status: "building", targetRef: finalRef };
+    } catch (error) {
+      if (this.#active === buildId) this.#active = undefined;
+      if (buildId !== undefined) this.#controllers.delete(buildId);
+      if (ephemeralTag !== null) await this.#removeTagSafe(ephemeralTag);
+      throw mapBuildError(error);
+    } finally {
+      if (!handedOff) {
+        lease.release();
+        gateLease.release();
+      }
+    }
+  }
+
+  async #pinBaseImage(
+    input: PackagesBuildInput,
+  ): Promise<{ ref: string; ephemeralTag: string | null }> {
+    const inspect = this.#inspectImage;
+    if (inspect === undefined) {
+      throw new ImageBuildError(501, "base image inspection is unavailable", "base_unavailable");
+    }
+    const local = await inspect(input.baseImageId).catch(() => undefined);
+    if (local?.Id !== input.baseImageId) {
+      throw new ImageBuildError(
+        409,
+        `pinned base image is unavailable: ${input.baseImageId}`,
+        "base_unavailable",
+      );
+    }
+    if (input.baseIdentityKind === "manifest") {
+      const basePart = input.baseImage.includes("@")
+        ? input.baseImage.slice(0, input.baseImage.indexOf("@"))
+        : input.baseImage;
+      const ref = `${basePart}@${input.baseIdentityValue}`;
+      const resolved = await inspect(ref).catch(() => undefined);
+      if (resolved?.Id === input.baseImageId) {
+        return { ref, ephemeralTag: null };
+      }
+      // The inspect endpoint may not resolve repo@digest locally; fall back to the verified
+      // ephemeral tag for the exact pinned image id.
+    }
+    const tag = `hanse-base-${sha256Hex(input.baseImageId)}`;
+    const tagger = this.#tagImage;
+    if (tagger === undefined) {
+      throw new ImageBuildError(501, "image tagging is not enabled", "base_unavailable");
+    }
+    await tagger(input.baseImageId, tag);
+    const tagged = await inspect(tag).catch(() => undefined);
+    if (tagged?.Id !== input.baseImageId) {
+      await this.#removeTagSafe(tag);
+      throw new ImageBuildError(409, "ephemeral base tag verification failed", "base_unavailable");
+    }
+    return { ref: tag, ephemeralTag: tag };
+  }
+
+  /** Remove orphan ephemeral `hanse-base-*` tags after runner restart/startup. */
+  async sweepOrphanBaseTags(): Promise<void> {
+    if (this.#systemDf === undefined || this.#removeImage === undefined) return;
+    let inventory: {
+      Images?: readonly { Id: string; RepoTags?: readonly string[] | null }[] | null;
+    };
+    try {
+      inventory = await this.#systemDf();
+    } catch {
+      return;
+    }
+    for (const image of inventory.Images ?? []) {
+      for (const tag of image.RepoTags ?? []) {
+        if (!tag.startsWith("hanse-base-")) continue;
+        const repo = tag.replace(/:[^/:]*$/, "");
+        if (!repo.startsWith("hanse-base-")) continue;
+        await this.#removeTagSafe(tag);
+      }
+    }
+  }
+
+  async #removeTagSafe(reference: string): Promise<void> {
+    if (this.#removeImage === undefined) return;
+    try {
+      await this.#removeImage(reference, false);
+    } catch {
+      // Best effort cleanup; orphan tags are swept at startup/GС.
+    }
+  }
+
+  async #executePackages(
+    record: RunnerImageRecord,
+    job: PackagesBuildJob,
+    controller: AbortController,
+    lease: ImageMutationLease,
+    gateLease: ImageMutationLease,
+  ): Promise<void> {
+    const build = this.#build;
+    if (build === undefined) {
+      this.#controllers.delete(record.buildId ?? "");
+      lease.release();
+      gateLease.release();
+      return;
+    }
+    let candidateCreated = false;
+    try {
+      const result = await build.buildImage({
+        tag: job.candidateRef,
+        dockerfile: "Dockerfile",
+        tar: job.tar,
+        baseImage: job.baseImage,
+        buildArgs: { HANSE_BASE: job.baseImage },
+        labels: job.labels,
+        networkMode: this.#config.buildNetwork ?? DEFAULT_BUILD_NETWORK,
+        memoryBytes: BUILD_MEMORY_BYTES,
+        nanoCpus: BUILD_NANO_CPUS,
+        pidsLimit: BUILD_PIDS_LIMIT,
+        timeoutMs: BUILD_TIMEOUT_MS,
+        signal: controller.signal,
+      });
+      record.logs = boundedLogs(result.logs);
+      candidateCreated = result.imageId !== null;
+      if (this.#wasCancelled(record, controller)) {
+        this.#markCancelled(record);
+      } else if (result.error !== null || result.imageId === null) {
+        record.status = "error";
+        record.error = boundedErrorMessage(
+          result.error ?? new Error("docker build completed without an image id"),
+        );
+      } else {
+        const validation = await this.#validateImage(job.candidateRef);
+        if (this.#wasCancelled(record, controller)) {
+          this.#markCancelled(record);
+        } else if (validation !== undefined) {
+          record.logs = boundedLogs(
+            `${record.logs}${record.logs.endsWith("\n") || record.logs.length === 0 ? "" : "\n"}${validation.logs}`,
+          );
+          if (!validation.ok) {
+            record.status = "error";
+            record.error = boundedErrorMessage(
+              new Error(validation.error ?? "image validation failed"),
+            );
+          }
+        }
+        if (record.status === "building") {
+          const tagger = this.#tagImage;
+          if (tagger === undefined) {
+            record.status = "error";
+            record.error = "image tagging is not enabled";
+          } else {
+            await tagger(job.candidateRef, job.tag);
+            record.status = "ready";
+            record.imageRef = job.tag;
+            record.imageId = result.imageId;
+            record.error = null;
+          }
+        }
+      }
+    } catch (error) {
+      if (this.#wasCancelled(record, controller)) {
+        this.#markCancelled(record);
+      } else {
+        record.status = "error";
+        record.error = boundedErrorMessage(error);
+      }
+    } finally {
+      if (candidateCreated) {
+        await this.#removeTagSafe(job.candidateRef);
+      }
+      if (job.ephemeralBaseTag !== null) {
+        await this.#removeTagSafe(job.ephemeralBaseTag);
+      }
+      record.updatedAt = new Date().toISOString();
+      if (this.#active === record.buildId) this.#active = undefined;
+      this.#controllers.delete(record.buildId ?? "");
+      this.#persist(record);
+      lease.release();
+      gateLease.release();
     }
   }
 
@@ -568,7 +937,7 @@ export class ImageBuildService {
       if (this.#active === record.buildId) {
         this.#active = undefined;
       }
-      if (this.#starting.get(record.appId) === record.buildId) {
+      if (record.appId !== null && this.#starting.get(record.appId) === record.buildId) {
         this.#starting.delete(record.appId);
       }
       this.#controllers.delete(record.buildId ?? "");
@@ -590,7 +959,7 @@ export class ImageBuildService {
 
   async #validateImage(
     imageRef: string,
-    appId: string,
+    appId?: string,
   ): Promise<ImageValidationResult | undefined> {
     if (this.#validation === undefined) return undefined;
     return new ImageValidationService({ runtime: this.#validation }).validate(imageRef, appId);

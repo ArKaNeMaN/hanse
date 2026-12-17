@@ -6,6 +6,7 @@
  * header and is deliberately excluded from every error message.
  */
 
+import type { PackageLock, PackageLockSummary, PackagePlan } from "../packages/types.js";
 import type {
   DiskUsage,
   DockerUsage,
@@ -48,7 +49,7 @@ export interface ImageBuildResult {
 }
 
 export interface RunnerImageRecord {
-  appId: string;
+  appId: string | null;
   status: RunnerImageStatus;
   imageRef: string | null;
   imageId: string | null;
@@ -63,6 +64,41 @@ export interface RunnerImageRecord {
   baseKind?: BaseImageKind | null;
   baseRef?: string | null;
   baseDigest?: string | null;
+  buildMode?: "dockerfile" | "packages" | null;
+  artifactKey?: string | null;
+  baseImageId?: string | null;
+  baseIdentityKind?: "manifest" | "image" | null;
+  baseIdentityValue?: string | null;
+}
+
+export interface PackagesResolveInput {
+  baseImage: string;
+  baseImageId: string;
+  baseIdentityKind: "manifest" | "image";
+  baseIdentityValue: string;
+  recipeVersion: string;
+  packages: PackagePlan;
+}
+
+export interface PackagesResolveResult {
+  lock: PackageLock;
+  summary: PackageLockSummary;
+}
+
+export interface PackagesBuildInput {
+  artifactKey: string;
+  recipeVersion: string;
+  baseImage: string;
+  baseImageId: string;
+  baseIdentityKind: "manifest" | "image";
+  baseIdentityValue: string;
+  lock: PackageLock;
+}
+
+export interface PackagesBuildResult {
+  buildId: string;
+  status: "building";
+  targetRef: string;
 }
 
 export interface RunnerImageInspect {
@@ -98,6 +134,7 @@ export interface RunnerImageClientOptions {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const BUILD_TIMEOUT_MS = 120_000;
+const PACKAGES_RESOLVE_TIMEOUT_MS = 180_000;
 const GC_TIMEOUT_MS = 120_000;
 const PULL_TIMEOUT_MS = 12 * 60 * 1000;
 const ERROR_EXCERPT_CHARS = 300;
@@ -156,11 +193,12 @@ function parseRecord(value: unknown): RunnerImageRecord {
   if (typeof status !== "string" || !STATUSES.has(status)) {
     throw new ImageClientError("image runner returned an unknown image status");
   }
-  if (typeof value.appId !== "string" || value.appId.length === 0) {
-    throw new ImageClientError("image runner returned a record without an app id");
+  const appId = value.appId;
+  if (appId !== null && (typeof appId !== "string" || appId.length === 0)) {
+    throw new ImageClientError("image runner returned an invalid app id");
   }
   return {
-    appId: value.appId,
+    appId: appId ?? null,
     status: status as RunnerImageStatus,
     imageRef: stringOrNull(value.imageRef),
     imageId: stringOrNull(value.imageId),
@@ -175,6 +213,15 @@ function parseRecord(value: unknown): RunnerImageRecord {
     baseKind: baseKindOrNull(value.baseKind),
     baseRef: stringOrNull(value.baseRef),
     baseDigest: digestOrNull(value.baseDigest),
+    buildMode:
+      value.buildMode === "dockerfile" || value.buildMode === "packages" ? value.buildMode : null,
+    artifactKey: stringOrNull(value.artifactKey),
+    baseImageId: stringOrNull(value.baseImageId),
+    baseIdentityKind:
+      value.baseIdentityKind === "manifest" || value.baseIdentityKind === "image"
+        ? value.baseIdentityKind
+        : null,
+    baseIdentityValue: stringOrNull(value.baseIdentityValue),
   };
 }
 
@@ -188,6 +235,18 @@ function baseKindOrNull(value: unknown): BaseImageKind | null {
 
 function digestOrNull(value: unknown): string | null {
   return typeof value === "string" && DIGEST.test(value) ? value : null;
+}
+
+function mapPackagesRunnerError(error: unknown): ImageClientError {
+  if (error instanceof ImageClientError && (error.status === 404 || error.status === 405)) {
+    return new ImageClientError(
+      "image runner does not support package builds; update the runner to API 5",
+      { status: 503, code: "runner_outdated" },
+    );
+  }
+  return error instanceof ImageClientError
+    ? error
+    : new ImageClientError(error instanceof Error ? error.message : String(error));
 }
 
 function parseInspect(value: unknown): RunnerImageInspect {
@@ -392,6 +451,65 @@ export class RunnerImageClient {
       appId: parsed.appId,
       status: "building",
       targetRef: stringOrNull(parsed.targetRef),
+    };
+  }
+
+  async resolvePackages(input: PackagesResolveInput): Promise<PackagesResolveResult> {
+    let parsed: unknown;
+    try {
+      parsed = await this.#request(
+        "/v1/images/packages/resolve",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        PACKAGES_RESOLVE_TIMEOUT_MS,
+      );
+    } catch (error) {
+      throw mapPackagesRunnerError(error);
+    }
+    if (
+      !isRecord(parsed) ||
+      !isRecord(parsed.lock) ||
+      !isRecord(parsed.summary) ||
+      !Array.isArray(parsed.summary.entries)
+    ) {
+      throw new ImageClientError("image runner returned an invalid package resolve response");
+    }
+    return {
+      lock: parsed.lock as PackageLock,
+      summary: parsed.summary as unknown as PackageLockSummary,
+    };
+  }
+
+  async buildPackages(input: PackagesBuildInput): Promise<PackagesBuildResult> {
+    let parsed: unknown;
+    try {
+      parsed = await this.#request(
+        "/v1/images/packages/build",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        BUILD_TIMEOUT_MS,
+      );
+    } catch (error) {
+      throw mapPackagesRunnerError(error);
+    }
+    if (
+      !isRecord(parsed) ||
+      typeof parsed.buildId !== "string" ||
+      parsed.status !== "building" ||
+      typeof parsed.targetRef !== "string"
+    ) {
+      throw new ImageClientError("image runner returned an invalid packages build response");
+    }
+    return {
+      buildId: parsed.buildId,
+      status: "building",
+      targetRef: parsed.targetRef,
     };
   }
 

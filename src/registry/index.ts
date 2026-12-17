@@ -3,6 +3,15 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { APP_CONFIG_FILENAME, ConfigError, HANSE_DIR, loadProject } from "../config/load.js";
 import { isMasterProject, MASTER_DIR_NAME } from "../master/constants.js";
+import { PACKAGES_RECIPE_VERSION } from "../packages/recipe.js";
+import { normalizePackagePlan } from "../packages/specs.js";
+import {
+  type BuildMode,
+  type BuildWarning,
+  type PackageLock,
+  type PackagePlan,
+  PackageSpecError,
+} from "../packages/types.js";
 import { isInside, resolveAppPath } from "../runtime/app-path.js";
 import {
   type BaseImageConfigErrorCode,
@@ -16,7 +25,9 @@ import {
   computeBuildSpecHash,
   computeLegacyBuildSpecHashV1,
   computeLegacyBuildSpecHashV2,
+  computePackagesBuildSpecHash,
   defaultImageReference,
+  PACKAGES_BUILD_SPEC_HASH_VERSION,
   resolveBuildDockerfile,
 } from "../runtime/build-spec.js";
 import { readDockerignoreFile } from "../runtime/dockerignore.js";
@@ -58,8 +69,18 @@ export interface RegisteredApp {
   /** True when the app declares a per-app build, including an invalid one. */
   buildConfigured: boolean;
   buildArgs: Record<string, string>;
-  /** Current image build spec hash; changes only with the Dockerfile, base, or build args. */
+  /** Current image build spec hash; changes only with the Dockerfile/base/args or package plan. */
   buildSpecHash: string | null;
+  buildMode: BuildMode;
+  imageWarnings: BuildWarning[];
+  imageArtifactKey: string | null;
+  imageLockDigest: string | null;
+  imagePendingLockDigest: string | null;
+  imagePendingLock: PackageLock | null;
+  imagePendingLockCheckedAt: string | null;
+  imageBaseIdentityKind: "manifest" | "image" | null;
+  imageBaseIdentityValue: string | null;
+  imageBaseImageId: string | null;
 }
 
 export interface RegisteredProject {
@@ -92,8 +113,14 @@ export interface AppBuildInspection {
   baseRef?: string | null;
   /** Bounded base-configuration error code, when the inspection failed there. */
   baseErrorCode?: BaseImageConfigErrorCode | null;
-  /** Version of {@link specHash}; always the current version for a current inspection. */
+  /** Version of {@link specHash}; current per-mode version for a current inspection. */
   hashVersion?: number;
+  /** Effective build mode. */
+  mode: BuildMode;
+  /** Non-blocking manifest/build warnings (persisted with image metadata). */
+  warnings: BuildWarning[];
+  /** Normalized effective package plan when mode is packages. */
+  packages?: PackagePlan;
 }
 
 export interface ExistingImageRow {
@@ -110,6 +137,16 @@ export interface ExistingImageRow {
   image_build_ref?: string | null;
   image_build_started_at?: string | null;
   image_build_rejected_ref?: string | null;
+  build_mode?: BuildMode | null;
+  image_warnings?: string | null;
+  image_artifact_key?: string | null;
+  image_lock_digest?: string | null;
+  image_pending_lock_digest?: string | null;
+  image_pending_lock?: string | null;
+  image_pending_lock_checked_at?: string | null;
+  image_base_identity_kind?: "manifest" | "image" | null;
+  image_base_identity_value?: string | null;
+  image_base_image_id?: string | null;
 }
 
 export interface MergedImageMetadata {
@@ -123,6 +160,16 @@ export interface MergedImageMetadata {
   imageBaseKind: AppImageBaseKind | null;
   imageHashVersion: number;
   imageBuildRejectedRef: string | null;
+  buildMode: BuildMode;
+  imageWarnings: BuildWarning[];
+  imageArtifactKey: string | null;
+  imageLockDigest: string | null;
+  imagePendingLockDigest: string | null;
+  imagePendingLock: PackageLock | null;
+  imagePendingLockCheckedAt: string | null;
+  imageBaseIdentityKind: "manifest" | "image" | null;
+  imageBaseIdentityValue: string | null;
+  imageBaseImageId: string | null;
 }
 
 /** Stable application id: unique per (project, app). */
@@ -199,6 +246,9 @@ export function registerProject(
     `SELECT image_ref, image_status, image_hash, image_base_digest, image_built_at, image_error,
             image_base_ref, image_base_kind, image_hash_version,
             image_build_id, image_build_ref, image_build_started_at, image_build_rejected_ref,
+            build_mode, image_warnings, image_artifact_key, image_lock_digest,
+            image_pending_lock_digest, image_pending_lock, image_pending_lock_checked_at,
+            image_base_identity_kind, image_base_identity_value, image_base_image_id,
             deleting
      FROM apps WHERE id = ?`,
   );
@@ -206,12 +256,18 @@ export function registerProject(
     `INSERT INTO apps (
        id, project_id, app_key, path, kind, contract, created_at,
        image_ref, image_status, image_hash, image_base_digest, image_built_at, image_error,
-       build_configured, image_base_ref, image_base_kind, image_hash_version
+       build_configured, image_base_ref, image_base_kind, image_hash_version,
+       build_mode, image_warnings, image_artifact_key, image_lock_digest,
+       image_pending_lock_digest, image_pending_lock, image_pending_lock_checked_at,
+       image_base_identity_kind, image_base_identity_value, image_base_image_id
      )
      VALUES (
        @id, @project_id, @app_key, @path, @kind, @contract, @created_at,
        @image_ref, @image_status, @image_hash, @image_base_digest, @image_built_at, @image_error,
-       @build_configured, @image_base_ref, @image_base_kind, @image_hash_version
+       @build_configured, @image_base_ref, @image_base_kind, @image_hash_version,
+       @build_mode, @image_warnings, @image_artifact_key, @image_lock_digest,
+       @image_pending_lock_digest, @image_pending_lock, @image_pending_lock_checked_at,
+       @image_base_identity_kind, @image_base_identity_value, @image_base_image_id
      )
      ON CONFLICT(id) DO UPDATE SET
        path = excluded.path, kind = excluded.kind, contract = excluded.contract,
@@ -220,8 +276,20 @@ export function registerProject(
        image_built_at = excluded.image_built_at, image_error = excluded.image_error,
        build_configured = excluded.build_configured,
        image_base_ref = excluded.image_base_ref, image_base_kind = excluded.image_base_kind,
-       image_hash_version = excluded.image_hash_version`,
+       image_hash_version = excluded.image_hash_version,
+       build_mode = excluded.build_mode, image_warnings = excluded.image_warnings,
+       image_artifact_key = excluded.image_artifact_key, image_lock_digest = excluded.image_lock_digest,
+       image_pending_lock_digest = excluded.image_pending_lock_digest,
+       image_pending_lock = excluded.image_pending_lock,
+       image_pending_lock_checked_at = excluded.image_pending_lock_checked_at,
+       image_base_identity_kind = excluded.image_base_identity_kind,
+       image_base_identity_value = excluded.image_base_identity_value,
+       image_base_image_id = excluded.image_base_image_id`,
   );
+  const encodeWarnings = (warnings: readonly BuildWarning[]): string | null =>
+    warnings.length === 0 ? null : JSON.stringify(warnings.slice(0, 32));
+  const encodeLock = (lock: PackageLock | null): string | null =>
+    lock === null ? null : canonicalLockJson(lock);
 
   const apps: RegisteredApp[] = [];
   for (const { entry, inspection } of prepared) {
@@ -254,7 +322,20 @@ export function registerProject(
       image_base_ref: image.imageBaseRef,
       image_base_kind: image.imageBaseKind,
       image_hash_version: image.imageHashVersion,
+      build_mode: image.buildMode,
+      image_warnings: encodeWarnings(image.imageWarnings),
+      image_artifact_key: image.imageArtifactKey,
+      image_lock_digest: image.imageLockDigest,
+      image_pending_lock_digest: image.imagePendingLockDigest,
+      image_pending_lock: encodeLock(image.imagePendingLock),
+      image_pending_lock_checked_at: image.imagePendingLockCheckedAt,
+      image_base_identity_kind: image.imageBaseIdentityKind,
+      image_base_identity_value: image.imageBaseIdentityValue,
+      image_base_image_id: image.imageBaseImageId,
     });
+    if (inspection.mode === "none") {
+      db.prepare("DELETE FROM app_image_versions WHERE app_id = ?").run(id);
+    }
     apps.push({
       id,
       projectId: project.id,
@@ -317,52 +398,171 @@ export function resolveAppBuild(
   if (build === undefined) {
     return emptyInspection(contract);
   }
-
   const args = { ...(build.args ?? {}) };
-  let resolved: ReturnType<typeof resolveBuildDockerfile>;
+
+  let packageResult: ReturnType<typeof normalizePackagePlan>;
   try {
-    resolved = resolveBuildDockerfile({ appDir, dockerfile: build.dockerfile });
+    packageResult = normalizePackagePlan(build.packages);
   } catch (error) {
-    return failedInspection(error, args);
+    return failedInspection(error, args, null, "packages", []);
   }
-  let dockerignore: Buffer | null;
-  try {
-    dockerignore = readDockerignoreFile(appDir);
-  } catch (error) {
-    return failedInspection(error, args, resolved.content);
+  const packageWarnings = packageResult.warnings;
+  const effectivePackages = Object.values(packageResult.plan).some(
+    (entries) => (entries?.length ?? 0) > 0,
+  );
+  const hasPackagesDeclaration =
+    build.packages !== undefined && Object.keys(build.packages).length > 0;
+
+  const defaultDockerfile = build.dockerfile ?? "Dockerfile";
+  const explicitDockerfile = build.dockerfile !== undefined;
+  const defaultDockerfileExists =
+    !explicitDockerfile && regularEntryExists(path.join(appDir, defaultDockerfile));
+  const dockerfileMode = explicitDockerfile || defaultDockerfileExists;
+
+  if (dockerfileMode) {
+    const warnings = [...packageWarnings];
+    if (hasPackagesDeclaration) {
+      warnings.push({
+        code: "PACKAGES_IGNORED_BY_DOCKERFILE",
+        message: "build.packages ignored: Dockerfile is active and takes precedence.",
+      });
+    }
+    let resolved: ReturnType<typeof resolveBuildDockerfile>;
+    try {
+      resolved = resolveBuildDockerfile({ appDir, dockerfile: defaultDockerfile });
+    } catch (error) {
+      return failedInspection(error, args, null, "dockerfile", warnings);
+    }
+    let dockerignore: Buffer | null;
+    try {
+      dockerignore = readDockerignoreFile(appDir);
+    } catch (error) {
+      return failedInspection(error, args, resolved.content, "dockerfile", warnings);
+    }
+    try {
+      const base = resolveBaseImage({
+        dockerfile: resolved.content,
+        args,
+        declaredBase: build.base ?? null,
+        defaultImage,
+        baseImage: baseImage ?? null,
+      });
+      const specHash = computeBuildSpecHash({
+        dockerfile: resolved.content,
+        dockerignore,
+        buildArgs: args,
+        baseKind: base.kind,
+      });
+      return {
+        status: "missing",
+        error: null,
+        buildConfigured: true,
+        mode: "dockerfile",
+        warnings,
+        dockerfile: resolved.path,
+        relativeDockerfile: defaultDockerfile,
+        contract,
+        dockerfileContent: resolved.content,
+        args,
+        specHash,
+        baseKind: base.kind,
+        baseRef: base.ref,
+        baseErrorCode: null,
+        hashVersion: BUILD_SPEC_HASH_VERSION,
+      };
+    } catch (error) {
+      return failedInspection(error, args, resolved.content, "dockerfile", warnings);
+    }
   }
-  try {
-    const base = resolveBaseImage({
-      dockerfile: resolved.content,
-      args,
-      declaredBase: build.base ?? null,
-      defaultImage,
-      baseImage: baseImage ?? null,
-    });
-    const specHash = computeBuildSpecHash({
-      dockerfile: resolved.content,
-      dockerignore,
-      buildArgs: args,
-      baseKind: base.kind,
+
+  if (effectivePackages) {
+    if (build.base !== undefined) {
+      return failedInspection(
+        new PackageSpecError(
+          "PACKAGES_BASE_UNSUPPORTED",
+          "build.base is not supported with build.packages; package layers use the default agent image",
+        ),
+        args,
+        null,
+        "packages",
+        packageWarnings,
+      );
+    }
+    if (build.args !== undefined && Object.keys(args).length > 0) {
+      return failedInspection(
+        new PackageSpecError(
+          "PACKAGES_ARGS_UNSUPPORTED",
+          "build.args is not supported with build.packages",
+        ),
+        args,
+        null,
+        "packages",
+        packageWarnings,
+      );
+    }
+    const specHash = computePackagesBuildSpecHash({
+      plan: packageResult.plan,
+      recipeVersion: PACKAGES_RECIPE_VERSION,
+      baseKind: "default",
     });
     return {
       status: "missing",
       error: null,
       buildConfigured: true,
-      dockerfile: resolved.path,
-      relativeDockerfile: build.dockerfile,
+      mode: "packages",
+      warnings: packageWarnings,
+      packages: packageResult.plan,
+      dockerfile: null,
+      relativeDockerfile: null,
       contract,
-      dockerfileContent: resolved.content,
-      args,
+      dockerfileContent: null,
+      args: {},
       specHash,
-      baseKind: base.kind,
-      baseRef: base.ref,
+      baseKind: "default",
+      baseRef: defaultImage,
       baseErrorCode: null,
-      hashVersion: BUILD_SPEC_HASH_VERSION,
+      hashVersion: PACKAGES_BUILD_SPEC_HASH_VERSION,
     };
-  } catch (error) {
-    return failedInspection(error, args, resolved.content);
   }
+
+  if (build.packages !== undefined) {
+    if (build.base !== undefined || Object.keys(args).length > 0) {
+      return failedInspection(
+        new PackageSpecError(
+          "PACKAGES_ARGS_UNSUPPORTED",
+          "build.base/build.args require an active Dockerfile",
+        ),
+        args,
+        null,
+        "none",
+        packageWarnings,
+      );
+    }
+    return emptyInspection(contract, packageWarnings);
+  }
+
+  // Legacy manifest build declarations without packages/default Dockerfile follow the existing
+  // missing-Dockerfile error path so validation stays identical.
+  try {
+    resolveBuildDockerfile({ appDir, dockerfile: defaultDockerfile });
+  } catch (error) {
+    return failedInspection(error, args);
+  }
+  return emptyInspection(contract);
+}
+
+function regularEntryExists(target: string): boolean {
+  try {
+    lstatSync(target);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
+  }
+}
+
+function canonicalLockJson(lock: PackageLock): string {
+  return JSON.stringify(lock);
 }
 
 function configuredBaseImage(): string | undefined {
@@ -397,11 +597,16 @@ function readAppConfig(appDir: string): string | undefined {
   return readFileSync(effectivePath, "utf8");
 }
 
-function emptyInspection(contract: string = "AGENTS.md"): AppBuildInspection {
+function emptyInspection(
+  contract: string = "AGENTS.md",
+  warnings: BuildWarning[] = [],
+): AppBuildInspection {
   return {
     status: "missing",
     error: null,
     buildConfigured: false,
+    mode: "none",
+    warnings,
     dockerfile: null,
     relativeDockerfile: null,
     dockerfileContent: null,
@@ -419,11 +624,15 @@ function failedInspection(
   error: unknown,
   args: Record<string, string> = {},
   dockerfileContent: Buffer | null = null,
+  mode: BuildMode = "dockerfile",
+  warnings: BuildWarning[] = [],
 ): AppBuildInspection {
   return {
     status: "error",
     error: boundedErrorMessage(error),
     buildConfigured: true,
+    mode,
+    warnings,
     dockerfile: null,
     relativeDockerfile: null,
     dockerfileContent,
@@ -447,6 +656,29 @@ export function mergeImageMetadata(
   existing: ExistingImageRow | undefined,
   inspection: AppBuildInspection,
 ): MergedImageMetadata {
+  const warnings = inspection.warnings ?? [];
+  const existingWarnings = parseStoredWarnings(existing?.image_warnings);
+  const existingPendingLock = parseStoredLock(existing?.image_pending_lock);
+  const existingFields = {
+    imageArtifactKey: existing?.image_artifact_key ?? null,
+    imageLockDigest: existing?.image_lock_digest ?? null,
+    imagePendingLockDigest: existing?.image_pending_lock_digest ?? null,
+    imagePendingLock: existingPendingLock,
+    imagePendingLockCheckedAt: existing?.image_pending_lock_checked_at ?? null,
+    imageBaseIdentityKind: existing?.image_base_identity_kind ?? null,
+    imageBaseIdentityValue: existing?.image_base_identity_value ?? null,
+    imageBaseImageId: existing?.image_base_image_id ?? null,
+  };
+  const clearedFields = {
+    imageArtifactKey: null,
+    imageLockDigest: null,
+    imagePendingLockDigest: null,
+    imagePendingLock: null,
+    imagePendingLockCheckedAt: null,
+    imageBaseIdentityKind: null,
+    imageBaseIdentityValue: null,
+    imageBaseImageId: null,
+  };
   if (inspection.status === "error") {
     return {
       imageStatus: "error",
@@ -459,9 +691,15 @@ export function mergeImageMetadata(
       imageBaseKind: existing?.image_base_kind ?? null,
       imageHashVersion: existing?.image_hash_version ?? 1,
       imageBuildRejectedRef: existing?.image_build_rejected_ref ?? null,
+      buildMode: inspection.mode ?? existing?.build_mode ?? "dockerfile",
+      imageWarnings: warnings,
+      ...existingFields,
     };
   }
   if (existing === undefined) {
+    const hashVersion =
+      inspection.hashVersion ??
+      (inspection.mode === "packages" ? PACKAGES_BUILD_SPEC_HASH_VERSION : BUILD_SPEC_HASH_VERSION);
     return {
       imageStatus: "missing",
       imageRef: null,
@@ -471,11 +709,14 @@ export function mergeImageMetadata(
       imageError: null,
       imageBaseRef: null,
       imageBaseKind: null,
-      imageHashVersion: BUILD_SPEC_HASH_VERSION,
+      imageHashVersion: hashVersion,
       imageBuildRejectedRef: null,
+      buildMode: inspection.mode,
+      imageWarnings: warnings,
+      ...clearedFields,
     };
   }
-  if (inspection.dockerfile === null) {
+  if (inspection.mode === "none") {
     return {
       imageStatus: "missing",
       imageRef: null,
@@ -487,6 +728,9 @@ export function mergeImageMetadata(
       imageBaseKind: null,
       imageHashVersion: 1,
       imageBuildRejectedRef: existing.image_build_rejected_ref ?? null,
+      buildMode: "none",
+      imageWarnings: warnings.length > 0 ? warnings : existingWarnings,
+      ...clearedFields,
     };
   }
   const preservedError = existing.image_error ?? null;
@@ -503,6 +747,9 @@ export function mergeImageMetadata(
       imageBaseKind: existing.image_base_kind ?? null,
       imageHashVersion: existing.image_hash_version ?? 1,
       imageBuildRejectedRef: rejectedRef,
+      buildMode: inspection.mode,
+      imageWarnings: warnings,
+      ...existingFields,
     };
   }
   const hashChanged = legacyAwareHashChanged(existing, inspection);
@@ -515,6 +762,7 @@ export function mergeImageMetadata(
     imageStatus = existing.image_status;
   }
   const fillUnbuiltHash = existing.image_ref === null && existing.image_hash === null;
+  const clearPending = inspection.mode !== "packages" || hashChanged || existing.image_ref === null;
   return {
     imageStatus,
     imageRef: existing.image_ref,
@@ -525,10 +773,52 @@ export function mergeImageMetadata(
     imageBaseRef: existing.image_base_ref ?? null,
     imageBaseKind: existing.image_base_kind ?? null,
     imageHashVersion: fillUnbuiltHash
-      ? BUILD_SPEC_HASH_VERSION
+      ? (inspection.hashVersion ?? BUILD_SPEC_HASH_VERSION)
       : (existing.image_hash_version ?? 1),
     imageBuildRejectedRef: rejectedRef,
+    buildMode: inspection.mode,
+    imageWarnings: warnings,
+    ...existingFields,
+    ...(clearPending
+      ? { imagePendingLockDigest: null, imagePendingLock: null, imagePendingLockCheckedAt: null }
+      : {}),
   };
+}
+
+function parseStoredWarnings(raw: string | null | undefined): BuildWarning[] {
+  if (raw === null || raw === undefined || raw.length === 0) return [];
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value)) return [];
+    return value
+      .flatMap((entry): BuildWarning[] => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const record = entry as Record<string, unknown>;
+        if (
+          (record.code === "PACKAGES_IGNORED_BY_DOCKERFILE" ||
+            record.code === "UNKNOWN_PACKAGE_MANAGER") &&
+          typeof record.message === "string"
+        ) {
+          return [{ code: record.code, message: record.message.slice(0, 500) }];
+        }
+        return [];
+      })
+      .slice(0, 32);
+  } catch {
+    return [];
+  }
+}
+
+function parseStoredLock(raw: string | null | undefined): PackageLock | null {
+  if (raw === null || raw === undefined || raw.length === 0) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const lock = parsed as PackageLock;
+    return lock;
+  } catch {
+    return null;
+  }
 }
 
 function legacyAwareHashChanged(
@@ -538,6 +828,12 @@ function legacyAwareHashChanged(
   if (existing.image_ref === null) return false;
   if (existing.image_hash === null || inspection.specHash === null) return false;
   const storedVersion = existing.image_hash_version ?? 1;
+  if (inspection.mode === "packages") {
+    if (storedVersion !== PACKAGES_BUILD_SPEC_HASH_VERSION) return true;
+    return existing.image_hash !== inspection.specHash;
+  }
+  if (inspection.mode !== "dockerfile") return true;
+  if (storedVersion === PACKAGES_BUILD_SPEC_HASH_VERSION) return true;
   if (storedVersion === BUILD_SPEC_HASH_VERSION) {
     return existing.image_hash !== inspection.specHash;
   }

@@ -645,7 +645,10 @@ export function addApplication(
   try {
     deps.db
       .prepare(
-        "INSERT INTO apps (id, project_id, app_key, path, kind, contract, build_configured, created_at) VALUES (?, ?, ?, ?, 'app', ?, ?, ?)",
+        `INSERT INTO apps
+           (id, project_id, app_key, path, kind, contract, build_configured, build_mode,
+            image_warnings, created_at)
+         VALUES (?, ?, ?, ?, 'app', ?, ?, ?, ?, ?)`,
       )
       .run(
         appId,
@@ -654,6 +657,8 @@ export function addApplication(
         appPath,
         contract,
         inspection.buildConfigured ? 1 : 0,
+        inspection.mode,
+        inspection.warnings.length > 0 ? JSON.stringify(inspection.warnings.slice(0, 32)) : null,
         new Date().toISOString(),
       );
   } catch (error) {

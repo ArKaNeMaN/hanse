@@ -1,6 +1,11 @@
 import { type ComputedRef, computed, onUnmounted, ref, watch } from "vue";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
-import type { AppImageLive, AppImageProps } from "../app-types.js";
+import type {
+  AppImageHistoryRecord,
+  AppImageHistoryView,
+  AppImageLive,
+  AppImageProps,
+} from "../app-types.js";
 import { useToastStore } from "../stores/toasts.js";
 
 export type AppImageAction = "build" | "rollback" | "check";
@@ -42,6 +47,12 @@ export function useAppImage(
   const logsError = ref<string | null>(null);
   const logsOpen = ref(false);
   const busy = ref<AppImageAction | null>(null);
+  const history = ref<AppImageHistoryView | null>(null);
+  const historyLoading = ref(false);
+  const historyError = ref<string | null>(null);
+  const historyLogText = ref("");
+  const historyLogLoading = ref(false);
+  const historyLogError = ref<string | null>(null);
 
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let statusBusy = false;
@@ -157,6 +168,49 @@ export function useAppImage(
     }
   }
 
+  async function refreshHistory(): Promise<void> {
+    const href = image.value?.hrefs.history ?? "";
+    if (href.length === 0) {
+      history.value = null;
+      return;
+    }
+    if (historyLoading.value) return;
+    historyLoading.value = true;
+    try {
+      history.value = await apiQuery<AppImageHistoryView>(href);
+      historyError.value = null;
+    } catch (error) {
+      historyError.value = errorMessage(error, "Could not load build history.");
+    } finally {
+      historyLoading.value = false;
+    }
+  }
+
+  async function loadHistoryLog(record: AppImageHistoryRecord): Promise<string> {
+    const base = image.value?.hrefs.history ?? "";
+    if (base.length === 0) {
+      historyLogError.value = "Build history is unavailable.";
+      return "";
+    }
+    const queryStart = base.indexOf("?");
+    const pathPart = queryStart < 0 ? base : base.slice(0, queryStart);
+    const queryPart = queryStart < 0 ? "" : base.slice(queryStart);
+    const url = `${pathPart}/${encodeURIComponent(record.id)}/log${queryPart}`;
+    historyLogLoading.value = true;
+    historyLogError.value = null;
+    try {
+      const result = await apiQuery<{ log?: string }>(url);
+      const text = typeof result.log === "string" ? result.log : "";
+      historyLogText.value = text;
+      return text;
+    } catch (error) {
+      historyLogError.value = errorMessage(error, "Could not load the build log.");
+      return "";
+    } finally {
+      historyLogLoading.value = false;
+    }
+  }
+
   function setLogsOpen(open: boolean): void {
     logsOpen.value = open;
     if (open) void refreshLogs();
@@ -189,6 +243,14 @@ export function useAppImage(
     building,
     refreshStatus,
     refreshLogs,
+    refreshHistory,
+    loadHistoryLog,
+    history,
+    historyLoading,
+    historyError,
+    historyLogText,
+    historyLogLoading,
+    historyLogError,
     setLogsOpen,
     build: () => runAction("build"),
     rollback: () => runAction("rollback"),

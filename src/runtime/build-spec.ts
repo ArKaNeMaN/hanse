@@ -8,8 +8,10 @@ import type { BaseImageKind } from "./base-image.js";
 /** Fallback image used when an app has no image build declaration. */
 export const DEFAULT_AGENT_IMAGE_REFERENCE = "agent-default";
 
-/** Current build-spec hash version. */
+/** Current Dockerfile build-spec hash version (unchanged for compatibility). */
 export const BUILD_SPEC_HASH_VERSION = 3;
+/** Packages-mode build-spec hash version. */
+export const PACKAGES_BUILD_SPEC_HASH_VERSION = 4;
 
 export interface BuildSpecInput {
   /** Raw Dockerfile bytes; line endings and whitespace are part of the spec. */
@@ -59,6 +61,37 @@ export function computeBuildSpecHash(input: BuildSpecInput): string {
   );
   for (const [key, value] of args) {
     appendField(hash, `build-arg:${key}`, Buffer.from(value, "utf8"));
+  }
+  return hash.digest("hex");
+}
+
+export interface PackagesBuildSpecInput {
+  /** Normalized effective package plan (known managers only, requirements sorted). */
+  plan: { npm?: readonly string[]; pip?: readonly string[] };
+  recipeVersion: string;
+  baseKind: "default";
+}
+
+/**
+ * Stable SHA-256 (version 4) of a packages-mode app build spec.
+ *
+ * Fields are length-prefixed: mode, normalized effective package plan (known manager keys sorted
+ * with their sorted requirement strings), recipe version, and base kind. Unknown managers and
+ * warnings never participate. Existing Dockerfile-mode rows keep version 3 unchanged.
+ */
+export function computePackagesBuildSpecHash(input: PackagesBuildSpecInput): string {
+  const hash = createHash("sha256");
+  hash.update("hanse-app-build-spec-v4\n");
+  appendField(hash, "mode", Buffer.from("packages", "utf8"));
+  appendField(hash, "recipe-version", Buffer.from(input.recipeVersion, "utf8"));
+  appendField(hash, "base-kind", Buffer.from(input.baseKind, "utf8"));
+  for (const manager of ["npm", "pip"] as const) {
+    const entries = [...(input.plan[manager] ?? [])].sort();
+    if (entries.length === 0) continue;
+    appendField(hash, `manager:${manager}`, Buffer.from(String(entries.length), "utf8"));
+    for (const entry of entries) {
+      appendField(hash, `${manager}:${entry}`, Buffer.from(entry, "utf8"));
+    }
   }
   return hash.digest("hex");
 }

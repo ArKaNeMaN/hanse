@@ -187,7 +187,8 @@ deployment; the runner does not chmod an existing host-owned directory (it has n
 `cancelled` with its logs kept. Cancellation is best-effort: Docker may keep building the image in
 the background, and the build-id-unique tag means a later build cannot adopt that result. The
 coordinator and runner are upgraded together for these records and cancellation semantics (API 3
-introduced them; the current runner API is 4).
+introduced them; API 5 adds package resolution/build endpoints and build-record version 2 with
+dual-read of v1 Dockerfile records; the current runner API is 5).
 
 ### Idle agent maintenance
 
@@ -518,11 +519,15 @@ old image. A custom app that declares `build.base: base` fails its next build if
 
 The coordinator must work with the previous IDE for one release. Images carry
 `org.hanse.api.min` / `org.hanse.api.max` and `org.hanse.schema.min` / `org.hanse.schema.max` labels.
-The coordinator image currently declares API `1..1` and schema `1..29`; the IDE and agent
-images declare API `1..1` and schema `0..0` (they do not read the coordinator database). The runner
-declares API `4..4` and schema `0..0`; the runner API bump is the isolation boundary, so the
-coordinator and runner are upgraded as a unit rather than N-1. API 4 is the mount-layout isolation
-boundary; API 3 added durable build records and best-effort build cancellation. Container memory
+The coordinator image currently declares API `1..1` and schema `1..31`; the IDE and agent
+images declare API `1..1` and schema `0..0` (they do not read the coordinator database). The
+runner image declares API `5..5` and schema `0..0`; the coordinator's runner compatibility window
+is `4..5` (coordinator API 5). Packages endpoints require an API-5 runner: a new coordinator
+accepts an old API-4 runner for Dockerfile operations and maps its 404/405 on
+`/v1/images/packages/*` to `runner_outdated`; an old coordinator refuses an API-5 runner. Upgrade
+coordinator and runner together for package builds (same-tag deployment); API 4 remains the
+mount-layout isolation boundary, API 3 added durable build records and best-effort build
+cancellation. Container memory
 stats (`GET /v1/app-stats`) and per-app `oomEvents`/`since` on the status route remain additive
 within the current API: an older runner's `404` for the stats route is treated as "metrics
 unavailable", and an older runner's status response simply has no `oomEvents`.

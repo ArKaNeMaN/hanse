@@ -1,0 +1,2641 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hanse - application image UX · build sheet and states</title>
+    <link rel="icon" href="data:," />
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var theme = params.get("theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="../../assets/app.css" />
+    <style>
+      .ux-page {
+        margin: 0;
+        background:
+          linear-gradient(var(--grid-line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
+          var(--canvas);
+        background-size: 32px 32px;
+        color: var(--text-1);
+        font-family: var(--font-sans);
+        min-height: 100vh;
+      }
+      .ux-wrap {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 28px 28px 100px;
+      }
+      .ux-topbar {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        padding-bottom: 20px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 28px;
+      }
+      .ux-topbar h1 {
+        font-family: var(--font-display);
+        font-size: var(--text-h1);
+        line-height: 1.15;
+        letter-spacing: -0.015em;
+        margin: 4px 0 6px;
+      }
+      .ux-topbar p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 0.875rem;
+        max-width: 80ch;
+      }
+      .ux-overline {
+        color: var(--text-3);
+        font-size: 0.6875rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        font-weight: 600;
+        margin: 0;
+      }
+      .ux-theme {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--surface-2);
+        color: var(--text-2);
+        font: inherit;
+        font-size: 0.8125rem;
+        padding: 6px 10px;
+        border-radius: 5px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .ux-anchors {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-bottom: 24px;
+      }
+      .ux-anchors a,
+      .ux-anchors button {
+        color: var(--text-2);
+        text-decoration: none;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        background: var(--surface-2);
+        padding: 5px 9px;
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        cursor: pointer;
+      }
+      .ux-anchors button {
+        border-color: color-mix(in oklab, var(--brass) 35%, var(--line));
+        color: var(--text-1);
+      }
+      .ux-panel-intro {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 20px;
+        margin: 0 0 16px;
+      }
+      .ux-panel-intro h2 {
+        font-family: var(--font-display);
+        font-size: var(--text-h2);
+        margin: 2px 0 4px;
+        font-weight: 600;
+      }
+      .ux-panel-intro p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 0.875rem;
+        max-width: 78ch;
+      }
+      .ux-context {
+        background: var(--surface-1);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 18px;
+      }
+      .ux-app-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 18px;
+        padding-bottom: 14px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 14px;
+      }
+      .ux-app-head h3 {
+        font-family: var(--font-display);
+        font-size: 1.5rem;
+        margin: 3px 0 2px;
+        font-weight: 600;
+      }
+      .ux-meta-row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+      }
+      .ux-head-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .ux-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--line-strong);
+        background: var(--surface-3);
+        color: var(--text-1);
+        font: inherit;
+        font-size: 0.8125rem;
+        font-weight: 500;
+        border-radius: 6px;
+        padding: 7px 11px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .ux-btn[disabled] {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .ux-btn--primary {
+        background: var(--brass);
+        color: var(--brass-ink);
+        border-color: var(--brass);
+        font-weight: 600;
+      }
+      .ux-btn--ghost {
+        background: transparent;
+        border-color: transparent;
+        color: var(--text-2);
+      }
+      .ux-btn--sm {
+        padding: 5px 8px;
+        font-size: 0.75rem;
+      }
+      .ux-icon {
+        width: 15px;
+        height: 15px;
+        flex: none;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ux-icon--sm {
+        width: 13px;
+        height: 13px;
+      }
+      .ux-group {
+        border: 1px solid var(--line);
+        background: var(--surface-2);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .ux-group-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 14px;
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--line);
+      }
+      .ux-group-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--text-1);
+      }
+      .ux-group-title .ux-icon {
+        color: var(--text-3);
+      }
+      .ux-group-summary {
+        color: var(--text-3);
+        font-size: 0.75rem;
+        font-family: var(--font-mono);
+      }
+      .ux-group-body {
+        padding: 14px;
+      }
+      .ux-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid;
+        font-size: 0.6875rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .ux-pill .ux-icon {
+        width: 12px;
+        height: 12px;
+      }
+      .ux-pill--ok {
+        color: var(--status-delivered);
+        border-color: color-mix(in oklab, var(--status-delivered) 32%, transparent);
+        background: color-mix(in oklab, var(--status-delivered) 11%, transparent);
+      }
+      .ux-pill--warn {
+        color: var(--status-awaiting);
+        border-color: color-mix(in oklab, var(--status-awaiting) 34%, transparent);
+        background: color-mix(in oklab, var(--status-awaiting) 11%, transparent);
+      }
+      .ux-pill--work {
+        color: var(--status-in-progress);
+        border-color: color-mix(in oklab, var(--status-in-progress) 32%, transparent);
+        background: color-mix(in oklab, var(--status-in-progress) 11%, transparent);
+      }
+      .ux-pill--fail {
+        color: var(--status-failed);
+        border-color: color-mix(in oklab, var(--status-failed) 32%, transparent);
+        background: color-mix(in oklab, var(--status-failed) 11%, transparent);
+      }
+      .ux-pill--muted {
+        color: var(--text-2);
+        border-color: var(--line-strong);
+        background: var(--wash-1);
+      }
+      .ux-pill--queued {
+        color: var(--status-queued);
+        border-color: color-mix(in oklab, var(--status-queued) 32%, transparent);
+        background: color-mix(in oklab, var(--status-queued) 11%, transparent);
+      }
+      .ux-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 7px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: var(--inset);
+        color: var(--text-2);
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        white-space: nowrap;
+      }
+      .ux-card {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-2);
+        overflow: hidden;
+      }
+      .ux-card-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 11px 14px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface-1);
+      }
+      .ux-card-head h4 {
+        margin: 0;
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+      .ux-card-head-left {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .ux-card-body {
+        padding: 14px;
+      }
+      .ux-section-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 0 0 7px;
+      }
+      .ux-section-label h5 {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .ux-notice {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        border: 1px solid color-mix(in oklab, var(--status-awaiting) 32%, var(--line));
+        background: color-mix(in oklab, var(--status-awaiting) 9%, var(--surface-2));
+        border-radius: 7px;
+        padding: 9px 11px;
+        font-size: 0.78rem;
+        color: var(--text-1);
+        margin-bottom: 12px;
+      }
+      .ux-notice .ux-icon {
+        color: var(--status-awaiting);
+        margin-top: 1px;
+      }
+      .ux-notice strong {
+        display: block;
+        font-size: 0.78rem;
+        margin-bottom: 2px;
+      }
+      .ux-notice p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 0.75rem;
+        line-height: 1.45;
+      }
+      .ux-notice--info {
+        border-color: var(--line-strong);
+        background: var(--surface-1);
+      }
+      .ux-notice--info .ux-icon {
+        color: var(--text-3);
+      }
+      .ux-notice--error {
+        border-color: color-mix(in oklab, var(--status-failed) 34%, var(--line));
+        background: color-mix(in oklab, var(--status-failed) 9%, var(--surface-2));
+      }
+      .ux-notice--error .ux-icon {
+        color: var(--status-failed);
+      }
+      .ux-notice--ok {
+        border-color: color-mix(in oklab, var(--status-delivered) 30%, var(--line));
+        background: color-mix(in oklab, var(--status-delivered) 8%, var(--surface-2));
+      }
+      .ux-notice--ok .ux-icon {
+        color: var(--status-delivered);
+      }
+      .ux-desc {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 0.78rem;
+        line-height: 1.5;
+      }
+      .ux-specimens {
+        margin-top: 18px;
+      }
+      .ux-specimens h3 {
+        font-size: 0.75rem;
+        color: var(--text-3);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        margin: 0 0 9px;
+      }
+      .ux-specimen-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .ux-specimen {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-1);
+        padding: 11px;
+      }
+      .ux-specimen-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .ux-specimen h4 {
+        margin: 0;
+        font-size: 0.78rem;
+        font-weight: 600;
+      }
+      .ux-specimen p {
+        margin: 6px 0 0;
+        color: var(--text-3);
+        font-size: 0.72rem;
+        line-height: 1.45;
+      }
+      .ux-specimen-actions {
+        margin-top: 8px;
+        display: flex;
+        gap: 6px;
+      }
+
+      /* Build sheet layout */
+      .ux-sheet-layout {
+        display: grid;
+        grid-template-columns: minmax(250px, 0.82fr) minmax(0, 1.5fr);
+        gap: 12px;
+        align-items: start;
+      }
+      .ux-sheet-layout--single {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .ux-compact-panel {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-2);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .ux-compact-panel > .ux-card-body {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .ux-compact-panel > .ux-card-body > .ux-actions-row {
+        margin-top: auto !important;
+        padding-top: 14px;
+      }
+      .ux-compact-panel .ux-card-head {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+      .ux-hero-line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        width: 100%;
+      }
+      .ux-artifact-id {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        color: var(--text-2);
+        overflow-wrap: anywhere;
+      }
+      .ux-stage-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .ux-stage {
+        display: grid;
+        grid-template-columns: 22px 1fr;
+        gap: 10px;
+        position: relative;
+        padding-bottom: 14px;
+      }
+      .ux-stage:last-child {
+        padding-bottom: 0;
+      }
+      .ux-stage::before {
+        content: "";
+        position: absolute;
+        left: 10px;
+        top: 22px;
+        bottom: 0;
+        width: 1px;
+        background: var(--line);
+      }
+      .ux-stage:last-child::before {
+        display: none;
+      }
+      .ux-stage-mark {
+        width: 21px;
+        height: 21px;
+        border-radius: 50%;
+        border: 1px solid var(--line-strong);
+        background: var(--surface-1);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-3);
+        z-index: 1;
+      }
+      .ux-stage-mark--ok {
+        color: var(--status-delivered);
+        border-color: color-mix(in oklab, var(--status-delivered) 40%, var(--line));
+        background: color-mix(in oklab, var(--status-delivered) 12%, var(--surface-1));
+      }
+      .ux-stage-mark--work {
+        color: var(--status-in-progress);
+        border-color: color-mix(in oklab, var(--status-in-progress) 40%, var(--line));
+        background: color-mix(in oklab, var(--status-in-progress) 12%, var(--surface-1));
+      }
+      .ux-stage-mark--pending {
+        color: var(--text-3);
+        border-color: var(--line);
+        background: var(--surface-1);
+      }
+      .ux-stage-body {
+        min-width: 0;
+      }
+      .ux-stage-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 0.8rem;
+        font-weight: 600;
+      }
+      .ux-stage--pending .ux-stage-title {
+        color: var(--text-3);
+        font-weight: 500;
+      }
+      .ux-stage-time {
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.67rem;
+        font-weight: 400;
+      }
+      .ux-stage-desc {
+        margin: 3px 0 0;
+        color: var(--text-2);
+        font-size: 0.75rem;
+        line-height: 1.45;
+      }
+      .ux-stage--pending .ux-stage-desc {
+        color: var(--text-3);
+      }
+      .ux-progress {
+        height: 5px;
+        border-radius: 3px;
+        background: var(--inset);
+        border: 1px solid var(--line);
+        margin-top: 6px;
+        overflow: hidden;
+      }
+      .ux-progress > span {
+        display: block;
+        height: 100%;
+        width: 46%;
+        background: var(--status-in-progress);
+        border-radius: 2px;
+      }
+      .ux-log {
+        margin: 12px 0 0;
+        background: var(--inset);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 10px 11px;
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        line-height: 1.65;
+        color: var(--text-2);
+        overflow-x: auto;
+        white-space: pre;
+      }
+      .ux-log .ok {
+        color: var(--status-delivered);
+      }
+      .ux-log .dim {
+        color: var(--text-3);
+      }
+      .ux-log .work {
+        color: var(--status-in-progress);
+      }
+      .ux-sheet-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+        padding-top: 11px;
+        border-top: 1px solid var(--line);
+      }
+      .ux-chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .ux-mini-list {
+        display: grid;
+        gap: 5px;
+      }
+      .ux-mini-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        color: var(--text-2);
+      }
+      .ux-mini-row span:first-child {
+        color: var(--text-3);
+      }
+      .ux-actions-row {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      .ux-empty-well {
+        border: 1px dashed var(--line-strong);
+        border-radius: 7px;
+        background: var(--inset);
+        padding: 16px;
+        text-align: center;
+        color: var(--text-2);
+        font-size: 0.78rem;
+      }
+      .ux-empty-well strong {
+        display: block;
+        color: var(--text-1);
+        font-size: 0.84rem;
+        margin-bottom: 3px;
+      }
+
+      /* Package lock ledger */
+      .ux-lock-card {
+        margin-top: 12px;
+      }
+      .ux-lock-table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+      .ux-lock-table th {
+        text-align: left;
+        font-family: var(--font-mono);
+        font-size: 0.65rem;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--text-3);
+        font-weight: 500;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface-1);
+      }
+      .ux-lock-table td {
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--line);
+        vertical-align: top;
+        font-size: 0.77rem;
+      }
+      .ux-lock-table tr:last-child td {
+        border-bottom: none;
+      }
+      .ux-lock-table col.col-package {
+        width: 208px;
+      }
+      .ux-lock-table col.col-requested {
+        width: auto;
+      }
+      .ux-lock-table col.col-locked {
+        width: 128px;
+      }
+      .ux-lock-table col.col-resolved {
+        width: 238px;
+      }
+      .ux-lock-group td {
+        padding: 7px 12px;
+        background: color-mix(in oklab, var(--surface-1) 70%, var(--surface-2));
+        color: var(--text-2);
+        font-family: var(--font-mono);
+        font-size: 0.67rem;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .ux-lock-group strong {
+        color: var(--text-1);
+        font-weight: 600;
+      }
+      .ux-pkg-name {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        color: var(--text-1);
+        overflow-wrap: anywhere;
+      }
+      .ux-pkg-name .ux-icon {
+        color: var(--text-3);
+      }
+      .ux-pkg-meta {
+        margin-top: 2px;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.67rem;
+      }
+      .ux-req {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        color: var(--text-2);
+        overflow-wrap: anywhere;
+      }
+      .ux-locked {
+        display: block;
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        color: var(--text-1);
+      }
+      .ux-resolved {
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.69rem;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+      .ux-resolved .ux-tag {
+        margin-top: 3px;
+        font-size: 0.64rem;
+      }
+      .ux-source-groups {
+        display: grid;
+        gap: 8px;
+      }
+      .ux-source-group {
+        display: grid;
+        grid-template-columns: 170px 1fr;
+        gap: 12px;
+        align-items: baseline;
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface-1);
+      }
+      .ux-source-group-label {
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        color: var(--text-2);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .ux-source-group-items {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px 12px;
+        font-family: var(--font-mono);
+        font-size: 0.71rem;
+        color: var(--text-2);
+      }
+
+      /* State gallery */
+      .ux-gallery-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 20px;
+        margin: 42px 0 6px;
+        padding-top: 24px;
+        border-top: 1px solid var(--line);
+      }
+      .ux-gallery-head h2 {
+        font-family: var(--font-display);
+        font-size: var(--text-h2);
+        margin: 2px 0 4px;
+        font-weight: 600;
+      }
+      .ux-gallery-head p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 0.84rem;
+        max-width: 78ch;
+      }
+      .ux-state {
+        margin-top: 26px;
+      }
+      .ux-state-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 10px;
+      }
+      .ux-state-head h3 {
+        margin: 2px 0 3px;
+        font-family: var(--font-display);
+        font-size: 1.18rem;
+        font-weight: 600;
+      }
+      .ux-state-head p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 0.8rem;
+        max-width: 78ch;
+      }
+      .ux-state-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .ux-state-card {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-1);
+        overflow: hidden;
+      }
+      .ux-state-card--wide {
+        grid-column: 1 / -1;
+      }
+      .ux-state-card .ux-card-head {
+        background: var(--surface-2);
+      }
+      .ux-diff {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 9px 0;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--inset);
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        color: var(--text-2);
+      }
+      .ux-diff del {
+        color: var(--text-3);
+        text-decoration: line-through;
+      }
+      .ux-diff ins {
+        color: var(--text-1);
+        text-decoration: none;
+      }
+      .ux-reason-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 10px;
+      }
+      .ux-built-note {
+        margin-top: 9px;
+        color: var(--text-3);
+        font-size: 0.72rem;
+        line-height: 1.45;
+      }
+      .ux-context + .ux-context {
+        margin-top: 12px;
+      }
+      /* Dialogs */
+      dialog.ux-dialog {
+        width: min(980px, calc(100vw - 32px));
+        max-width: none;
+        max-height: 86vh;
+        padding: 0;
+        border: 1px solid var(--line-strong);
+        border-radius: 10px;
+        background: var(--surface-2);
+        color: var(--text-1);
+        box-shadow: var(--shadow-overlay);
+        overflow: hidden;
+      }
+      dialog.ux-dialog::backdrop {
+        background: var(--scrim);
+      }
+      dialog.ux-dialog[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      .ux-dialog__inner {
+        display: flex;
+        flex-direction: column;
+        max-height: 86vh;
+        min-height: 0;
+      }
+      .ux-dialog__head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 12px 16px;
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--line);
+      }
+      .ux-dialog__title {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex-wrap: wrap;
+      }
+      .ux-dialog__title h3 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: 1.25rem;
+        font-weight: 600;
+      }
+      .ux-dialog__sub {
+        margin: 3px 0 0;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.69rem;
+        line-height: 1.5;
+      }
+      .ux-dialog__body {
+        overflow: auto;
+        padding: 14px 16px;
+        min-height: 0;
+      }
+      .ux-dialog__foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 10px 16px;
+        background: var(--surface-1);
+        border-top: 1px solid var(--line);
+      }
+      .ux-dialog-close {
+        border: 1px solid var(--line);
+        background: var(--surface-2);
+        color: var(--text-2);
+        border-radius: 6px;
+        padding: 4px 8px;
+        font: inherit;
+        font-size: 0.72rem;
+        cursor: pointer;
+      }
+      .ux-log--modal {
+        margin: 0;
+        max-height: none;
+        font-size: 0.71rem;
+        line-height: 1.7;
+      }
+      .ux-log-facts {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1px;
+        background: var(--line);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        overflow: hidden;
+        margin-bottom: 12px;
+      }
+      .ux-log-fact {
+        background: var(--surface-1);
+        padding: 8px 10px;
+        min-width: 0;
+      }
+      .ux-log-fact span {
+        display: block;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.6rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .ux-log-fact strong {
+        display: block;
+        margin-top: 3px;
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        font-weight: 400;
+        color: var(--text-1);
+        overflow-wrap: anywhere;
+      }
+      .ux-history {
+        display: grid;
+        gap: 10px;
+      }
+      .ux-history-row {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-1);
+        overflow: hidden;
+      }
+      .ux-history-row--current {
+        border-color: color-mix(in oklab, var(--status-delivered) 30%, var(--line));
+      }
+      .ux-history-row__head {
+        display: grid;
+        grid-template-columns: 110px 104px minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: center;
+        padding: 10px 12px;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--line);
+      }
+      .ux-history-when strong {
+        display: block;
+        font-size: 0.78rem;
+        font-weight: 600;
+      }
+      .ux-history-when span {
+        display: block;
+        margin-top: 2px;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.65rem;
+      }
+      .ux-history-trigger {
+        display: block;
+        font-size: 0.78rem;
+        color: var(--text-1);
+      }
+      .ux-history-trigger-sub {
+        display: block;
+        margin-top: 2px;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.66rem;
+      }
+      .ux-history-body {
+        padding: 10px 12px;
+      }
+      .ux-history-facts {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px 16px;
+      }
+      .ux-history-fact span {
+        display: block;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 0.6rem;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .ux-history-fact strong {
+        display: block;
+        margin-top: 2px;
+        color: var(--text-2);
+        font-family: var(--font-mono);
+        font-size: 0.68rem;
+        font-weight: 400;
+        overflow-wrap: anywhere;
+      }
+      .ux-history-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin-top: 10px;
+      }
+      .ux-dialog-launch-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .ux-dialog-launch {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-1);
+        padding: 14px;
+      }
+      .ux-dialog-launch h4 {
+        margin: 0 0 4px;
+        font-size: 0.85rem;
+        font-weight: 600;
+      }
+      .ux-dialog-launch p {
+        margin: 0 0 12px;
+        color: var(--text-2);
+        font-size: 0.76rem;
+        line-height: 1.45;
+      }
+      @media (max-width: 900px) {
+        .ux-wrap {
+          padding: 18px 14px 60px;
+        }
+        .ux-topbar,
+        .ux-panel-intro,
+        .ux-gallery-head,
+        .ux-state-head {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+        .ux-sheet-layout,
+        .ux-sheet-layout--single,
+        .ux-specimen-grid,
+        .ux-state-grid {
+          grid-template-columns: 1fr;
+        }
+        .ux-lock-card {
+          overflow-x: auto;
+        }
+        .ux-lock-table {
+          min-width: 760px;
+        }
+        .ux-source-group {
+          grid-template-columns: 1fr;
+          gap: 4px;
+        }
+        .ux-dialog-launch-grid,
+        .ux-history-facts,
+        .ux-log-facts {
+          grid-template-columns: 1fr 1fr;
+        }
+        .ux-history-row__head {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body class="ux-page">
+    <svg class="sr-only" aria-hidden="true" focusable="false">
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 9v4M12 17h.01" />
+        <path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+      </symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24">
+        <path d="m12 2 9 5-9 5-9-5 9-5Z" />
+        <path d="m3 12 9 5 9-5M3 17l9 5 9-5" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></symbol>
+      <symbol id="i-box" viewBox="0 0 24 24">
+        <path d="m21 8-9-5-9 5v8l9 5 9-5V8Z" /><path d="m3 8 9 5 9-5M12 13v8" />
+      </symbol>
+      <symbol id="i-git" viewBox="0 0 24 24">
+        <circle cx="6" cy="5" r="2" /><circle cx="6" cy="19" r="2" />
+        <path d="M6 7v10M18 9a3 3 0 0 0-3-3h-3M18 9v3a3 3 0 0 1-3 3h-3" />
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+        <path d="M14 2v6h6" />
+      </symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-5-6-5M12 19h8" /></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24">
+        <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+        <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </symbol>
+      <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" /></symbol>
+    </svg>
+
+    <div class="ux-wrap">
+      <header class="ux-topbar">
+        <div>
+          <p class="ux-overline">Design exploration · synthetic data</p>
+          <h1>Application image · Build sheet &amp; states</h1>
+          <p>
+            Variant C kept as the only direction: a compact artifact summary beside an explicit build
+            pipeline, with a grouped package lock ledger. Below are the main ready view and every
+            state of the Image block.
+          </p>
+        </div>
+        <button class="ux-theme" type="button" id="theme-toggle">Light / dark</button>
+      </header>
+
+      <nav class="ux-anchors" aria-label="State anchors">
+        <a href="#ready-packages">Ready · packages</a>
+        <a href="#state-default">01 · Default image</a>
+        <a href="#state-dockerfile">02 · Dockerfile</a>
+        <a href="#state-not-built">03 · Not built</a>
+        <a href="#state-building">04 · Building</a>
+        <a href="#state-updates">05 · Rebuild reasons</a>
+        <a href="#state-warnings">06 · Warnings</a>
+        <button type="button" data-open-dialog="log-dialog">Full log modal</button>
+        <button type="button" data-open-dialog="history-dialog">Build history modal</button>
+      </nav>
+
+      <main>
+        <!-- ================================================================ READY / PACKAGES -->
+        <section id="ready-packages">
+          <div class="ux-panel-intro">
+            <div>
+              <p class="ux-overline">Variant C · reference state</p>
+              <h2>Ready · packages</h2>
+              <p>
+                Inputs are resolved once into a locked package set; the image artifact is built or
+                reused from that lock and then validated. The package ledger groups rows by manager
+                and source so it is clear what was asked for and what actually went in.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--ok">
+              <svg class="ux-icon"><use href="#i-check" /></svg>Ready
+            </span>
+          </div>
+
+          <div class="ux-context">
+            <div class="ux-app-head">
+              <div>
+                <p class="ux-overline">Application</p>
+                <h3>plugin-workbench</h3>
+                <div class="ux-meta-row">
+                  <span>plugins/plugin-workbench</span>
+                  <span>main · clean</span>
+                  <span>stopped</span>
+                </div>
+              </div>
+              <div class="ux-head-actions">
+                <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>Terminal
+                </button>
+                <button class="ux-btn ux-btn--sm" type="button">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Restart
+                </button>
+              </div>
+            </div>
+
+            <div class="ux-group">
+              <div class="ux-group-head">
+                <div class="ux-group-title">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Image
+                </div>
+                <span class="ux-group-summary">9 packages · 4 sources · shared by 3</span>
+              </div>
+              <div class="ux-group-body">
+                <div class="ux-sheet-layout">
+                  <section class="ux-compact-panel">
+                    <div class="ux-card-head">
+                      <div class="ux-hero-line">
+                        <h4>Packages</h4>
+                        <span class="ux-pill ux-pill--ok">
+                          <svg class="ux-icon"><use href="#i-check" /></svg>Ready
+                        </span>
+                      </div>
+                      <div class="ux-chip-row">
+                        <span class="ux-tag">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-share" /></svg>Shared ×3
+                        </span>
+                      </div>
+                    </div>
+                    <div class="ux-card-body">
+                      <div class="ux-section-label"><h5>Image</h5></div>
+                      <div class="ux-artifact-id">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>
+                        hanse-artifact:9c1d4a2e
+                      </div>
+                      <div class="ux-mini-list" style="margin-top: 9px">
+                        <div class="ux-mini-row"><span>artifact key</span><span>pkg:v1:3f7a…e19b</span></div>
+                        <div class="ux-mini-row"><span>base</span><span>default · sha256:8f21…b40c</span></div>
+                        <div class="ux-mini-row"><span>lock</span><span>9c1d4a2e · 9 direct + 86 transitive</span></div>
+                        <div class="ux-mini-row"><span>apps</span><span>3 reference this artifact</span></div>
+                      </div>
+                      <div class="ux-section-label" style="margin-top: 14px"><h5>Verification</h5></div>
+                      <div class="ux-mini-list">
+                        <div class="ux-mini-row"><span>contract</span><span>validated · 14:32</span></div>
+                        <div class="ux-mini-row"><span>volumes</span><span>none declared</span></div>
+                        <div class="ux-mini-row"><span>warnings</span><span>none</span></div>
+                      </div>
+                      <div class="ux-actions-row" style="margin-top: 14px">
+                        <button class="ux-btn ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Rebuild image
+                        </button>
+                        <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Check
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="ux-card">
+                    <div class="ux-card-head">
+                      <div class="ux-card-head-left">
+                        <h4>Build sheet</h4>
+                        <span class="ux-pill ux-pill--muted">last run · 2 h ago</span>
+                      </div>
+                      <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>Full log
+                      </button>
+                    </div>
+                    <div class="ux-card-body">
+                      <ol class="ux-stage-list">
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Inputs read <span class="ux-stage-time">14:30:04</span></div>
+                            <p class="ux-stage-desc">build.packages active · 9 requirements across npm, pip</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Resolved lock <span class="ux-stage-time">14:30:12</span></div>
+                            <p class="ux-stage-desc">
+                              9 direct + 86 transitive across 4 sources · canonical digest 9c1d4a2e ·
+                              git refs pinned to commits
+                            </p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-share" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Build / reuse <span class="ux-stage-time">14:30:12</span></div>
+                            <p class="ux-stage-desc">Artifact already built by another app · Docker build skipped</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Contract validated <span class="ux-stage-time">14:32:41</span></div>
+                            <p class="ux-stage-desc">no-network one-shot check: entrypoint, opencode, MCP CLI, git, no volumes</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Applied to application <span class="ux-stage-time">14:32:42</span></div>
+                            <p class="ux-stage-desc">Current image updated; agent restart is explicit</p>
+                          </div>
+                        </li>
+                      </ol>
+                      <div class="ux-sheet-foot">
+                        <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="history-dialog">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-clock" /></svg>Build history
+                        </button>
+                        <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Copy artifact key</button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                <section class="ux-card ux-lock-card">
+                  <div class="ux-card-head">
+                    <div class="ux-card-head-left">
+                      <h4>Package lock</h4>
+                      <span class="ux-tag">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-lock" /></svg>lock 9c1d4a2e
+                      </span>
+                      <span class="ux-pill ux-pill--muted">9 direct · 86 transitive</span>
+                    </div>
+                    <div class="ux-actions-row">
+                      <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Copy resolved versions</button>
+                      <button class="ux-btn ux-btn--sm" type="button">View raw lock</button>
+                    </div>
+                  </div>
+                  <div>
+                    <table class="ux-lock-table">
+                      <colgroup>
+                        <col class="col-package" />
+                        <col class="col-requested" />
+                        <col class="col-locked" />
+                        <col class="col-resolved" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>Package</th>
+                          <th>Requested in app.yaml</th>
+                          <th>Locked</th>
+                          <th>Resolved from</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr class="ux-lock-group">
+                          <td colspan="4"><strong>npm · registry</strong> · 3 packages</td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>@acme/plugin-toolkit
+                            </span>
+                            <span class="ux-pkg-meta">npm · exact version</span>
+                          </td>
+                          <td><span class="ux-req">~1.8.0</span></td>
+                          <td><span class="ux-locked">1.8.3</span></td>
+                          <td><span class="ux-resolved">registry.npmjs.org</span></td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>@acme/shared-utils
+                            </span>
+                            <span class="ux-pkg-meta">npm · exact version</span>
+                          </td>
+                          <td><span class="ux-req">^3.2.0</span></td>
+                          <td><span class="ux-locked">3.4.1</span></td>
+                          <td><span class="ux-resolved">registry.npmjs.org</span></td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>yaml-lint
+                            </span>
+                            <span class="ux-pkg-meta">npm · exact version</span>
+                          </td>
+                          <td><span class="ux-req">^1.6.0</span></td>
+                          <td><span class="ux-locked">1.7.2</span></td>
+                          <td><span class="ux-resolved">registry.npmjs.org</span></td>
+                        </tr>
+
+                        <tr class="ux-lock-group">
+                          <td colspan="4"><strong>npm · git</strong> · 2 packages · refs pinned to commits</td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-git" /></svg>lint-kit
+                            </span>
+                            <span class="ux-pkg-meta">npm · git</span>
+                          </td>
+                          <td><span class="ux-req">git+https://github.com/example/lint-kit.git#v2.1.0</span></td>
+                          <td>
+                            <span class="ux-locked">2.1.0</span>
+                            <span class="ux-resolved">commit 4f2a9c1</span>
+                          </td>
+                          <td>
+                            <span class="ux-resolved">
+                              github.com/example/lint-kit
+                              <span class="ux-tag">tag v2.1.0</span>
+                            </span>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-git" /></svg>eslint-config-acme
+                            </span>
+                            <span class="ux-pkg-meta">npm · git</span>
+                          </td>
+                          <td><span class="ux-req">git+https://github.com/example/configs.git#main</span></td>
+                          <td>
+                            <span class="ux-locked">0.4.0</span>
+                            <span class="ux-resolved">commit a81d7e2</span>
+                          </td>
+                          <td>
+                            <span class="ux-resolved">
+                              github.com/example/configs
+                              <span class="ux-tag">branch main</span>
+                            </span>
+                          </td>
+                        </tr>
+
+                        <tr class="ux-lock-group">
+                          <td colspan="4"><strong>pip · registry</strong> · 2 packages · hashes verified</td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>schema-check
+                            </span>
+                            <span class="ux-pkg-meta">pip · exact version</span>
+                          </td>
+                          <td><span class="ux-req">&gt;=2,&lt;3</span></td>
+                          <td><span class="ux-locked">2.4.1</span></td>
+                          <td><span class="ux-resolved">PyPI · sha256 verified</span></td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>pytest-json-report
+                            </span>
+                            <span class="ux-pkg-meta">pip · exact version</span>
+                          </td>
+                          <td><span class="ux-req">~=1.5.0</span></td>
+                          <td><span class="ux-locked">1.5.0</span></td>
+                          <td><span class="ux-resolved">PyPI · sha256 verified</span></td>
+                        </tr>
+
+                        <tr class="ux-lock-group">
+                          <td colspan="4"><strong>pip · git</strong> · 2 packages · refs pinned to commits</td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-git" /></svg>plugin-runtime
+                            </span>
+                            <span class="ux-pkg-meta">pip · git</span>
+                          </td>
+                          <td>
+                            <span class="ux-req">
+                              git+https://github.com/example/plugin-runtime.git@v1.4.0#subdirectory=python
+                            </span>
+                          </td>
+                          <td>
+                            <span class="ux-locked">1.4.0</span>
+                            <span class="ux-resolved">commit 9be2c40</span>
+                          </td>
+                          <td>
+                            <span class="ux-resolved">
+                              github.com/example/plugin-runtime
+                              <span class="ux-tag">tag v1.4.0 · python/</span>
+                            </span>
+                          </td>
+                        </tr>
+                        <tr>
+                          <td>
+                            <span class="ux-pkg-name">
+                              <svg class="ux-icon ux-icon--sm"><use href="#i-git" /></svg>dev-helpers
+                            </span>
+                            <span class="ux-pkg-meta">pip · git</span>
+                          </td>
+                          <td>
+                            <span class="ux-req">
+                              git+https://github.com/example/dev-helpers.git@main#subdirectory=py
+                            </span>
+                          </td>
+                          <td>
+                            <span class="ux-locked">0.9.2</span>
+                            <span class="ux-resolved">commit c73e5a1</span>
+                          </td>
+                          <td>
+                            <span class="ux-resolved">
+                              github.com/example/dev-helpers
+                              <span class="ux-tag">branch main · py/</span>
+                            </span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <div class="ux-gallery-head" id="states">
+          <div>
+            <p class="ux-overline">State gallery</p>
+            <h2>Every state of the Image block</h2>
+            <p>
+              Same build-sheet grammar in every state: left summary carries mode, artifact and base;
+              right side carries the pipeline; package lock appears only when the packages mode is
+              active.
+            </p>
+          </div>
+          <span class="ux-pill ux-pill--muted">6 state groups</span>
+        </div>
+
+        <!-- ================================================================ 01 DEFAULT -->
+        <article class="ux-state" id="state-default">
+          <div class="ux-state-head">
+            <div>
+              <p class="ux-overline">State 01</p>
+              <h3>Custom image not needed · default agent image</h3>
+              <p>
+                No <span class="ux-mono">.hanse/Dockerfile</span> and no effective
+                <span class="ux-mono">build.packages</span>. The application simply runs the shared
+                default agent image; there is no build sheet and no package lock.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--ok">
+              <svg class="ux-icon"><use href="#i-check" /></svg>Default · current
+            </span>
+          </div>
+          <div class="ux-context">
+            <div class="ux-group">
+              <div class="ux-group-head">
+                <div class="ux-group-title">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Image
+                </div>
+                <span class="ux-group-summary">no build declared</span>
+              </div>
+              <div class="ux-group-body">
+                <div class="ux-sheet-layout">
+                  <section class="ux-compact-panel">
+                    <div class="ux-card-head">
+                      <div class="ux-hero-line">
+                        <h4>Default image</h4>
+                        <span class="ux-pill ux-pill--ok">
+                          <svg class="ux-icon"><use href="#i-check" /></svg>Current
+                        </span>
+                      </div>
+                    </div>
+                    <div class="ux-card-body">
+                      <div class="ux-mini-list">
+                        <div class="ux-mini-row"><span>base</span><span>default agent · sha256:8f21…b40c</span></div>
+                        <div class="ux-mini-row"><span>artifact</span><span>none · uses default image</span></div>
+                        <div class="ux-mini-row"><span>history</span><span>no builds</span></div>
+                      </div>
+                      <p class="ux-desc" style="margin-top: 10px">
+                        This application needs no custom image while it has neither
+                        <span class="ux-mono">build.packages</span> nor a Dockerfile.
+                      </p>
+                      <div class="ux-actions-row">
+                        <button class="ux-btn ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Check for changes
+                        </button>
+                        <button class="ux-btn ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-file" /></svg>Open app folder
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                  <section class="ux-card">
+                    <div class="ux-card-head">
+                      <div class="ux-card-head-left"><h4>How to add a custom image</h4></div>
+                    </div>
+                    <div class="ux-card-body">
+                      <div class="ux-desc">Choose one source in the application directory:</div>
+                      <div class="ux-diff" style="margin-top: 10px">
+                        <span>.hanse/app.yaml</span><span>→</span><span>build.packages · npm / pip</span>
+                      </div>
+                      <div class="ux-diff" style="margin-top: 5px">
+                        <span>.hanse/Dockerfile</span><span>→</span><span>full Dockerfile with ARG HANSE_BASE</span>
+                      </div>
+                      <p class="ux-built-note">
+                        Dockerfile takes precedence: if both are declared, packages are ignored with a
+                        visible warning. Package layers always build on the current default agent image.
+                      </p>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================ 02 DOCKERFILE -->
+        <article class="ux-state" id="state-dockerfile">
+          <div class="ux-state-head">
+            <div>
+              <p class="ux-overline">State 02</p>
+              <h3>Custom image via Dockerfile</h3>
+              <p>
+                A Dockerfile at the manifest path takes precedence over <span class="ux-mono">build.packages</span>.
+                The image is built from the declared Dockerfile and base; it is per-application and not
+                shared by a package lock, so the package ledger is absent.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--ok">
+              <svg class="ux-icon"><use href="#i-check" /></svg>Dockerfile · ready
+            </span>
+          </div>
+          <div class="ux-context">
+            <div class="ux-group">
+              <div class="ux-group-head">
+                <div class="ux-group-title">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Image
+                </div>
+                <span class="ux-group-summary">Dockerfile · per app · 1 warning</span>
+              </div>
+              <div class="ux-group-body">
+                <div class="ux-notice">
+                  <svg class="ux-icon"><use href="#i-alert" /></svg>
+                  <div>
+                    <strong>build.packages ignored</strong>
+                    <p>
+                      Dockerfile is active and takes precedence. Remove it to use the declared package
+                      list instead.
+                    </p>
+                  </div>
+                </div>
+                <div class="ux-sheet-layout">
+                  <section class="ux-compact-panel">
+                    <div class="ux-card-head">
+                      <div class="ux-hero-line">
+                        <h4>Dockerfile</h4>
+                        <span class="ux-pill ux-pill--ok">
+                          <svg class="ux-icon"><use href="#i-check" /></svg>Ready
+                        </span>
+                      </div>
+                      <div class="ux-chip-row">
+                        <span class="ux-tag">Per application · not shared</span>
+                      </div>
+                    </div>
+                    <div class="ux-card-body">
+                      <div class="ux-section-label"><h5>Source</h5></div>
+                      <div class="ux-artifact-id">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-file" /></svg>.hanse/Dockerfile
+                      </div>
+                      <div class="ux-mini-list" style="margin-top: 9px">
+                        <div class="ux-mini-row"><span>image</span><span>hanse-app:plugin-workbench</span></div>
+                        <div class="ux-mini-row"><span>base</span><span>default · sha256:8f21…b40c</span></div>
+                        <div class="ux-mini-row"><span>built</span><span>2 h ago</span></div>
+                        <div class="ux-mini-row"><span>builds</span><span>4 recorded</span></div>
+                      </div>
+                      <div class="ux-section-label" style="margin-top: 14px"><h5>Verification</h5></div>
+                      <div class="ux-mini-list">
+                        <div class="ux-mini-row"><span>contract</span><span>validated · 14:32</span></div>
+                        <div class="ux-mini-row"><span>volumes</span><span>none declared</span></div>
+                      </div>
+                      <div class="ux-actions-row" style="margin-top: 14px">
+                        <button class="ux-btn ux-btn--primary ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Rebuild image
+                        </button>
+                        <button class="ux-btn ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Check
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="ux-card">
+                    <div class="ux-card-head">
+                      <div class="ux-card-head-left">
+                        <h4>Build sheet</h4>
+                        <span class="ux-pill ux-pill--muted">last run · 2 h ago</span>
+                      </div>
+                      <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>Full log
+                      </button>
+                    </div>
+                    <div class="ux-card-body">
+                      <ol class="ux-stage-list">
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Inputs read <span class="ux-stage-time">14:30:04</span></div>
+                            <p class="ux-stage-desc">.hanse/Dockerfile · base kind default · 2 build args</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Docker build <span class="ux-stage-time">14:32:18</span></div>
+                            <p class="ux-stage-desc">Contained application context · base sha256:8f21…b40c</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Contract validated <span class="ux-stage-time">14:32:41</span></div>
+                            <p class="ux-stage-desc">no-network one-shot check: entrypoint, opencode, MCP CLI, git, no volumes</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Applied to application <span class="ux-stage-time">14:32:42</span></div>
+                            <p class="ux-stage-desc">Build spec v4 · 71b0c4d2 · agent restart is explicit</p>
+                          </div>
+                        </li>
+                      </ol>
+                      <div class="ux-sheet-foot">
+                        <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="history-dialog">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-clock" /></svg>Build history
+                        </button>
+                        <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Copy image id</button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================ 03 NOT BUILT -->
+        <article class="ux-state" id="state-not-built">
+          <div class="ux-state-head">
+            <div>
+              <p class="ux-overline">State 03</p>
+              <h3>Custom image needed, not built</h3>
+              <p>
+                Packages mode is active, but no usable image exists yet. The manifest requests are
+                visible, but nothing has been resolved or locked; building is required before the
+                agent can start.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--queued">
+              <svg class="ux-icon"><use href="#i-clock" /></svg>Not built
+            </span>
+          </div>
+          <div class="ux-context">
+            <div class="ux-group">
+              <div class="ux-group-head">
+                <div class="ux-group-title">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Image
+                </div>
+                <span class="ux-group-summary">9 requested · start blocked</span>
+              </div>
+              <div class="ux-group-body">
+                <div class="ux-notice ux-notice--info">
+                  <svg class="ux-icon"><use href="#i-clock" /></svg>
+                  <div>
+                    <strong>No image has been built</strong>
+                    <p>Build an image before starting the agent. Locked versions are resolved during the build.</p>
+                  </div>
+                </div>
+                <div class="ux-sheet-layout">
+                  <section class="ux-compact-panel">
+                    <div class="ux-card-head">
+                      <div class="ux-hero-line">
+                        <h4>Packages</h4>
+                        <span class="ux-pill ux-pill--queued">
+                          <svg class="ux-icon"><use href="#i-clock" /></svg>Not built
+                        </span>
+                      </div>
+                      <div class="ux-chip-row">
+                        <span class="ux-tag">4 sources · not resolved</span>
+                      </div>
+                    </div>
+                    <div class="ux-card-body">
+                      <div class="ux-section-label"><h5>Source</h5></div>
+                      <div class="ux-artifact-id">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>build.packages in .hanse/app.yaml
+                      </div>
+                      <div class="ux-mini-list" style="margin-top: 9px">
+                        <div class="ux-mini-row"><span>base</span><span>default · current</span></div>
+                        <div class="ux-mini-row"><span>artifact</span><span>not built</span></div>
+                        <div class="ux-mini-row"><span>lock</span><span>not resolved</span></div>
+                        <div class="ux-mini-row"><span>rollback</span><span>none</span></div>
+                      </div>
+                      <div class="ux-actions-row" style="margin-top: 14px">
+                        <button class="ux-btn ux-btn--primary ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Build image
+                        </button>
+                        <button class="ux-btn ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Check
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="ux-card">
+                    <div class="ux-card-head">
+                      <div class="ux-card-head-left">
+                        <h4>Build sheet</h4>
+                        <span class="ux-pill ux-pill--queued">never run</span>
+                      </div>
+                    </div>
+                    <div class="ux-card-body">
+                      <ol class="ux-stage-list">
+                        <li class="ux-stage ux-stage--pending">
+                          <span class="ux-stage-mark ux-stage-mark--pending">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-dot" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Inputs read</div>
+                            <p class="ux-stage-desc">Will read build.packages · 9 requested requirements</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage ux-stage--pending">
+                          <span class="ux-stage-mark ux-stage-mark--pending">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-dot" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Resolve lock</div>
+                            <p class="ux-stage-desc">Exact versions, transitive closure, git commit SHAs</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage ux-stage--pending">
+                          <span class="ux-stage-mark ux-stage-mark--pending">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-dot" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Build / reuse artifact</div>
+                            <p class="ux-stage-desc">Reuse an existing artifact for the same key, or build once</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage ux-stage--pending">
+                          <span class="ux-stage-mark ux-stage-mark--pending">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-dot" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Contract validated</div>
+                            <p class="ux-stage-desc">No-network one-shot validation before recording the artifact</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage ux-stage--pending">
+                          <span class="ux-stage-mark ux-stage-mark--pending">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-dot" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Applied to application</div>
+                            <p class="ux-stage-desc">Start is unblocked after validation</p>
+                          </div>
+                        </li>
+                      </ol>
+                    </div>
+                  </section>
+                </div>
+
+                <section class="ux-card ux-lock-card">
+                  <div class="ux-card-head">
+                    <div class="ux-card-head-left">
+                      <h4>Requested packages</h4>
+                      <span class="ux-pill ux-pill--muted">not resolved yet</span>
+                    </div>
+                    <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Open app.yaml</button>
+                  </div>
+                  <div class="ux-card-body">
+                    <div class="ux-source-groups">
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">npm · registry · 3</span>
+                        <span class="ux-source-group-items">
+                          <span>@acme/plugin-toolkit@~1.8.0</span>
+                          <span>@acme/shared-utils@^3.2.0</span>
+                          <span>yaml-lint@^1.6.0</span>
+                        </span>
+                      </div>
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">npm · git · 2</span>
+                        <span class="ux-source-group-items">
+                          <span>lint-kit@git+https://github.com/example/lint-kit.git#v2.1.0</span>
+                          <span>eslint-config-acme@git+https://github.com/example/configs.git#main</span>
+                        </span>
+                      </div>
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">pip · registry · 2</span>
+                        <span class="ux-source-group-items">
+                          <span>schema-check&gt;=2,&lt;3</span>
+                          <span>pytest-json-report~=1.5.0</span>
+                        </span>
+                      </div>
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">pip · git · 2</span>
+                        <span class="ux-source-group-items">
+                          <span>plugin-runtime @ git+https://github.com/example/plugin-runtime.git@v1.4.0#subdirectory=python</span>
+                          <span>dev-helpers @ git+https://github.com/example/dev-helpers.git@main#subdirectory=py</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================ 04 BUILDING -->
+        <article class="ux-state" id="state-building">
+          <div class="ux-state-head">
+            <div>
+              <p class="ux-overline">State 04</p>
+              <h3>Custom image is building</h3>
+              <p>
+                Resolution has completed and the package layer is being built. The previous artifact
+                stays usable until the new one validates; mutating actions are disabled while log and
+                history stay available.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--work">
+              <svg class="ux-icon"><use href="#i-refresh" /></svg>Building
+            </span>
+          </div>
+          <div class="ux-context">
+            <div class="ux-group">
+              <div class="ux-group-head">
+                <div class="ux-group-title">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Image
+                </div>
+                <span class="ux-group-summary">elapsed 00:18 · previous kept</span>
+              </div>
+              <div class="ux-group-body">
+                <div class="ux-sheet-layout">
+                  <section class="ux-compact-panel">
+                    <div class="ux-card-head">
+                      <div class="ux-hero-line">
+                        <h4>Packages</h4>
+                        <span class="ux-pill ux-pill--work">
+                          <svg class="ux-icon"><use href="#i-refresh" /></svg>Building
+                        </span>
+                      </div>
+                      <div class="ux-chip-row">
+                        <span class="ux-tag">elapsed 00:18</span>
+                      </div>
+                    </div>
+                    <div class="ux-card-body">
+                      <div class="ux-section-label"><h5>Target artifact</h5></div>
+                      <div class="ux-artifact-id">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-box" /></svg>
+                        pending · key pkg:v1:3f7a…e19b
+                      </div>
+                      <div class="ux-mini-list" style="margin-top: 9px">
+                        <div class="ux-mini-row"><span>status</span><span>building package layer</span></div>
+                        <div class="ux-mini-row"><span>lock</span><span>resolved · 9c1d4a2e</span></div>
+                        <div class="ux-mini-row"><span>in use</span><span>previous image kept</span></div>
+                        <div class="ux-mini-row"><span>history</span><span>4 records</span></div>
+                      </div>
+                      <div class="ux-actions-row" style="margin-top: 14px">
+                        <button class="ux-btn ux-btn--sm" type="button" disabled>
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Building…
+                        </button>
+                        <button class="ux-btn ux-btn--sm" type="button" disabled>
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Check
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="ux-card">
+                    <div class="ux-card-head">
+                      <div class="ux-card-head-left">
+                        <h4>Build sheet</h4>
+                        <span class="ux-tag">started 14:30:04</span>
+                      </div>
+                      <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>Full log
+                      </button>
+                    </div>
+                    <div class="ux-card-body">
+                      <ol class="ux-stage-list">
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Inputs read <span class="ux-stage-time">14:30:04</span></div>
+                            <p class="ux-stage-desc">build.packages active · 9 requirements across npm, pip</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--ok">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-check" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Resolved lock <span class="ux-stage-time">14:30:12</span></div>
+                            <p class="ux-stage-desc">9 direct + 86 transitive · canonical digest 9c1d4a2e</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage">
+                          <span class="ux-stage-mark ux-stage-mark--work">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Building package layer <span class="ux-stage-time">elapsed 00:18</span></div>
+                            <p class="ux-stage-desc">npm ci: 2 of 5 top-level packages · then uv pip install · artifact not recorded yet</p>
+                            <div class="ux-progress" aria-label="npm ci 2 of 5 top-level packages"><span></span></div>
+                          </div>
+                        </li>
+                        <li class="ux-stage ux-stage--pending">
+                          <span class="ux-stage-mark ux-stage-mark--pending">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-dot" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Contract validated</div>
+                            <p class="ux-stage-desc">Runs after the build completes; failure keeps previous image</p>
+                          </div>
+                        </li>
+                        <li class="ux-stage ux-stage--pending">
+                          <span class="ux-stage-mark ux-stage-mark--pending">
+                            <svg class="ux-icon ux-icon--sm"><use href="#i-dot" /></svg>
+                          </span>
+                          <div class="ux-stage-body">
+                            <div class="ux-stage-title">Applied to application</div>
+                            <p class="ux-stage-desc">Current image switches only after validation</p>
+                          </div>
+                        </li>
+                      </ol>
+                      <div class="ux-sheet-foot">
+                        <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="history-dialog">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-clock" /></svg>Build history
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                <section class="ux-card ux-lock-card">
+                  <div class="ux-card-head">
+                    <div class="ux-card-head-left">
+                      <h4>Package lock</h4>
+                      <span class="ux-tag">
+                        <svg class="ux-icon ux-icon--sm"><use href="#i-lock" /></svg>lock 9c1d4a2e
+                      </span>
+                      <span class="ux-pill ux-pill--muted">resolved · install running</span>
+                    </div>
+                    <span class="ux-tag">9 direct · 86 transitive</span>
+                  </div>
+                  <div class="ux-card-body">
+                    <div class="ux-source-groups">
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">npm · registry · 3</span>
+                        <span class="ux-source-group-items">
+                          <span>@acme/plugin-toolkit 1.8.3</span>
+                          <span>@acme/shared-utils 3.4.1</span>
+                          <span>yaml-lint 1.7.2</span>
+                        </span>
+                      </div>
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">npm · git · 2</span>
+                        <span class="ux-source-group-items">
+                          <span>lint-kit 2.1.0 · 4f2a9c1</span>
+                          <span>eslint-config-acme 0.4.0 · a81d7e2</span>
+                        </span>
+                      </div>
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">pip · registry · 2</span>
+                        <span class="ux-source-group-items">
+                          <span>schema-check 2.4.1</span>
+                          <span>pytest-json-report 1.5.0</span>
+                        </span>
+                      </div>
+                      <div class="ux-source-group">
+                        <span class="ux-source-group-label">pip · git · 2</span>
+                        <span class="ux-source-group-items">
+                          <span>plugin-runtime 1.4.0 · 9be2c40</span>
+                          <span>dev-helpers 0.9.2 · c73e5a1</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================ 05 UPDATES -->
+        <article class="ux-state" id="state-updates">
+          <div class="ux-state-head">
+            <div>
+              <p class="ux-overline">State 05</p>
+              <h3>Custom image requires update · reasons</h3>
+              <p>
+                One <span class="ux-mono">Rebuild required</span> state, different causes surfaced in
+                the block. Nothing rebuilds or restarts automatically; each reason points at the same
+                explicit rebuild action.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--warn">
+              <svg class="ux-icon"><use href="#i-clock" /></svg>Rebuild required
+            </span>
+          </div>
+          <div class="ux-state-grid">
+            <div class="ux-state-card">
+              <div class="ux-card-head">
+                <div class="ux-card-head-left">
+                  <h4>Base image updated</h4>
+                  <span class="ux-pill ux-pill--warn">
+                    <svg class="ux-icon"><use href="#i-clock" /></svg>Rebuild required
+                  </span>
+                </div>
+                <span class="ux-tag">reason · base drift</span>
+              </div>
+              <div class="ux-card-body">
+                <p class="ux-desc">
+                  The current default agent image digest differs from the base recorded on this
+                  artifact.
+                </p>
+                <div class="ux-diff">
+                  <del>sha256:8f21…b40c</del><span>→</span><ins>sha256:c07d…91ef</ins>
+                </div>
+                <p class="ux-built-note">Lock stays 9c1d4a2e; rebasing on the new default image produces a new artifact key.</p>
+                <div class="ux-actions-row" style="margin-top: 10px">
+                  <button class="ux-btn ux-btn--primary ux-btn--sm" type="button">Rebuild &amp; restart</button>
+                  <button class="ux-btn ux-btn--sm" type="button">Rebuild only</button>
+                </div>
+                <p class="ux-built-note">Running agent: restart is explicit after the build validates.</p>
+              </div>
+            </div>
+
+            <div class="ux-state-card">
+              <div class="ux-card-head">
+                <div class="ux-card-head-left">
+                  <h4>Manifest changed</h4>
+                  <span class="ux-pill ux-pill--warn">
+                    <svg class="ux-icon"><use href="#i-clock" /></svg>Rebuild required
+                  </span>
+                </div>
+                <span class="ux-tag">reason · build spec</span>
+              </div>
+              <div class="ux-card-body">
+                <p class="ux-desc">
+                  <span class="ux-mono">.hanse/app.yaml</span> changed since this image was built.
+                </p>
+                <div class="ux-diff">
+                  <del>@acme/plugin-toolkit@~1.8.0</del><span>→</span><ins>@acme/plugin-toolkit@~1.9.0</ins>
+                </div>
+                <p class="ux-built-note">Build spec v4 hash differs · current artifact still serves the old package set.</p>
+                <div class="ux-actions-row" style="margin-top: 10px">
+                  <button class="ux-btn ux-btn--primary ux-btn--sm" type="button">Rebuild image</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ux-state-card">
+              <div class="ux-card-head">
+                <div class="ux-card-head-left">
+                  <h4>Newer matching versions</h4>
+                  <span class="ux-pill ux-pill--warn">
+                    <svg class="ux-icon"><use href="#i-clock" /></svg>Update available
+                  </span>
+                </div>
+                <span class="ux-tag">reason · lock drift</span>
+              </div>
+              <div class="ux-card-body">
+                <p class="ux-desc">
+                  Only an explicit <span class="ux-mono">Check</span> re-resolves ranges; it found newer
+                  versions that satisfy the unchanged manifest.
+                </p>
+                <div class="ux-diff">
+                  <del>@acme/plugin-toolkit 1.8.3</del><span>→</span><ins>1.8.4</ins>
+                </div>
+                <div class="ux-diff" style="margin-top: 5px">
+                  <del>yaml-lint 1.7.2</del><span>→</span><ins>1.7.3</ins>
+                </div>
+                <p class="ux-built-note">No background polling · current lock 9c1d4a2e stays recorded until rebuild.</p>
+                <div class="ux-actions-row" style="margin-top: 10px">
+                  <button class="ux-btn ux-btn--primary ux-btn--sm" type="button">Rebuild image</button>
+                  <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Dismiss</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ux-state-card">
+              <div class="ux-card-head">
+                <div class="ux-card-head-left">
+                  <h4>Install recipe changed</h4>
+                  <span class="ux-pill ux-pill--warn">
+                    <svg class="ux-icon"><use href="#i-clock" /></svg>Rebuild required
+                  </span>
+                </div>
+                <span class="ux-tag">reason · recipe version</span>
+              </div>
+              <div class="ux-card-body">
+                <p class="ux-desc">
+                  Hanse updated the generated package install recipe (layout or install commands),
+                  so the artifact must be rebuilt from its stored lock.
+                </p>
+                <div class="ux-diff">
+                  <del>recipe v1</del><span>→</span><ins>recipe v2</ins>
+                </div>
+                <p class="ux-built-note">No re-resolution required · same lock 9c1d4a2e, new artifact key.</p>
+                <div class="ux-actions-row" style="margin-top: 10px">
+                  <button class="ux-btn ux-btn--primary ux-btn--sm" type="button">Rebuild image</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="ux-state-card ux-state-card--wide">
+              <div class="ux-card-head">
+                <div class="ux-card-head-left">
+                  <h4>Dockerfile changed</h4>
+                  <span class="ux-pill ux-pill--warn">
+                    <svg class="ux-icon"><use href="#i-clock" /></svg>Rebuild required
+                  </span>
+                </div>
+                <span class="ux-tag">reason · Dockerfile mode</span>
+              </div>
+              <div class="ux-card-body">
+                <p class="ux-desc">
+                  In Dockerfile mode the build spec is the Dockerfile bytes, .dockerignore, sorted build
+                  args, and base kind. Any of those changing marks the application rebuild-required.
+                </p>
+                <div class="ux-diff">
+                  <del>.hanse/Dockerfile · build spec v4 · 71b0c4d2</del><span>→</span><ins>build spec v4 · 2c9ad10f</ins>
+                </div>
+                <p class="ux-built-note">A Dockerfile change also marks any declared build.packages as ignored; Dockerfile remains authoritative.</p>
+                <div class="ux-actions-row" style="margin-top: 10px">
+                  <button class="ux-btn ux-btn--primary ux-btn--sm" type="button">Rebuild image</button>
+                  <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Open app folder</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================ 06 WARNINGS -->
+        <article class="ux-state" id="state-warnings">
+          <div class="ux-state-head">
+            <div>
+              <p class="ux-overline">State 06</p>
+              <h3>Non-blocking warnings</h3>
+              <p>
+                Warnings are visible in the block but never block registration or an existing working
+                image. Unknown managers and packages-shadowed-by-Dockerfile are ignored, not errors.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--warn">
+              <svg class="ux-icon"><use href="#i-alert" /></svg>Warnings only
+            </span>
+          </div>
+          <div class="ux-context">
+            <div class="ux-group">
+              <div class="ux-group-head">
+                <div class="ux-group-title">
+                  <svg class="ux-icon ux-icon--sm"><use href="#i-layers" /></svg>Image
+                </div>
+                <span class="ux-group-summary">2 warnings · non-blocking</span>
+              </div>
+              <div class="ux-group-body">
+                <div class="ux-notice">
+                  <svg class="ux-icon"><use href="#i-alert" /></svg>
+                  <div>
+                    <strong>build.packages ignored</strong>
+                    <p>Dockerfile is active and takes precedence. Packages are not installed.</p>
+                  </div>
+                </div>
+                <div class="ux-notice">
+                  <svg class="ux-icon"><use href="#i-alert" /></svg>
+                  <div>
+                    <strong>Unknown package manager “apt”</strong>
+                    <p>Supported managers are npm and pip. The apt list was ignored.</p>
+                  </div>
+                </div>
+                <div class="ux-sheet-layout ux-sheet-layout--single">
+                  <section class="ux-compact-panel">
+                    <div class="ux-card-head">
+                      <div class="ux-hero-line">
+                        <h4>Default image</h4>
+                        <span class="ux-pill ux-pill--ok">
+                          <svg class="ux-icon"><use href="#i-check" /></svg>Current
+                        </span>
+                      </div>
+                      <div class="ux-chip-row">
+                        <span class="ux-tag">Defaults apply</span>
+                      </div>
+                    </div>
+                    <div class="ux-card-body">
+                      <div class="ux-mini-list">
+                        <div class="ux-mini-row"><span>base</span><span>default agent · sha256:8f21…b40c</span></div>
+                        <div class="ux-mini-row"><span>effective</span><span>default image (no custom build)</span></div>
+                      </div>
+                      <div class="ux-actions-row" style="margin-top: 14px">
+                        <button class="ux-btn ux-btn--sm" type="button">
+                          <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Check for changes
+                        </button>
+                        <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Open app.yaml</button>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- ================================================================ DIALOGS -->
+        <article class="ux-state" id="state-dialogs">
+          <div class="ux-state-head">
+            <div>
+              <p class="ux-overline">Supporting dialogs</p>
+              <h3>Full log and build history</h3>
+              <p>
+                The block no longer exposes a single "previous image" shortcut. Build history is the
+                durable record of every attempt; any retained build can be reopened or rolled back
+                from there, and every record links to its full log.
+              </p>
+            </div>
+            <span class="ux-pill ux-pill--muted">2 dialogs</span>
+          </div>
+          <div class="ux-dialog-launch-grid">
+            <div class="ux-dialog-launch">
+              <h4>Full build log</h4>
+              <p>
+                Modal with build facts, the complete bounded log, and a link back to build history.
+                Opened from any "Full log" button or a build-history row.
+              </p>
+              <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>Open full log
+              </button>
+            </div>
+            <div class="ux-dialog-launch">
+              <h4>Build history</h4>
+              <p>
+                Detailed history of builds and reuse events: trigger, reason, result, artifact, lock,
+                base, duration, and per-record actions (view log, roll back, retry).
+              </p>
+              <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="history-dialog">
+                <svg class="ux-icon ux-icon--sm"><use href="#i-clock" /></svg>Open build history
+              </button>
+            </div>
+          </div>
+        </article>
+      </main>
+    </div>
+
+    <!-- Full log modal -->
+    <dialog class="ux-dialog" id="log-dialog" aria-labelledby="log-dialog-title">
+      <div class="ux-dialog__inner">
+        <div class="ux-dialog__head">
+          <div>
+            <div class="ux-dialog__title">
+              <h3 id="log-dialog-title">Build log</h3>
+              <span class="ux-pill ux-pill--ok">
+                <svg class="ux-icon"><use href="#i-check" /></svg>Ready
+              </span>
+              <span class="ux-tag">build b_01jq7f3a9c</span>
+            </div>
+            <p class="ux-dialog__sub">
+              plugin-workbench · human · Build image · 2 h ago (14:30:04 → 14:32:42) · 2m38s
+            </p>
+          </div>
+          <button class="ux-dialog-close" type="button" data-close-dialog>Close</button>
+        </div>
+        <div class="ux-dialog__body">
+          <div class="ux-log-facts">
+            <div class="ux-log-fact"><span>Reason</span><strong>manifest changed · rebuild</strong></div>
+            <div class="ux-log-fact"><span>Result</span><strong>reused artifact · 3 apps</strong></div>
+            <div class="ux-log-fact"><span>Lock</span><strong>9c1d4a2e · 9 direct + 86 transitive</strong></div>
+            <div class="ux-log-fact"><span>Base</span><strong>default · sha256:8f21…b40c</strong></div>
+          </div>
+          <pre class="ux-log ux-log--modal"><span class="dim">$ hanse image build --app plugin-workbench --reason manifest-changed</span>
+<span class="dim">[14:30:04]</span> inputs    build.packages active · 9 requirements
+<span class="dim">[14:30:04]</span> inputs    managers npm, pip · default agent image
+<span class="dim">[14:30:04]</span> inputs    base ref default · sha256:8f21…b40c        <span class="ok">ok</span>
+<span class="dim">[14:30:05]</span> resolve   npm registry: 3 requirements
+<span class="dim">[14:30:05]</span> resolve   npm git: 2 requirements (https only)
+<span class="dim">[14:30:05]</span> resolve   pip registry: 2 requirements
+<span class="dim">[14:30:05]</span> resolve   pip git: 2 requirements (https only)
+<span class="dim">[14:30:05]</span> resolve   npm   @acme/plugin-toolkit@~1.8.0  ->  1.8.3
+<span class="dim">[14:30:05]</span> resolve   npm   @acme/shared-utils@^3.2.0    ->  3.4.1
+<span class="dim">[14:30:05]</span> resolve   npm   yaml-lint@^1.6.0              ->  1.7.2
+<span class="dim">[14:30:06]</span> resolve   npm   lint-kit#v2.1.0               ->  2.1.0 @ 4f2a9c1
+<span class="dim">[14:30:06]</span> resolve   npm   eslint-config-acme#main       ->  0.4.0 @ a81d7e2
+<span class="dim">[14:30:07]</span> resolve   pip   schema-check>=2,&lt;3            ->  2.4.1
+<span class="dim">[14:30:07]</span> resolve   pip   pytest-json-report~=1.5.0     ->  1.5.0
+<span class="dim">[14:30:08]</span> resolve   pip   plugin-runtime@v1.4.0#python ->  1.4.0 @ 9be2c40
+<span class="dim">[14:30:08]</span> resolve   pip   dev-helpers@main#py           ->  0.9.2 @ c73e5a1
+<span class="dim">[14:30:12]</span> lock      canonical digest 9c1d4a2e            <span class="ok">ok</span>
+<span class="dim">[14:30:12]</span> lock      9 direct · 86 transitive · 4 sources
+<span class="dim">[14:30:12]</span> artifact  key pkg:v1:3f7a…e19b
+<span class="dim">[14:30:12]</span> reuse     existing artifact found · verified local image id sha256:…7c2e
+<span class="dim">[14:30:12]</span> reuse     3 application versions reference it · docker build skipped  <span class="ok">reused</span>
+<span class="dim">[14:30:12]</span> validate  starting no-network one-shot container
+<span class="dim">[14:32:38]</span> validate  entrypoint hanse agent-host                     <span class="ok">ok</span>
+<span class="dim">[14:32:39]</span> validate  opencode, hanse MCP CLI, git present              <span class="ok">ok</span>
+<span class="dim">[14:32:40]</span> validate  no image-declared volumes                       <span class="ok">ok</span>
+<span class="dim">[14:32:41]</span> validate  contract passed                                 <span class="ok">ok</span>
+<span class="dim">[14:32:42]</span> applied   app image -> hanse-artifact:9c1d4a2e             <span class="ok">ok</span>
+<span class="dim">[14:32:42]</span> applied   agent restart not automatic
+build finished: Ready · 2m38s · log complete (3.1 KiB, bounded at 64 KiB)</pre>
+        </div>
+        <div class="ux-dialog__foot">
+          <span class="ux-tag">log id log_01jq7f3b</span>
+          <div class="ux-actions-row">
+            <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button" data-open-dialog="history-dialog">
+              <svg class="ux-icon ux-icon--sm"><use href="#i-clock" /></svg>Build history
+            </button>
+            <button class="ux-btn ux-btn--sm" type="button">Copy log</button>
+            <button class="ux-btn ux-btn--sm" type="button" data-close-dialog>Close</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Build history modal -->
+    <dialog class="ux-dialog" id="history-dialog" aria-labelledby="history-dialog-title">
+      <div class="ux-dialog__inner">
+        <div class="ux-dialog__head">
+          <div>
+            <div class="ux-dialog__title">
+              <h3 id="history-dialog-title">Build history</h3>
+              <span class="ux-pill ux-pill--muted">4 records</span>
+            </div>
+            <p class="ux-dialog__sub">
+              plugin-workbench · durable build records · current and rollback-usable images stay
+              protected until GC
+            </p>
+          </div>
+          <button class="ux-dialog-close" type="button" data-close-dialog>Close</button>
+        </div>
+        <div class="ux-dialog__body">
+          <div class="ux-history">
+            <section class="ux-history-row ux-history-row--current">
+              <div class="ux-history-row__head">
+                <span class="ux-pill ux-pill--ok">
+                  <svg class="ux-icon"><use href="#i-check" /></svg>Ready
+                </span>
+                <div class="ux-history-when">
+                  <strong>2 h ago</strong><span>12-16 14:32:42</span>
+                </div>
+                <div>
+                  <span class="ux-history-trigger">Human · Build image</span>
+                  <span class="ux-history-trigger-sub">reason: manifest changed · rebuilt from current lock</span>
+                </div>
+                <span class="ux-pill ux-pill--ok">Current</span>
+              </div>
+              <div class="ux-history-body">
+                <div class="ux-history-facts">
+                  <div class="ux-history-fact"><span>Result</span><strong>reused · 3 apps</strong></div>
+                  <div class="ux-history-fact"><span>Artifact</span><strong>hanse-artifact:9c1d4a2e</strong></div>
+                  <div class="ux-history-fact"><span>Lock / base</span><strong>9c1d4a2e · sha256:8f21…b40c</strong></div>
+                  <div class="ux-history-fact"><span>Duration / build</span><strong>2m38s · b_01jq7f3a9c</strong></div>
+                </div>
+                <div class="ux-history-actions">
+                  <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                    <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>View log
+                  </button>
+                  <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button">Copy artifact key</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="ux-history-row">
+              <div class="ux-history-row__head">
+                <span class="ux-pill ux-pill--muted">Superseded</span>
+                <div class="ux-history-when">
+                  <strong>2 days ago</strong><span>12-14 09:10:18</span>
+                </div>
+                <div>
+                  <span class="ux-history-trigger">Human · Build image</span>
+                  <span class="ux-history-trigger-sub">reason: base image updated · lock 7d2b8c1f</span>
+                </div>
+                <span class="ux-tag">kept for rollback</span>
+              </div>
+              <div class="ux-history-body">
+                <div class="ux-history-facts">
+                  <div class="ux-history-fact"><span>Result</span><strong>built · 2m41s</strong></div>
+                  <div class="ux-history-fact"><span>Artifact</span><strong>hanse-artifact:7d2b8c1f</strong></div>
+                  <div class="ux-history-fact"><span>Lock / base</span><strong>7d2b8c1f · sha256:8f21…b40c</strong></div>
+                  <div class="ux-history-fact"><span>Build</span><strong>b_01jq6c2d11</strong></div>
+                </div>
+                <div class="ux-history-actions">
+                  <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                    <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>View log
+                  </button>
+                  <button class="ux-btn ux-btn--sm" type="button">
+                    <svg class="ux-icon ux-icon--sm"><use href="#i-refresh" /></svg>Roll back to this build
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section class="ux-history-row">
+              <div class="ux-history-row__head">
+                <span class="ux-pill ux-pill--fail">
+                  <svg class="ux-icon"><use href="#i-alert" /></svg>Failed
+                </span>
+                <div class="ux-history-when">
+                  <strong>5 days ago</strong><span>12-11 18:44:02</span>
+                </div>
+                <div>
+                  <span class="ux-history-trigger">Human · Build image</span>
+                  <span class="ux-history-trigger-sub">reason: manifest changed · resolve failed</span>
+                </div>
+                <span class="ux-tag">no artifact recorded</span>
+              </div>
+              <div class="ux-history-body">
+                <div class="ux-history-facts">
+                  <div class="ux-history-fact"><span>Result</span><strong>failed · 1m12s</strong></div>
+                  <div class="ux-history-fact"><span>Error</span><strong>git fetch timeout: lint-kit</strong></div>
+                  <div class="ux-history-fact"><span>Previous kept</span><strong>hanse-artifact:7d2b8c1f</strong></div>
+                  <div class="ux-history-fact"><span>Build</span><strong>b_01jq4x8e02</strong></div>
+                </div>
+                <div class="ux-history-actions">
+                  <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                    <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>View log
+                  </button>
+                  <button class="ux-btn ux-btn--sm" type="button">Retry build</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="ux-history-row">
+              <div class="ux-history-row__head">
+                <span class="ux-pill ux-pill--muted">Superseded</span>
+                <div class="ux-history-when">
+                  <strong>9 days ago</strong><span>12-07 11:20:55</span>
+                </div>
+                <div>
+                  <span class="ux-history-trigger">Human · Build image</span>
+                  <span class="ux-history-trigger-sub">reason: initial build · lock 4aa1c90e</span>
+                </div>
+                <span class="ux-tag">expired by GC</span>
+              </div>
+              <div class="ux-history-body">
+                <div class="ux-history-facts">
+                  <div class="ux-history-fact"><span>Result</span><strong>built · 3m02s</strong></div>
+                  <div class="ux-history-fact"><span>Artifact</span><strong>hanse-artifact:4aa1c90e</strong></div>
+                  <div class="ux-history-fact"><span>Lock / base</span><strong>4aa1c90e · sha256:8f21…b40c</strong></div>
+                  <div class="ux-history-fact"><span>Build</span><strong>b_01jq1a0c93</strong></div>
+                </div>
+                <div class="ux-history-actions">
+                  <button class="ux-btn ux-btn--sm" type="button" data-open-dialog="log-dialog">
+                    <svg class="ux-icon ux-icon--sm"><use href="#i-terminal" /></svg>View log
+                  </button>
+                  <span class="ux-tag">image no longer local</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="ux-dialog__foot">
+          <span class="ux-tag">records durable · 4 shown</span>
+          <div class="ux-actions-row">
+            <button class="ux-btn ux-btn--ghost ux-btn--sm" type="button" data-close-dialog>Close</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <script>
+      document.getElementById("theme-toggle").addEventListener("click", function () {
+        var root = document.documentElement;
+        root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+      });
+      function openDialog(id) {
+        document.querySelectorAll("dialog[open]").forEach(function (dialog) {
+          dialog.close();
+        });
+        var target = document.getElementById(id);
+        if (target && !target.open) target.showModal();
+      }
+      document.querySelectorAll("[data-open-dialog]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          openDialog(button.dataset.openDialog);
+        });
+      });
+      document.querySelectorAll("[data-close-dialog]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          var dialog = button.closest("dialog");
+          if (dialog) dialog.close();
+        });
+      });
+      document.querySelectorAll("dialog.ux-dialog").forEach(function (dialog) {
+        dialog.addEventListener("click", function (event) {
+          if (event.target === dialog) dialog.close();
+        });
+      });
+    </script>
+  </body>
+</html>

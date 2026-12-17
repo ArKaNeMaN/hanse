@@ -1,6 +1,25 @@
+import { randomUUID } from "node:crypto";
 import { ConfigError } from "../config/load.js";
 import type { DeploymentLock } from "../coordinator/deployment-lock.js";
 import type { LifecycleActivity } from "../coordinator/lifecycle-activity.js";
+import { PACKAGES_RECIPE_VERSION } from "../packages/recipe.js";
+import {
+  artifactImageRef,
+  canonicalJson,
+  computeArtifactKey,
+  computeLockDigest,
+  normalizePackageLock,
+  resolveCanonicalBaseIdentity,
+  summarizePackageLock,
+} from "../packages/specs.js";
+import type {
+  BuildMode,
+  BuildWarning,
+  LockEntrySummary,
+  PackageLock,
+  PackageLockSummary,
+  PackagePlan,
+} from "../packages/types.js";
 import type { AppBuildInspection, AppImageBaseKind, AppImageStatus } from "../registry/index.js";
 import { mergeImageMetadata, resolveAppBuild } from "../registry/index.js";
 import type { ImageGcReport, ImageUsageReport } from "../runner/image-gc.js";
@@ -12,12 +31,17 @@ import {
   boundedErrorMessage,
   computeLegacyBuildSpecHashV1,
   computeLegacyBuildSpecHashV2,
+  PACKAGES_BUILD_SPEC_HASH_VERSION,
 } from "../runtime/build-spec.js";
 import { recordEvent } from "../store/events.js";
 import type { SqliteDatabase } from "../store/index.js";
 import type {
   ImageBuildInput,
   ImageBuildResult,
+  PackagesBuildInput,
+  PackagesBuildResult,
+  PackagesResolveInput,
+  PackagesResolveResult,
   RunnerImageInspect,
   RunnerImagePullResult,
   RunnerImageRecord,
@@ -44,6 +68,8 @@ export interface ImageServiceOptions {
 /** Build runners are injected so tests never need Docker or a live runner. */
 export interface ImageRunnerClient {
   build(input: ImageBuildInput): Promise<ImageBuildResult>;
+  resolvePackages?(input: PackagesResolveInput): Promise<PackagesResolveResult>;
+  buildPackages?(input: PackagesBuildInput): Promise<PackagesBuildResult>;
   get(appId: string): Promise<RunnerImageRecord>;
   getBuild(buildId: string): Promise<RunnerImageRecord | undefined>;
   inspect?(reference: string, appId?: string): Promise<RunnerImageInspect>;
@@ -97,6 +123,22 @@ export interface AppImageStatusView {
   selectedImage: SelectedImageVerdict | null;
   imageBuildId: string | null;
   latestBuildImageId: string | null;
+  mode: BuildMode;
+  warnings: BuildWarning[];
+  packages: PackagePlan | null;
+  lock: { digest: string; summary: PackageLockSummary | null } | null;
+  artifact: { key: string; ref: string; sharedBy: number; reused: boolean } | null;
+  pendingLock: {
+    digest: string;
+    summary: PackageLockSummary | null;
+    checkedAt: string | null;
+  } | null;
+  driftReasons: ("manifest" | "base" | "packages" | "recipe" | "dockerfile")[];
+  stages: {
+    id: "inputs" | "resolve" | "build" | "validate" | "apply";
+    state: "done" | "active" | "pending" | "failed";
+    detail: string;
+  }[];
 }
 
 /** Shared image view exported for the HTTP route and the manager preflight. */
@@ -130,6 +172,31 @@ export interface AppImageLogsView {
   status: AppImageStatus;
   logs: string;
   runnerAvailable: boolean;
+}
+
+export interface AppImageHistoryRecordView {
+  id: string;
+  runnerBuildId: string | null;
+  trigger: string;
+  reason: string | null;
+  mode: "dockerfile" | "packages";
+  status: "building" | "ready" | "failed" | "cancelled";
+  result: "built" | "reused" | "failed" | null;
+  artifactKey: string | null;
+  imageRef: string | null;
+  imageId: string | null;
+  baseDigest: string | null;
+  lockDigest: string | null;
+  error: string | null;
+  logBytes: number;
+  startedAt: string;
+  finishedAt: string | null;
+  createdAt: string;
+}
+
+export interface AppImageHistoryView {
+  appId: string;
+  records: AppImageHistoryRecordView[];
 }
 
 export type ImagePullOutcome = "changed" | "unchanged" | "skipped" | "failed";
@@ -300,6 +367,16 @@ interface AppRow {
   image_build_ref: string | null;
   image_build_started_at: string | null;
   image_build_rejected_ref: string | null;
+  build_mode: BuildMode | null;
+  image_warnings: string | null;
+  image_artifact_key: string | null;
+  image_lock_digest: string | null;
+  image_pending_lock_digest: string | null;
+  image_pending_lock: string | null;
+  image_pending_lock_checked_at: string | null;
+  image_base_identity_kind: "manifest" | "image" | null;
+  image_base_identity_value: string | null;
+  image_base_image_id: string | null;
   instance_state: string | null;
   applied_image_id: string | null;
   deleting: number;
@@ -316,6 +393,60 @@ interface AppImageVersionRow {
   hash_version: number;
   built_at: string | null;
   created_at: string;
+  artifact_key: string | null;
+  build_mode: BuildMode | null;
+  base_identity_kind: "manifest" | "image" | null;
+  base_identity_value: string | null;
+  base_image_id: string | null;
+}
+
+interface ImageArtifactRow {
+  artifact_key: string;
+  recipe_version: string;
+  image_ref: string;
+  image_id: string;
+  base_identity_kind: "manifest" | "image";
+  base_identity_value: string;
+  base_image_id: string;
+  base_ref: string;
+  base_digest: string | null;
+  lock_digest: string;
+  lock_json: string;
+  resolved_json: string;
+  built_at: string;
+  validated_at: string;
+  origin_app_id: string | null;
+  created_at: string;
+}
+
+interface ImageBuildHistoryRow {
+  id: string;
+  app_id: string;
+  runner_build_id: string | null;
+  trigger: string;
+  reason: string | null;
+  mode: "dockerfile" | "packages";
+  status: "building" | "ready" | "failed" | "cancelled";
+  result: "built" | "reused" | "failed" | null;
+  artifact_key: string | null;
+  recipe_version: string | null;
+  spec_hash: string | null;
+  hash_version: number | null;
+  image_ref: string | null;
+  image_id: string | null;
+  base_digest: string | null;
+  base_identity_kind: "manifest" | "image" | null;
+  base_identity_value: string | null;
+  base_image_id: string | null;
+  base_ref: string | null;
+  lock_digest: string | null;
+  lock_json: string | null;
+  resolved_json: string | null;
+  error: string | null;
+  log: string;
+  started_at: string;
+  finished_at: string | null;
+  created_at: string;
 }
 
 interface BuildMeta {
@@ -323,6 +454,8 @@ interface BuildMeta {
   specHash: string;
   baseKind: AppImageBaseKind;
   baseRef: string | null;
+  buildMode?: "dockerfile" | "packages";
+  historyId?: string;
 }
 
 interface ResolvedBuild {
@@ -426,6 +559,9 @@ export class ImageService {
           inspection.baseErrorCode ?? "invalid_build",
         );
       }
+      if (inspection.mode === "packages") {
+        return await this.#buildPackages(app, inspection);
+      }
       const spec = this.#resolveBuild(app, inspection);
 
       this.#active.set(appId, "pending");
@@ -472,6 +608,662 @@ export class ImageService {
     } finally {
       end();
     }
+  }
+
+  async #buildPackages(app: AppRow, inspection: AppBuildInspection): Promise<ImageBuildResult> {
+    const resolvePackages = this.#runner.resolvePackages;
+    const buildPackages = this.#runner.buildPackages;
+    if (resolvePackages === undefined || buildPackages === undefined) {
+      throw new ImageServiceError(
+        503,
+        "package image builds are not available on this runner (API 5 required)",
+        "packages_unavailable",
+      );
+    }
+    const packages = inspection.packages ?? {};
+    if ((packages.npm?.length ?? 0) + (packages.pip?.length ?? 0) === 0) {
+      throw new ImageServiceError(
+        409,
+        "application has no package requirements",
+        "not_build_configured",
+      );
+    }
+    this.#persistPackagesInspection(app, inspection);
+    this.invalidateCache();
+    const currentBase = await this.#currentBaseIdentity();
+    const repair = await this.#packagesRepair(app, inspection, currentBase);
+
+    let lock: PackageLock;
+    let lockDigest: string;
+    let artifactKey: string;
+    let recipeVersion: string = PACKAGES_RECIPE_VERSION;
+    let baseForBuild: {
+      kind: "manifest" | "image";
+      value: string;
+      imageId: string;
+      ref: string;
+      digest: string | null;
+    };
+    let existingArtifact: ImageArtifactRow | undefined;
+
+    if (repair !== null) {
+      lock = repair.lock;
+      lockDigest = repair.artifact.lock_digest;
+      artifactKey = repair.artifact.artifact_key;
+      recipeVersion = repair.artifact.recipe_version;
+      baseForBuild = {
+        kind: repair.artifact.base_identity_kind,
+        value: repair.artifact.base_identity_value,
+        imageId: repair.artifact.base_image_id,
+        ref: repair.artifact.base_ref,
+        digest: repair.artifact.base_digest,
+      };
+    } else {
+      let resolved: PackagesResolveResult;
+      try {
+        resolved = await resolvePackages.call(this.#runner, {
+          baseImage: this.#defaultImage,
+          baseImageId: currentBase.imageId,
+          baseIdentityKind: currentBase.kind,
+          baseIdentityValue: currentBase.value,
+          recipeVersion,
+          packages,
+        });
+      } catch (error) {
+        this.#recordFailedPackageBuild(app, error);
+        throw this.#runnerFailure(error);
+      }
+      try {
+        lock = normalizePackageLock(resolved.lock);
+      } catch (error) {
+        throw new ImageServiceError(502, boundedErrorMessage(error), "invalid_package_lock");
+      }
+      lockDigest = computeLockDigest(lock);
+      artifactKey = computeArtifactKey({
+        recipeVersion,
+        baseIdentityKind: currentBase.kind,
+        baseIdentityValue: currentBase.value,
+        lockDigest,
+      });
+      baseForBuild = {
+        kind: currentBase.kind,
+        value: currentBase.value,
+        imageId: currentBase.imageId,
+        ref: this.#defaultImage,
+        digest: currentBase.digest,
+      };
+      existingArtifact = this.#artifactByKey(artifactKey);
+    }
+
+    if (existingArtifact !== undefined) {
+      const inspected = await this.#inspectReference(existingArtifact.image_ref, app.id);
+      if (inspected?.found === true && inspected.imageId === existingArtifact.image_id) {
+        this.#attachPackagesArtifact(app, existingArtifact, inspection, {
+          reason: repair === null ? "reuse" : "stored-lock repair",
+          result: "reused",
+        });
+        return {
+          buildId: "",
+          appId: app.id,
+          status: "building",
+          targetRef: existingArtifact.image_ref,
+        };
+      }
+      // Missing/mismatched local artifact: replay its stored lock/base identity to recreate it.
+      const storedLock = parseLockJson(existingArtifact.lock_json);
+      if (storedLock === null) {
+        throw new ImageServiceError(
+          409,
+          "stored package artifact lock is invalid",
+          "invalid_package_lock",
+        );
+      }
+      lock = storedLock;
+      lockDigest = existingArtifact.lock_digest;
+      artifactKey = existingArtifact.artifact_key;
+      recipeVersion = existingArtifact.recipe_version;
+      baseForBuild = {
+        kind: existingArtifact.base_identity_kind,
+        value: existingArtifact.base_identity_value,
+        imageId: existingArtifact.base_image_id,
+        ref: existingArtifact.base_ref,
+        digest: existingArtifact.base_digest,
+      };
+    }
+
+    const inFlight = this.#db
+      .prepare(
+        `SELECT runner_build_id FROM image_build_records
+         WHERE artifact_key = ? AND status = 'building' AND runner_build_id IS NOT NULL
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(artifactKey) as { runner_build_id: string } | undefined;
+    if (inFlight !== undefined && inFlight.runner_build_id.length > 0) {
+      this.#markAppPackagesBuilding(app, inspection, inFlight.runner_build_id, artifactKey);
+      this.#insertHistory({
+        appId: app.id,
+        runnerBuildId: inFlight.runner_build_id,
+        reason: "coalesced",
+        mode: "packages",
+        status: "building",
+        result: "reused",
+        artifactKey,
+        recipeVersion,
+        specHash: inspection.specHash,
+        hashVersion: PACKAGES_BUILD_SPEC_HASH_VERSION,
+        imageRef: artifactImageRef(artifactKey),
+        baseDigest: baseForBuild.kind === "manifest" ? baseForBuild.value : null,
+        baseIdentityKind: baseForBuild.kind,
+        baseIdentityValue: baseForBuild.value,
+        baseImageId: baseForBuild.imageId,
+        baseRef: baseForBuild.ref,
+        lockDigest,
+        lock,
+        summary: summarizePackageLock(lock, packages),
+        startedAt: new Date().toISOString(),
+      });
+      this.#active.set(app.id, inFlight.runner_build_id);
+      return {
+        buildId: inFlight.runner_build_id,
+        appId: app.id,
+        status: "building",
+        targetRef: artifactImageRef(artifactKey),
+      };
+    }
+
+    const input: PackagesBuildInput = {
+      artifactKey,
+      recipeVersion,
+      baseImage: baseForBuild.ref,
+      baseImageId: baseForBuild.imageId,
+      baseIdentityKind: baseForBuild.kind,
+      baseIdentityValue: baseForBuild.value,
+      lock,
+    };
+    let result: PackagesBuildResult;
+    try {
+      result = await buildPackages.call(this.#runner, input);
+    } catch (error) {
+      this.#recordFailedPackageBuild(app, error);
+      throw this.#runnerFailure(error);
+    }
+    this.#active.set(app.id, result.buildId);
+    const historyId = this.#insertHistory({
+      appId: app.id,
+      runnerBuildId: result.buildId,
+      reason:
+        repair !== null
+          ? "stored-lock repair"
+          : existingArtifact !== undefined
+            ? "artifact replay"
+            : "build",
+      mode: "packages",
+      status: "building",
+      result: "built",
+      artifactKey,
+      recipeVersion,
+      specHash: inspection.specHash,
+      hashVersion: PACKAGES_BUILD_SPEC_HASH_VERSION,
+      imageRef: result.targetRef,
+      baseDigest: baseForBuild.kind === "manifest" ? baseForBuild.value : null,
+      baseIdentityKind: baseForBuild.kind,
+      baseIdentityValue: baseForBuild.value,
+      baseImageId: baseForBuild.imageId,
+      baseRef: baseForBuild.ref,
+      lockDigest,
+      lock,
+      summary: summarizePackageLock(lock, packages),
+      startedAt: new Date().toISOString(),
+    });
+    this.#markAppPackagesBuilding(app, inspection, result.buildId, artifactKey);
+    this.#builds.set(result.buildId, {
+      appId: app.id,
+      specHash: inspection.specHash ?? "",
+      baseKind: "default",
+      baseRef: baseForBuild.ref,
+      buildMode: "packages",
+      historyId,
+    });
+    this.#persistBuildConfigWarnings(app.id, inspection);
+    return { ...result, appId: app.id };
+  }
+
+  #persistPackagesInspection(app: AppRow, inspection: AppBuildInspection): void {
+    this.#db
+      .prepare(
+        `UPDATE apps SET build_mode = @mode, image_warnings = @warnings,
+           build_configured = 1 WHERE id = @id`,
+      )
+      .run({
+        id: app.id,
+        mode: inspection.mode,
+        warnings: encodeWarnings(inspection.warnings ?? []),
+      });
+  }
+
+  #persistBuildConfigWarnings(appId: string, inspection: AppBuildInspection): void {
+    this.#db
+      .prepare(
+        `UPDATE apps SET build_mode = @mode, image_warnings = @warnings, build_configured = 1
+         WHERE id = @id`,
+      )
+      .run({
+        id: appId,
+        mode: inspection.mode,
+        warnings: encodeWarnings(inspection.warnings ?? []),
+      });
+  }
+
+  #markAppPackagesBuilding(
+    app: AppRow,
+    inspection: AppBuildInspection,
+    buildId: string,
+    artifactKey: string,
+  ): void {
+    const startedAt = new Date().toISOString();
+    this.#db
+      .prepare(
+        `UPDATE apps SET
+           image_status = 'building', image_error = NULL, build_configured = 1,
+           build_mode = 'packages', image_warnings = @warnings,
+           image_build_id = @build_id, image_build_ref = @build_ref,
+           image_build_started_at = @started_at, image_build_rejected_ref = NULL,
+           image_artifact_key = @artifact_key
+         WHERE id = @id`,
+      )
+      .run({
+        id: app.id,
+        build_id: buildId,
+        build_ref: artifactImageRef(artifactKey),
+        started_at: startedAt,
+        artifact_key: artifactKey,
+        warnings: encodeWarnings(inspection.warnings ?? []),
+      });
+  }
+
+  async #currentBaseIdentity(): Promise<{
+    kind: "manifest" | "image";
+    value: string;
+    imageId: string;
+    digest: string | null;
+  }> {
+    const inspected = await this.#inspectReference(this.#defaultImage);
+    if (inspected === undefined || !inspected.found) {
+      throw new ImageServiceError(
+        409,
+        "default agent image identity is unavailable",
+        "base_identity_unknown",
+      );
+    }
+    const identity = resolveCanonicalBaseIdentity({
+      imageId: inspected.imageId,
+      repoDigests: inspected.repoDigests,
+      resolvedDigest: inspected.resolvedDigest,
+      reference: this.#defaultImage,
+    });
+    if (identity === null) {
+      throw new ImageServiceError(
+        409,
+        "default agent image identity is unavailable",
+        "base_identity_unknown",
+      );
+    }
+    return identity;
+  }
+
+  async #packagesRepair(
+    app: AppRow,
+    inspection: AppBuildInspection,
+    currentBase: { kind: "manifest" | "image"; value: string },
+  ): Promise<{ artifact: ImageArtifactRow; lock: PackageLock } | null> {
+    if (app.image_ref === null || app.image_pending_lock_digest !== null) return null;
+    const version = this.#versionByRef(app.id, app.image_ref);
+    if (version === undefined || version.build_mode !== "packages") return null;
+    if (version.artifact_key === null || version.spec_hash !== inspection.specHash) return null;
+    const artifact = this.#artifactByKey(version.artifact_key);
+    if (artifact === undefined) return null;
+    if (
+      artifact.base_identity_kind !== currentBase.kind ||
+      artifact.base_identity_value !== currentBase.value
+    ) {
+      return null;
+    }
+    const inspected = await this.#inspectReference(artifact.image_ref, app.id);
+    const missing =
+      inspected === undefined ||
+      !inspected.found ||
+      (artifact.image_id.length > 0 && inspected.imageId !== artifact.image_id);
+    if (!missing) return null;
+    const lock = parseLockJson(artifact.lock_json);
+    if (lock === null) return null;
+    return { artifact, lock };
+  }
+
+  #attachPackagesArtifact(
+    app: AppRow,
+    artifact: ImageArtifactRow,
+    inspection: AppBuildInspection,
+    meta: { reason: string; result: "built" | "reused"; specHash?: string | null },
+  ): void {
+    const now = new Date().toISOString();
+    const specHash = meta.specHash ?? inspection.specHash ?? app.image_hash;
+    const warnings = encodeWarnings(inspection.warnings ?? []);
+    const version = {
+      imageRef: artifact.image_ref,
+      imageId: artifact.image_id,
+      specHash,
+      baseDigest: artifact.base_digest,
+      baseRef: artifact.base_ref,
+      baseKind: "default" as const,
+      hashVersion: PACKAGES_BUILD_SPEC_HASH_VERSION,
+      builtAt: artifact.validated_at,
+      artifactKey: artifact.artifact_key,
+      buildMode: "packages" as const,
+      baseIdentityKind: artifact.base_identity_kind,
+      baseIdentityValue: artifact.base_identity_value,
+      baseImageId: artifact.base_image_id,
+    };
+    this.#db
+      .prepare(
+        `UPDATE apps SET
+           image_status = 'ready', image_ref = @image_ref, image_hash = @image_hash,
+           image_base_ref = @image_base_ref, image_base_kind = 'default',
+           image_base_digest = @image_base_digest, image_hash_version = @image_hash_version,
+           image_built_at = @image_built_at, image_error = NULL, build_configured = 1,
+           build_mode = 'packages', image_warnings = @warnings,
+           image_artifact_key = @artifact_key, image_lock_digest = @lock_digest,
+           image_pending_lock_digest = NULL, image_pending_lock = NULL,
+           image_pending_lock_checked_at = NULL,
+           image_base_identity_kind = @identity_kind, image_base_identity_value = @identity_value,
+           image_base_image_id = @base_image_id,
+           image_build_id = NULL, image_build_ref = NULL, image_build_started_at = NULL,
+           image_build_rejected_ref = NULL
+         WHERE id = @id`,
+      )
+      .run({
+        id: app.id,
+        image_ref: artifact.image_ref,
+        image_hash: specHash,
+        image_base_ref: artifact.base_ref,
+        image_base_digest: artifact.base_digest,
+        image_hash_version: PACKAGES_BUILD_SPEC_HASH_VERSION,
+        image_built_at: artifact.validated_at,
+        warnings,
+        artifact_key: artifact.artifact_key,
+        lock_digest: artifact.lock_digest,
+        identity_kind: artifact.base_identity_kind,
+        identity_value: artifact.base_identity_value,
+        base_image_id: artifact.base_image_id,
+      });
+    this.#recordPackagesVersion(app.id, version);
+    const existingHistory = this.#db
+      .prepare(
+        `SELECT id FROM image_build_records
+         WHERE app_id = ? AND artifact_key = ? AND status = 'building'
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(app.id, artifact.artifact_key) as { id: string } | undefined;
+    if (existingHistory === undefined) {
+      const started = new Date(now);
+      this.#insertHistory({
+        appId: app.id,
+        runnerBuildId: null,
+        reason: meta.reason,
+        mode: "packages",
+        status: "ready",
+        result: meta.result,
+        artifactKey: artifact.artifact_key,
+        recipeVersion: artifact.recipe_version,
+        specHash,
+        hashVersion: PACKAGES_BUILD_SPEC_HASH_VERSION,
+        imageRef: artifact.image_ref,
+        imageId: artifact.image_id,
+        baseDigest: artifact.base_digest,
+        baseIdentityKind: artifact.base_identity_kind,
+        baseIdentityValue: artifact.base_identity_value,
+        baseImageId: artifact.base_image_id,
+        baseRef: artifact.base_ref,
+        lockDigest: artifact.lock_digest,
+        lock: parseLockJson(artifact.lock_json),
+        summary: parseSummary(artifact.resolved_json),
+        startedAt: started.toISOString(),
+        finishedAt: started.toISOString(),
+        log: `package artifact ${meta.result}: ${artifact.image_ref}\n`,
+      });
+    }
+    this.invalidateCache();
+  }
+
+  #recordFailedPackageBuild(app: AppRow, error: unknown): void {
+    this.#insertHistory({
+      appId: app.id,
+      runnerBuildId: null,
+      reason: "resolution failed",
+      mode: "packages",
+      status: "failed",
+      result: "failed",
+      artifactKey: null,
+      recipeVersion: PACKAGES_RECIPE_VERSION,
+      specHash: null,
+      hashVersion: PACKAGES_BUILD_SPEC_HASH_VERSION,
+      imageRef: null,
+      baseDigest: null,
+      baseIdentityKind: null,
+      baseIdentityValue: null,
+      baseImageId: null,
+      baseRef: this.#defaultImage,
+      lockDigest: null,
+      lock: null,
+      summary: null,
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      error: boundedErrorMessage(error),
+      log: `${boundedErrorMessage(error)}\n`,
+    });
+  }
+
+  #insertHistory(input: {
+    appId: string;
+    runnerBuildId: string | null;
+    reason: string;
+    mode: "dockerfile" | "packages";
+    status: "building" | "ready" | "failed" | "cancelled";
+    result: "built" | "reused" | "failed";
+    artifactKey: string | null;
+    recipeVersion: string | null;
+    specHash: string | null;
+    hashVersion: number | null;
+    imageRef: string | null;
+    imageId?: string | null;
+    baseDigest: string | null;
+    baseIdentityKind: "manifest" | "image" | null;
+    baseIdentityValue: string | null;
+    baseImageId: string | null;
+    baseRef: string | null;
+    lockDigest: string | null;
+    lock: PackageLock | null;
+    summary: PackageLockSummary | null;
+    startedAt: string;
+    finishedAt?: string | null;
+    error?: string | null;
+    log?: string;
+  }): string {
+    const id = randomUUID();
+    this.#db
+      .prepare(
+        `INSERT INTO image_build_records
+           (id, app_id, runner_build_id, trigger, reason, mode, status, result, artifact_key,
+            recipe_version, spec_hash, hash_version, image_ref, image_id, base_digest,
+            base_identity_kind, base_identity_value, base_image_id, base_ref, lock_digest,
+            lock_json, resolved_json, error, log, started_at, finished_at, created_at)
+         VALUES
+           (@id, @app_id, @runner_build_id, 'human', @reason, @mode, @status, @result, @artifact_key,
+            @recipe_version, @spec_hash, @hash_version, @image_ref, @image_id, @base_digest,
+            @identity_kind, @identity_value, @base_image_id, @base_ref, @lock_digest,
+            @lock_json, @resolved_json, @error, @log, @started_at, @finished_at, @created_at)`,
+      )
+      .run({
+        id,
+        app_id: input.appId,
+        runner_build_id: input.runnerBuildId,
+        reason: input.reason,
+        mode: input.mode,
+        status: input.status,
+        result: input.result,
+        artifact_key: input.artifactKey,
+        recipe_version: input.recipeVersion,
+        spec_hash: input.specHash,
+        hash_version: input.hashVersion,
+        image_ref: input.imageRef,
+        image_id: input.imageId ?? null,
+        base_digest: input.baseDigest,
+        identity_kind: input.baseIdentityKind,
+        identity_value: input.baseIdentityValue,
+        base_image_id: input.baseImageId,
+        base_ref: input.baseRef,
+        lock_digest: input.lockDigest,
+        lock_json: input.lock === null ? null : canonicalJson(input.lock),
+        resolved_json: input.summary === null ? null : JSON.stringify(input.summary),
+        error: input.error ?? null,
+        log: boundedHistoryLog(input.log ?? ""),
+        started_at: input.startedAt,
+        finished_at: input.finishedAt ?? null,
+        created_at: new Date().toISOString(),
+      });
+    this.#pruneHistory(input.appId);
+    return id;
+  }
+
+  #finishHistory(
+    runnerBuildId: string | null,
+    appId: string,
+    updates: {
+      status: "ready" | "failed" | "cancelled";
+      result: "built" | "reused" | "failed";
+      imageId?: string | null;
+      imageRef?: string | null;
+      error?: string | null;
+      log?: string;
+    },
+  ): void {
+    if (runnerBuildId === null) return;
+    this.#db
+      .prepare(
+        `UPDATE image_build_records SET
+           status = @status, result = @result,
+           image_id = COALESCE(@image_id, image_id),
+           image_ref = COALESCE(@image_ref, image_ref),
+           error = @error,
+           log = CASE WHEN @log IS NOT NULL AND length(@log) > 0 THEN @log ELSE log END,
+           finished_at = @finished_at
+         WHERE id = (
+           SELECT id FROM image_build_records
+           WHERE runner_build_id = @runner_build_id AND app_id = @app_id
+           ORDER BY created_at DESC LIMIT 1
+         )`,
+      )
+      .run({
+        runner_build_id: runnerBuildId,
+        app_id: appId,
+        status: updates.status,
+        result: updates.result,
+        image_id: updates.imageId ?? null,
+        image_ref: updates.imageRef ?? null,
+        error: updates.error ?? null,
+        log: updates.log === undefined ? null : boundedHistoryLog(updates.log),
+        finished_at: new Date().toISOString(),
+      });
+  }
+
+  #recordPackagesVersion(
+    appId: string,
+    metadata: {
+      imageRef: string;
+      imageId: string;
+      specHash: string | null;
+      baseDigest: string | null;
+      baseRef: string | null;
+      baseKind: "default";
+      hashVersion: number;
+      builtAt: string;
+      artifactKey: string;
+      buildMode: "packages";
+      baseIdentityKind: "manifest" | "image";
+      baseIdentityValue: string;
+      baseImageId: string;
+    },
+  ): void {
+    const createdAt = new Date().toISOString();
+    this.#db
+      .prepare(
+        `INSERT INTO app_image_versions
+           (app_id, image_ref, image_id, spec_hash, base_digest, base_ref, base_kind,
+            hash_version, built_at, created_at, artifact_key, build_mode, base_identity_kind,
+            base_identity_value, base_image_id)
+         VALUES (@app_id, @image_ref, @image_id, @spec_hash, @base_digest, @base_ref, @base_kind,
+           @hash_version, @built_at, @created_at, @artifact_key, @build_mode, @identity_kind,
+           @identity_value, @base_image_id)
+         ON CONFLICT(app_id, image_ref) DO UPDATE SET
+           image_id = excluded.image_id, spec_hash = excluded.spec_hash,
+           base_digest = excluded.base_digest, base_ref = excluded.base_ref,
+           base_kind = excluded.base_kind, hash_version = excluded.hash_version,
+           built_at = excluded.built_at, artifact_key = excluded.artifact_key,
+           build_mode = excluded.build_mode, base_identity_kind = excluded.base_identity_kind,
+           base_identity_value = excluded.base_identity_value,
+           base_image_id = excluded.base_image_id`,
+      )
+      .run({
+        app_id: appId,
+        image_ref: metadata.imageRef,
+        image_id: metadata.imageId,
+        spec_hash: metadata.specHash,
+        base_digest: metadata.baseDigest,
+        base_ref: metadata.baseRef,
+        base_kind: metadata.baseKind,
+        hash_version: metadata.hashVersion,
+        built_at: metadata.builtAt,
+        created_at: createdAt,
+        artifact_key: metadata.artifactKey,
+        build_mode: metadata.buildMode,
+        identity_kind: metadata.baseIdentityKind,
+        identity_value: metadata.baseIdentityValue,
+        base_image_id: metadata.baseImageId,
+      });
+    // Same-mode retention plus running refs; old-mode rows are released when the new mode builds.
+    this.#db
+      .prepare(
+        `DELETE FROM app_image_versions
+         WHERE app_id = ? AND COALESCE(build_mode, 'dockerfile') <> 'packages'
+           AND image_ref NOT IN (
+             SELECT image_ref FROM instances WHERE app_id = ? AND state IN ('running','starting')
+               AND image_ref IS NOT NULL
+           )`,
+      )
+      .run(appId, appId);
+    const keep = new Set(
+      (
+        this.#db
+          .prepare(
+            `SELECT image_ref FROM app_image_versions
+             WHERE app_id = ? ORDER BY created_at DESC, id DESC LIMIT 2`,
+          )
+          .all(appId) as { image_ref: string }[]
+      ).map((row) => row.image_ref),
+    );
+    const running = this.#db
+      .prepare(
+        "SELECT image_ref FROM instances WHERE app_id = ? AND state IN ('running','starting') AND image_ref IS NOT NULL LIMIT 1",
+      )
+      .get(appId) as { image_ref: string } | undefined;
+    if (running !== undefined) keep.add(running.image_ref);
+    if (keep.size === 0) return;
+    const refs = [...keep];
+    const placeholders = refs.map(() => "?").join(", ");
+    this.#db
+      .prepare(
+        `DELETE FROM app_image_versions WHERE app_id = ? AND image_ref NOT IN (${placeholders})`,
+      )
+      .run(appId, ...refs);
   }
 
   /** Refresh the DB from the runner and return the shared state view. */
@@ -815,6 +1607,9 @@ export class ImageService {
     }
 
     const inspection = this.#inspect(app);
+    if (inspection.mode === "packages") {
+      return await this.#checkPackages(app, inspection);
+    }
     const merged = mergeImageMetadata(app, inspection);
     const buildConfigured = inspectionBuildConfigured(inspection);
     this.#db
@@ -863,6 +1658,112 @@ export class ImageService {
     };
   }
 
+  async #checkPackages(app: AppRow, inspection: AppBuildInspection): Promise<AppImageCheckResult> {
+    const baseResult = {
+      appId: app.id,
+      appKey: app.app_key,
+      status: app.image_status,
+      imageRef: app.image_ref,
+      imageHash: app.image_hash,
+      buildConfigured: app.build_configured === 1,
+    };
+    if (inspection.status === "error") {
+      const derivation = await this.#derive(app, inspection);
+      return {
+        ...baseResult,
+        state: derivation.state,
+        notice: inspection.error ?? "package build configuration is invalid",
+        tone: "error",
+      };
+    }
+    const packages = inspection.packages ?? {};
+    const resolvePackages = this.#runner.resolvePackages;
+    if (resolvePackages === undefined) {
+      const derivation = await this.#derive(app, inspection);
+      return {
+        ...baseResult,
+        state: derivation.state,
+        notice: "package resolution is not available on this runner (API 5 required)",
+        tone: "error",
+      };
+    }
+    try {
+      const base = await this.#currentBaseIdentity();
+      const resolved = await resolvePackages.call(this.#runner, {
+        baseImage: this.#defaultImage,
+        baseImageId: base.imageId,
+        baseIdentityKind: base.kind,
+        baseIdentityValue: base.value,
+        recipeVersion: PACKAGES_RECIPE_VERSION,
+        packages,
+      });
+      const lock = normalizePackageLock(resolved.lock);
+      const digest = computeLockDigest(lock);
+      const artifact =
+        app.image_artifact_key === null ? undefined : this.#artifactByKey(app.image_artifact_key);
+      const currentDigest = app.image_lock_digest ?? artifact?.lock_digest ?? null;
+      const now = new Date().toISOString();
+      const warnings = encodeWarnings(inspection.warnings ?? []);
+      if (currentDigest !== null && currentDigest !== digest) {
+        this.#db
+          .prepare(
+            `UPDATE apps SET build_mode = 'packages', image_warnings = @warnings,
+               build_configured = 1, image_pending_lock_digest = @digest,
+               image_pending_lock = @lock, image_pending_lock_checked_at = @checked,
+               image_status = CASE WHEN image_ref IS NOT NULL THEN 'stale' ELSE image_status END
+             WHERE id = @id`,
+          )
+          .run({
+            id: app.id,
+            warnings,
+            digest,
+            lock: canonicalJson(lock),
+            checked: now,
+          });
+        this.invalidateCache();
+        const updated = this.#getApp(app.id);
+        const derivation = await this.#derive(updated, inspection);
+        return {
+          ...baseResult,
+          status: updated.image_status,
+          imageRef: updated.image_ref,
+          imageHash: updated.image_hash,
+          state: derivation.state,
+          notice: "Package lock update available.",
+          tone: "success",
+        };
+      }
+      this.#db
+        .prepare(
+          `UPDATE apps SET build_mode = 'packages', image_warnings = @warnings,
+             build_configured = 1, image_pending_lock_digest = NULL,
+             image_pending_lock = NULL, image_pending_lock_checked_at = NULL
+           WHERE id = @id`,
+        )
+        .run({ id: app.id, warnings });
+      this.invalidateCache();
+      const updated = this.#getApp(app.id);
+      const derivation = await this.#derive(updated, inspection);
+      return {
+        ...baseResult,
+        status: updated.image_status,
+        imageRef: updated.image_ref,
+        imageHash: updated.image_hash,
+        state: derivation.state,
+        notice: "Package lock is up to date.",
+        tone: "success",
+      };
+    } catch (error) {
+      const derivation = await this.#derive(app, inspection);
+      return {
+        ...baseResult,
+        state: derivation.state,
+        notice: boundedErrorMessage(error),
+        tone: "error",
+      };
+    }
+  }
+
   /** Switch the app back to its previous recorded image version. DB-only; the manager owns guards. */
   async rollback(appId: string, appKey?: string): Promise<AppImageRollbackResult> {
     const app = this.#getApp(appId);
@@ -872,51 +1773,126 @@ export class ImageService {
     if (app.image_ref === null) {
       throw new ImageServiceError(409, "application has no current image to roll back", "no_image");
     }
-    const previous = this.#previousVersion(app.id, app.image_ref);
+    const inspection = this.#inspect(app);
+    const mode: BuildMode = app.build_mode ?? inspection.mode ?? "dockerfile";
+    const previous = this.#previousVersionForMode(app.id, app.image_ref, mode);
     if (previous === undefined) {
+      const anyOther = this.#previousVersion(app.id, app.image_ref);
+      if (anyOther !== undefined && (anyOther.build_mode ?? "dockerfile") !== mode) {
+        throw new ImageServiceError(
+          409,
+          "rollback across build modes is not allowed",
+          "rollback_mode_mismatch",
+        );
+      }
       throw new ImageServiceError(
         409,
         "no previous image version is available",
         "no_previous_image",
       );
     }
-    const inspection = this.#inspect(app);
-    const matches = this.#versionHashMatches(previous, inspection);
-    const baseDrift = await this.#versionBaseDrift(previous);
-    const status: AppImageStatus = matches === false || baseDrift === true ? "stale" : "ready";
-    this.#db
-      .prepare(
-        `UPDATE apps SET
-           image_status = @status,
-           image_ref = @image_ref,
-           image_hash = @image_hash,
-           image_base_digest = @image_base_digest,
-           image_base_ref = @image_base_ref,
-           image_base_kind = @image_base_kind,
-           image_hash_version = @image_hash_version,
-           image_built_at = @image_built_at,
-           image_error = NULL,
-           image_build_id = NULL,
-           image_build_ref = NULL,
-           image_build_started_at = NULL,
-           image_build_rejected_ref = NULL
-         WHERE id = @id`,
-      )
-      .run({
-        id: app.id,
-        status,
-        image_ref: previous.image_ref,
-        image_hash: previous.spec_hash,
-        image_base_digest: previous.base_digest,
-        image_base_ref: previous.base_ref,
-        image_base_kind: previous.base_kind,
-        image_hash_version: previous.hash_version,
-        image_built_at: previous.built_at,
-      });
+    if (mode === "packages") {
+      const artifact =
+        previous.artifact_key === null ? undefined : this.#artifactByKey(previous.artifact_key);
+      if (artifact === undefined) {
+        throw new ImageServiceError(
+          409,
+          "package artifact metadata is unavailable",
+          "artifact_image_missing",
+        );
+      }
+      const inspected = await this.#inspectReference(previous.image_ref, app.id);
+      if (
+        inspected === undefined ||
+        !inspected.found ||
+        inspected.imageId !== artifact.image_id ||
+        previous.image_id !== artifact.image_id
+      ) {
+        throw new ImageServiceError(
+          409,
+          "package artifact image is missing or does not match its validated image id",
+          "artifact_image_missing",
+        );
+      }
+      const matches = this.#versionHashMatches(previous, inspection);
+      const baseDrift = await this.#versionBaseDrift(previous);
+      const status: AppImageStatus = matches === false || baseDrift === true ? "stale" : "ready";
+      this.#db
+        .prepare(
+          `UPDATE apps SET
+             image_status = @status, image_ref = @image_ref, image_hash = @image_hash,
+             image_base_digest = @image_base_digest, image_base_ref = @image_base_ref,
+             image_base_kind = @image_base_kind, image_hash_version = @image_hash_version,
+             image_built_at = @image_built_at, image_error = NULL,
+             build_mode = 'packages', image_artifact_key = @artifact_key,
+             image_lock_digest = @lock_digest, image_pending_lock_digest = NULL,
+             image_pending_lock = NULL, image_pending_lock_checked_at = NULL,
+             image_base_identity_kind = @identity_kind,
+             image_base_identity_value = @identity_value,
+             image_base_image_id = @base_image_id,
+             image_build_id = NULL, image_build_ref = NULL, image_build_started_at = NULL,
+             image_build_rejected_ref = NULL
+           WHERE id = @id`,
+        )
+        .run({
+          id: app.id,
+          status,
+          image_ref: previous.image_ref,
+          image_hash: previous.spec_hash,
+          image_base_digest: previous.base_digest,
+          image_base_ref: previous.base_ref,
+          image_base_kind: previous.base_kind,
+          image_hash_version: previous.hash_version,
+          image_built_at: previous.built_at,
+          artifact_key: previous.artifact_key,
+          lock_digest: artifact.lock_digest,
+          identity_kind: artifact.base_identity_kind,
+          identity_value: artifact.base_identity_value,
+          base_image_id: artifact.base_image_id,
+        });
+    } else {
+      if ((previous.build_mode ?? "dockerfile") !== "dockerfile") {
+        throw new ImageServiceError(
+          409,
+          "rollback across build modes is not allowed",
+          "rollback_mode_mismatch",
+        );
+      }
+      const matches = this.#versionHashMatches(previous, inspection);
+      const baseDrift = await this.#versionBaseDrift(previous);
+      const status: AppImageStatus = matches === false || baseDrift === true ? "stale" : "ready";
+      this.#db
+        .prepare(
+          `UPDATE apps SET
+             image_status = @status, image_ref = @image_ref, image_hash = @image_hash,
+             image_base_digest = @image_base_digest, image_base_ref = @image_base_ref,
+             image_base_kind = @image_base_kind, image_hash_version = @image_hash_version,
+             image_built_at = @image_built_at, image_error = NULL,
+             build_mode = 'dockerfile', image_artifact_key = NULL, image_lock_digest = NULL,
+             image_pending_lock_digest = NULL, image_pending_lock = NULL,
+             image_pending_lock_checked_at = NULL,
+             image_build_id = NULL, image_build_ref = NULL, image_build_started_at = NULL,
+             image_build_rejected_ref = NULL
+           WHERE id = @id`,
+        )
+        .run({
+          id: app.id,
+          status,
+          image_ref: previous.image_ref,
+          image_hash: previous.spec_hash,
+          image_base_digest: previous.base_digest,
+          image_base_ref: previous.base_ref,
+          image_base_kind: previous.base_kind,
+          image_hash_version: previous.hash_version,
+          image_built_at: previous.built_at,
+        });
+    }
     this.invalidateCache();
     const updated = this.#getApp(appId);
     const next =
-      updated.image_ref === null ? undefined : this.#previousVersion(updated.id, updated.image_ref);
+      updated.image_ref === null
+        ? undefined
+        : this.#previousVersionForMode(updated.id, updated.image_ref, mode);
     return {
       appId: updated.id,
       appKey: updated.app_key,
@@ -927,16 +1903,155 @@ export class ImageService {
     };
   }
 
+  async history(appId: string): Promise<AppImageHistoryView> {
+    const app = this.#getApp(appId);
+    this.#pruneHistory(app.id);
+    const rows = this.#db
+      .prepare(
+        `SELECT id, runner_build_id, trigger, reason, mode, status, result, artifact_key,
+                image_ref, image_id, base_digest, lock_digest, error, length(log) AS log_bytes,
+                started_at, finished_at, created_at
+         FROM image_build_records WHERE app_id = ?
+         ORDER BY created_at DESC, id DESC LIMIT 50`,
+      )
+      .all(app.id) as Array<Record<string, unknown>>;
+    return {
+      appId: app.id,
+      records: rows.map((row) => ({
+        id: String(row.id),
+        runnerBuildId: typeof row.runner_build_id === "string" ? row.runner_build_id : null,
+        trigger: String(row.trigger),
+        reason: typeof row.reason === "string" ? row.reason : null,
+        mode: row.mode === "packages" ? "packages" : "dockerfile",
+        status: row.status as "building" | "ready" | "failed" | "cancelled",
+        result:
+          row.result === "built" || row.result === "reused" || row.result === "failed"
+            ? row.result
+            : null,
+        artifactKey: typeof row.artifact_key === "string" ? row.artifact_key : null,
+        imageRef: typeof row.image_ref === "string" ? row.image_ref : null,
+        imageId: typeof row.image_id === "string" ? row.image_id : null,
+        baseDigest: typeof row.base_digest === "string" ? row.base_digest : null,
+        lockDigest: typeof row.lock_digest === "string" ? row.lock_digest : null,
+        error: typeof row.error === "string" ? row.error : null,
+        logBytes: typeof row.log_bytes === "number" ? row.log_bytes : 0,
+        startedAt: String(row.started_at),
+        finishedAt: typeof row.finished_at === "string" ? row.finished_at : null,
+        createdAt: String(row.created_at),
+      })),
+    };
+  }
+
+  async historyLog(
+    appId: string,
+    recordId: string,
+  ): Promise<{ log: string; truncated: boolean } | undefined> {
+    this.#getApp(appId);
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(recordId)) return undefined;
+    const row = this.#db
+      .prepare("SELECT log FROM image_build_records WHERE app_id = ? AND id = ?")
+      .get(appId, recordId) as { log?: unknown } | undefined;
+    if (row === undefined) return undefined;
+    const raw = typeof row.log === "string" ? row.log : "";
+    return {
+      log: sanitizeLogs(raw, [this.#hostWorkspace, this.#workspaceRoot]),
+      truncated: raw.includes("[logs truncated]"),
+    };
+  }
+
+  async finishHistoryForApp(appId: string): Promise<void> {
+    this.#db
+      .prepare(
+        `UPDATE image_build_records SET status = 'failed', result = 'failed',
+           error = COALESCE(error, 'build interrupted'),
+           finished_at = COALESCE(finished_at, @now)
+         WHERE app_id = ? AND status = 'building'`,
+      )
+      .run({ appId, now: new Date().toISOString() });
+  }
+
+  #pruneArtifacts(): void {
+    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    this.#db
+      .prepare(
+        `DELETE FROM image_artifacts
+         WHERE artifact_key NOT IN (
+           SELECT artifact_key FROM app_image_versions WHERE artifact_key IS NOT NULL
+           UNION
+           SELECT image_artifact_key FROM apps WHERE image_artifact_key IS NOT NULL
+           UNION
+           SELECT artifact_key FROM image_build_records
+             WHERE artifact_key IS NOT NULL AND created_at >= @cutoff
+         )`,
+      )
+      .run({ cutoff });
+  }
+
+  #pruneHistory(appId: string): void {
+    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    this.#db
+      .prepare("DELETE FROM image_build_records WHERE app_id = ? AND created_at < ?")
+      .run(appId, cutoff);
+    this.#db
+      .prepare(
+        `DELETE FROM image_build_records
+         WHERE app_id = ? AND id NOT IN (
+           SELECT id FROM image_build_records WHERE app_id = ?
+           ORDER BY created_at DESC, id DESC LIMIT 50
+         )`,
+      )
+      .run(appId, appId);
+  }
+
   /** Return the bounded build log tail for the app's current (or last) build. */
   async logs(appId: string): Promise<AppImageLogsView> {
     const app = this.#getApp(appId);
-    let record: RunnerImageRecord;
+    let record: RunnerImageRecord | undefined;
     try {
-      record = await this.#runner.get(appId);
-      if (record.buildId !== null) {
-        const byBuild = await this.#runner.getBuild(record.buildId).catch(() => undefined);
-        if (byBuild !== undefined) {
-          record = byBuild;
+      if (app.build_mode === "packages" || app.image_build_id !== null) {
+        if (app.image_build_id === null) {
+          const row = this.#db
+            .prepare(
+              `SELECT log, runner_build_id FROM image_build_records
+               WHERE app_id = ? ORDER BY created_at DESC LIMIT 1`,
+            )
+            .get(appId) as { log?: unknown; runner_build_id?: unknown } | undefined;
+          return {
+            appId,
+            buildId: typeof row?.runner_build_id === "string" ? row.runner_build_id : null,
+            status: app.image_status,
+            logs: sanitizeLogs(typeof row?.log === "string" ? row.log : "", [
+              this.#hostWorkspace,
+              this.#workspaceRoot,
+            ]),
+            runnerAvailable: true,
+          };
+        }
+        record = await this.#runner.getBuild(app.image_build_id);
+        if (record === undefined) {
+          const row = this.#db
+            .prepare(
+              "SELECT log FROM image_build_records WHERE app_id = ? ORDER BY created_at DESC LIMIT 1",
+            )
+            .get(appId) as { log?: unknown } | undefined;
+          return {
+            appId,
+            buildId: app.image_build_id,
+            status: app.image_status,
+            logs: sanitizeLogs(typeof row?.log === "string" ? row.log : "", [
+              this.#hostWorkspace,
+              this.#workspaceRoot,
+            ]),
+            runnerAvailable: true,
+          };
+        }
+      } else {
+        record = await this.#runner.get(appId);
+        if (record.buildId !== null) {
+          const byBuild = await this.#runner.getBuild(record.buildId).catch(() => undefined);
+          if (byBuild !== undefined) {
+            record = byBuild;
+          }
         }
       }
     } catch (error) {
@@ -953,9 +2068,9 @@ export class ImageService {
     }
     return {
       appId,
-      buildId: record.buildId,
-      status: terminalStatusAsError(record.status),
-      logs: sanitizeLogs(record.logs, [this.#hostWorkspace, this.#workspaceRoot]),
+      buildId: record?.buildId ?? null,
+      status: record === undefined ? app.image_status : terminalStatusAsError(record.status),
+      logs: sanitizeLogs(record?.logs ?? "", [this.#hostWorkspace, this.#workspaceRoot]),
       runnerAvailable: true,
     };
   }
@@ -979,6 +2094,7 @@ export class ImageService {
    * current or rollback images, or any image a running/starting instance is using.
    */
   async gc(): Promise<ImageGcReport> {
+    this.#pruneArtifacts();
     if (this.#runner.gc === undefined) {
       throw new ImageServiceError(503, "image gc is not available", "gc_unavailable");
     }
@@ -1179,6 +2295,12 @@ export class ImageService {
   }
 
   #applyTerminalError(app: AppRow, record: RunnerImageRecord): void {
+    this.#finishHistory(record.buildId, app.id, {
+      status: record.status === "cancelled" ? "cancelled" : "failed",
+      result: "failed",
+      error: boundedErrorMessage(new Error(record.error ?? "image build failed")),
+      log: record.logs,
+    });
     this.#db
       .prepare(
         `UPDATE apps SET image_status = 'error', image_error = @error,
@@ -1230,6 +2352,10 @@ export class ImageService {
   #writeAdoption(app: AppRow, record: RunnerImageRecord): void {
     const imageRef = record.imageRef;
     if (imageRef === null) return;
+    if (record.buildMode === "packages" || record.artifactKey) {
+      this.#writePackagesAdoption(app, record);
+      return;
+    }
     const meta = record.buildId === null ? undefined : this.#builds.get(record.buildId);
     const specHash =
       record.specHash ?? meta?.specHash ?? (app.image_ref === imageRef ? app.image_hash : null);
@@ -1274,6 +2400,119 @@ export class ImageService {
       builtAt,
     });
     this.invalidateCache();
+  }
+
+  #writePackagesAdoption(app: AppRow, record: RunnerImageRecord): void {
+    if (record.buildId === null || record.imageRef === null || record.imageId === null) {
+      this.#finish(app.id, record.buildId);
+      return;
+    }
+    const history = this.#db
+      .prepare(
+        `SELECT * FROM image_build_records
+         WHERE app_id = ? AND runner_build_id = ?
+         ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(app.id, record.buildId) as ImageBuildHistoryRow | undefined;
+    const artifactKey = record.artifactKey ?? history?.artifact_key ?? null;
+    const lock = parseLockJson(history?.lock_json ?? null);
+    if (
+      history === undefined ||
+      artifactKey === null ||
+      lock === null ||
+      history.base_identity_kind === null ||
+      history.base_identity_value === null ||
+      history.base_image_id === null ||
+      history.base_ref === null ||
+      history.lock_digest === null ||
+      history.recipe_version === null ||
+      history.resolved_json === null
+    ) {
+      this.#db
+        .prepare(
+          `UPDATE apps SET image_status = 'error', image_error = @error,
+             image_build_id = NULL, image_build_ref = NULL, image_build_started_at = NULL
+           WHERE id = @id`,
+        )
+        .run({
+          id: app.id,
+          error: "package build metadata is incomplete; retry the build",
+        });
+      this.#finishHistory(record.buildId, app.id, {
+        status: "failed",
+        result: "failed",
+        error: "package build metadata is incomplete; retry the build",
+        log: record.logs,
+      });
+      this.#finish(app.id, record.buildId);
+      return;
+    }
+    const now = new Date().toISOString();
+    const builtAt = record.updatedAt ?? now;
+    this.#db
+      .prepare(
+        `INSERT INTO image_artifacts
+           (artifact_key, recipe_version, image_ref, image_id, base_identity_kind,
+            base_identity_value, base_image_id, base_ref, base_digest, lock_digest, lock_json,
+            resolved_json, built_at, validated_at, origin_app_id, created_at)
+         VALUES
+           (@artifact_key, @recipe_version, @image_ref, @image_id, @base_identity_kind,
+            @base_identity_value, @base_image_id, @base_ref, @base_digest, @lock_digest,
+            @lock_json, @resolved_json, @built_at, @validated_at, @origin_app_id, @created_at)
+         ON CONFLICT(artifact_key) DO UPDATE SET
+           image_ref = excluded.image_ref, image_id = excluded.image_id,
+           recipe_version = excluded.recipe_version, base_identity_kind = excluded.base_identity_kind,
+           base_identity_value = excluded.base_identity_value,
+           base_image_id = excluded.base_image_id, base_ref = excluded.base_ref,
+           base_digest = excluded.base_digest, lock_digest = excluded.lock_digest,
+           lock_json = excluded.lock_json, resolved_json = excluded.resolved_json,
+           built_at = excluded.built_at, validated_at = excluded.validated_at,
+           origin_app_id = COALESCE(image_artifacts.origin_app_id, excluded.origin_app_id)`,
+      )
+      .run({
+        artifact_key: artifactKey,
+        recipe_version: history.recipe_version,
+        image_ref: record.imageRef,
+        image_id: record.imageId,
+        base_identity_kind: history.base_identity_kind,
+        base_identity_value: history.base_identity_value,
+        base_image_id: history.base_image_id,
+        base_ref: history.base_ref,
+        base_digest: history.base_digest,
+        lock_digest: history.lock_digest,
+        lock_json: history.lock_json ?? canonicalJson(lock),
+        resolved_json: history.resolved_json,
+        built_at: history.started_at,
+        validated_at: builtAt,
+        origin_app_id: app.id,
+        created_at: history.created_at,
+      });
+    const artifact = this.#artifactByKey(artifactKey);
+    if (artifact === undefined) {
+      this.#finish(app.id, record.buildId);
+      return;
+    }
+    const current = this.#inspect(app);
+    const inspection: AppBuildInspection = {
+      ...current,
+      mode: "packages",
+      specHash: history.spec_hash ?? current.specHash,
+      warnings: parseWarnings(app.image_warnings),
+    };
+    this.#attachPackagesArtifact(app, artifact, inspection, {
+      reason: history.reason ?? "build",
+      result: history.result === "reused" ? "reused" : "built",
+      specHash: history.spec_hash,
+    });
+    this.#finishHistory(record.buildId, app.id, {
+      status: "ready",
+      result: history.result === "reused" ? "reused" : "built",
+      imageId: record.imageId,
+      imageRef: record.imageRef,
+      error: null,
+      log: record.logs,
+    });
+    this.#finish(app.id, record.buildId);
   }
 
   #applyLegacyRecord(app: AppRow, record: RunnerImageRecord): AppRow | null {
@@ -1359,9 +2598,9 @@ export class ImageService {
         .prepare(
           `INSERT INTO app_image_versions
              (app_id, image_ref, image_id, spec_hash, base_digest, base_ref, base_kind,
-              hash_version, built_at, created_at)
+              hash_version, built_at, created_at, build_mode)
            VALUES (@app_id, @image_ref, @image_id, @spec_hash, @base_digest, @base_ref, @base_kind,
-             @hash_version, @built_at, @created_at)
+             @hash_version, @built_at, @created_at, 'dockerfile')
            ON CONFLICT(app_id, image_ref) DO UPDATE SET
              image_id = excluded.image_id,
              spec_hash = excluded.spec_hash,
@@ -1369,7 +2608,8 @@ export class ImageService {
              base_ref = excluded.base_ref,
              base_kind = excluded.base_kind,
              hash_version = excluded.hash_version,
-             built_at = excluded.built_at`,
+             built_at = excluded.built_at,
+             build_mode = 'dockerfile'`,
         )
         .run({
           app_id: appId,
@@ -1383,6 +2623,16 @@ export class ImageService {
           built_at: metadata.builtAt,
           created_at: createdAt,
         });
+      this.#db
+        .prepare(
+          `DELETE FROM app_image_versions
+           WHERE app_id = ? AND build_mode = 'packages'
+             AND image_ref NOT IN (
+               SELECT image_ref FROM instances WHERE app_id = ? AND state IN ('running','starting')
+                 AND image_ref IS NOT NULL
+             )`,
+        )
+        .run(appId, appId);
       const keep = new Set(
         (
           this.#db
@@ -1421,7 +2671,8 @@ export class ImageService {
     return this.#db
       .prepare(
         `SELECT image_ref, image_id, spec_hash, base_digest, base_ref, base_kind, hash_version,
-                built_at, created_at
+                built_at, created_at, artifact_key, build_mode, base_identity_kind,
+                base_identity_value, base_image_id
          FROM app_image_versions WHERE app_id = ? AND image_ref = ?`,
       )
       .get(appId, imageRef) as AppImageVersionRow | undefined;
@@ -1431,7 +2682,8 @@ export class ImageService {
     return this.#db
       .prepare(
         `SELECT image_ref, image_id, spec_hash, base_digest, base_ref, base_kind, hash_version,
-                built_at, created_at
+                built_at, created_at, artifact_key, build_mode, base_identity_kind,
+                base_identity_value, base_image_id
          FROM app_image_versions
          WHERE app_id = ? AND image_ref <> ?
          ORDER BY created_at DESC, id DESC LIMIT 1`,
@@ -1442,6 +2694,11 @@ export class ImageService {
   #versionHashMatches(version: AppImageVersionRow, inspection: AppBuildInspection): boolean | null {
     if (version.spec_hash === null || inspection.specHash === null) return null;
     const hashVersion = version.hash_version ?? 1;
+    if (hashVersion === PACKAGES_BUILD_SPEC_HASH_VERSION) {
+      if (inspection.mode !== "packages") return false;
+      return version.spec_hash === inspection.specHash;
+    }
+    if (inspection.mode !== "dockerfile") return false;
     if (hashVersion === BUILD_SPEC_HASH_VERSION) {
       return version.spec_hash === inspection.specHash;
     }
@@ -1474,6 +2731,12 @@ export class ImageService {
     if (app.image_ref === null) return false;
     if (app.image_hash === null || inspection.specHash === null) return null;
     const version = app.image_hash_version ?? 1;
+    if (inspection.mode === "packages") {
+      if (version !== PACKAGES_BUILD_SPEC_HASH_VERSION) return true;
+      return app.image_hash !== inspection.specHash;
+    }
+    if (version === PACKAGES_BUILD_SPEC_HASH_VERSION) return true;
+    if (inspection.mode !== "dockerfile") return true;
     if (version === BUILD_SPEC_HASH_VERSION) {
       return app.image_hash !== inspection.specHash;
     }
@@ -1502,6 +2765,26 @@ export class ImageService {
     return recomputed !== app.image_hash;
   }
 
+  async #packagesBaseDrift(app: AppRow): Promise<boolean | null> {
+    if (app.image_ref === null) return false;
+    const version = this.#versionByRef(app.id, app.image_ref);
+    const artifactKey = version?.artifact_key ?? app.image_artifact_key;
+    if (artifactKey === null || artifactKey === undefined) return null;
+    const artifact = this.#artifactByKey(artifactKey);
+    if (artifact === undefined) return null;
+    const inspected = await this.#inspectReference(this.#defaultImage);
+    if (inspected === undefined || !inspected.found) return null;
+    const current = resolveCanonicalBaseIdentity({
+      imageId: inspected.imageId,
+      repoDigests: inspected.repoDigests,
+      resolvedDigest: inspected.resolvedDigest,
+    });
+    if (current === null) return null;
+    return (
+      current.kind !== artifact.base_identity_kind || current.value !== artifact.base_identity_value
+    );
+  }
+
   #currentBaseReference(app: AppRow): string | null {
     if (app.image_base_kind === "default") return this.#defaultImage;
     if (app.image_base_kind === "base") return this.#baseImage ?? null;
@@ -1520,6 +2803,24 @@ export class ImageService {
   }
 
   #versionBaseDrift(version: AppImageVersionRow): Promise<boolean | null> {
+    if (version.build_mode === "packages") {
+      if (version.base_identity_kind === null || version.base_identity_value === null) {
+        return Promise.resolve(null);
+      }
+      return this.#inspectReference(this.#defaultImage).then((inspected) => {
+        if (inspected === undefined || !inspected.found) return null;
+        const current = resolveCanonicalBaseIdentity({
+          imageId: inspected.imageId,
+          repoDigests: inspected.repoDigests,
+          resolvedDigest: inspected.resolvedDigest,
+        });
+        if (current === null) return null;
+        return (
+          current.kind !== version.base_identity_kind ||
+          current.value !== version.base_identity_value
+        );
+      });
+    }
     if (!isDigest(version.base_digest)) return Promise.resolve(null);
     let reference: string | null = null;
     if (version.base_kind === "default") reference = this.#defaultImage;
@@ -1572,8 +2873,19 @@ export class ImageService {
     const running = app.instance_state === "running" || app.instance_state === "starting";
     const appliedImageId = running ? app.applied_image_id : null;
     const hashVersion = buildConfigured ? (app.image_hash_version ?? 1) : null;
-    const hashDrift = buildConfigured ? this.#hashDrift(app, inspection) : null;
-    const baseDrift = buildConfigured ? await this.#baseDrift(app) : null;
+    const artifact =
+      app.image_artifact_key === null ? undefined : this.#artifactByKey(app.image_artifact_key);
+    const pendingLockDrift =
+      inspection.mode === "packages" &&
+      app.image_pending_lock_digest !== null &&
+      app.image_pending_lock_digest !== (artifact?.lock_digest ?? app.image_lock_digest);
+    const rawHashDrift = buildConfigured ? this.#hashDrift(app, inspection) : null;
+    const hashDrift = pendingLockDrift ? true : rawHashDrift;
+    const baseDrift = buildConfigured
+      ? inspection.mode === "packages"
+        ? await this.#packagesBaseDrift(app)
+        : await this.#baseDrift(app)
+      : null;
     const currentBaseReference = buildConfigured ? this.#currentBaseReference(app) : null;
     const currentBaseDigest =
       currentBaseReference === null ? null : await this.#currentDigest(currentBaseReference);
@@ -1663,7 +2975,8 @@ export class ImageService {
   #persistBuildConfigFailure(app: AppRow, inspection: AppBuildInspection): void {
     this.#db
       .prepare(
-        `UPDATE apps SET image_status = 'error', image_error = @error, build_configured = 1
+        `UPDATE apps SET image_status = 'error', image_error = @error, build_configured = 1,
+           build_mode = @mode, image_warnings = @warnings
          WHERE id = @id`,
       )
       .run({
@@ -1672,6 +2985,8 @@ export class ImageService {
           inspection.error === null
             ? "image build configuration is invalid"
             : boundedErrorMessage(new Error(inspection.error)),
+        mode: inspection.mode ?? "dockerfile",
+        warnings: encodeWarnings(inspection.warnings ?? []),
       });
   }
 
@@ -1717,6 +3032,9 @@ export class ImageService {
       return {
         status: "error",
         error: boundedErrorMessage(error),
+        buildConfigured: true,
+        mode: "dockerfile",
+        warnings: [],
         dockerfile: null,
         relativeDockerfile: null,
         args: {},
@@ -1757,6 +3075,10 @@ export class ImageService {
                 a.build_configured, a.image_base_ref, a.image_base_kind, a.image_hash_version,
                 a.image_build_id, a.image_build_ref, a.image_build_started_at,
                 a.image_build_rejected_ref,
+                a.build_mode, a.image_warnings, a.image_artifact_key, a.image_lock_digest,
+                a.image_pending_lock_digest, a.image_pending_lock,
+                a.image_pending_lock_checked_at, a.image_base_identity_kind,
+                a.image_base_identity_value, a.image_base_image_id,
                 a.deleting, p.deleting AS project_deleting, p.root_path,
                 i.state AS instance_state, i.applied_image_id
          FROM apps a
@@ -1778,13 +3100,15 @@ export class ImageService {
   ): AppImageStatusView {
     const previous =
       app.image_ref === null ? undefined : this.#previousVersion(app.id, app.image_ref);
+    const currentVersion =
+      app.image_ref === null ? undefined : this.#versionByRef(app.id, app.image_ref);
     const latest = extra.latest;
     return {
       appId: app.id,
       appKey: app.app_key,
       status: app.image_status,
       imageRef: app.image_ref,
-      imageId: latest?.imageId ?? null,
+      imageId: latest?.imageId ?? currentVersion?.image_id ?? null,
       buildId: latest?.buildId ?? null,
       hash: app.image_hash,
       currentHash: inspection.specHash,
@@ -1811,7 +3135,166 @@ export class ImageService {
       selectedImage: extra.derivation.selectedImage,
       imageBuildId: app.image_build_id,
       latestBuildImageId: latest?.imageId ?? null,
+      ...this.#packagesView(app, inspection, extra.derivation),
     };
+  }
+
+  #packagesView(
+    app: AppRow,
+    inspection: AppBuildInspection,
+    derivation: Derivation,
+  ): Pick<
+    AppImageStatusView,
+    | "mode"
+    | "warnings"
+    | "packages"
+    | "lock"
+    | "artifact"
+    | "pendingLock"
+    | "driftReasons"
+    | "stages"
+  > {
+    const mode: BuildMode = app.build_mode ?? inspection.mode ?? "none";
+    const warnings = parseWarnings(app.image_warnings ?? null);
+    const packages = mode === "packages" ? (inspection.packages ?? null) : null;
+    const currentVersion =
+      app.image_ref === null ? undefined : this.#versionByRef(app.id, app.image_ref);
+    const artifactKey = app.image_artifact_key ?? currentVersion?.artifact_key ?? null;
+    const artifact = artifactKey === null ? undefined : this.#artifactByKey(artifactKey);
+    let lock: AppImageStatusView["lock"] = null;
+    let artifactView: AppImageStatusView["artifact"] = null;
+    if (artifact !== undefined) {
+      const summary = parseSummary(artifact.resolved_json);
+      lock = { digest: artifact.lock_digest, summary };
+      const shared = this.#db
+        .prepare(
+          "SELECT COUNT(DISTINCT app_id) AS count FROM app_image_versions WHERE artifact_key = ?",
+        )
+        .get(artifact.artifact_key) as { count?: number } | undefined;
+      artifactView = {
+        key: artifact.artifact_key,
+        ref: artifact.image_ref,
+        sharedBy: typeof shared?.count === "number" && shared.count > 0 ? shared.count : 1,
+        reused: false,
+      };
+    }
+    const pendingDigest =
+      app.image_pending_lock_digest !== null && app.image_pending_lock_digest !== undefined
+        ? app.image_pending_lock_digest
+        : null;
+    let pendingLock: AppImageStatusView["pendingLock"] = null;
+    if (pendingDigest !== null) {
+      const pendingLockObj = parseLockJson(app.image_pending_lock ?? null);
+      pendingLock = {
+        digest: pendingDigest,
+        summary:
+          pendingLockObj !== null && packages !== null
+            ? summarizePackageLock(pendingLockObj, packages)
+            : null,
+        checkedAt: app.image_pending_lock_checked_at ?? null,
+      };
+    }
+    const driftReasons: AppImageStatusView["driftReasons"] = [];
+    if (derivation.hashDrift === true) {
+      driftReasons.push(mode === "dockerfile" ? "dockerfile" : "manifest");
+    }
+    if (derivation.baseDrift === true) driftReasons.push("base");
+    if (
+      pendingDigest !== null &&
+      artifact !== undefined &&
+      pendingDigest !== artifact.lock_digest
+    ) {
+      driftReasons.push("packages");
+    }
+    const state = derivation.state;
+    const isBuilding = state === "building";
+    const artifactExists = artifact !== undefined;
+    const stages: AppImageStatusView["stages"] =
+      mode === "packages"
+        ? [
+            {
+              id: "inputs",
+              state: isBuilding ? "done" : artifactExists || packages !== null ? "done" : "pending",
+              detail:
+                packages === null
+                  ? "build.packages"
+                  : `${(packages.npm?.length ?? 0) + (packages.pip?.length ?? 0)} requirements`,
+            },
+            {
+              id: "resolve",
+              state:
+                artifactExists || pendingDigest !== null
+                  ? "done"
+                  : isBuilding
+                    ? "active"
+                    : "pending",
+              detail: lock?.digest ?? pendingDigest ?? "not resolved",
+            },
+            {
+              id: "build",
+              state: artifactExists
+                ? "done"
+                : state === "build_error"
+                  ? "failed"
+                  : isBuilding
+                    ? "active"
+                    : "pending",
+              detail: artifact?.image_ref ?? "pending",
+            },
+            {
+              id: "validate",
+              state: artifactExists ? "done" : isBuilding ? "pending" : "pending",
+              detail: artifactExists ? "contract validated" : "pending",
+            },
+            {
+              id: "apply",
+              state:
+                state === "build_error"
+                  ? "failed"
+                  : artifactExists && state !== "building"
+                    ? "done"
+                    : "pending",
+              detail: artifactExists ? "applied explicitly" : "pending",
+            },
+          ]
+        : [];
+    return {
+      mode,
+      warnings,
+      packages,
+      lock,
+      artifact: artifactView,
+      pendingLock,
+      driftReasons,
+      stages,
+    };
+  }
+
+  #artifactByKey(key: string): ImageArtifactRow | undefined {
+    return this.#db.prepare("SELECT * FROM image_artifacts WHERE artifact_key = ?").get(key) as
+      | ImageArtifactRow
+      | undefined;
+  }
+
+  #previousVersionForMode(
+    appId: string,
+    currentRef: string,
+    mode: BuildMode,
+  ): AppImageVersionRow | undefined {
+    const modeClause =
+      mode === "packages"
+        ? "build_mode = 'packages'"
+        : "COALESCE(build_mode, 'dockerfile') = 'dockerfile'";
+    return this.#db
+      .prepare(
+        `SELECT image_ref, image_id, spec_hash, base_digest, base_ref, base_kind, hash_version,
+                built_at, created_at, artifact_key, build_mode, base_identity_kind,
+                base_identity_value, base_image_id
+         FROM app_image_versions
+         WHERE app_id = ? AND image_ref <> ? AND ${modeClause}
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+      )
+      .get(appId, currentRef) as AppImageVersionRow | undefined;
   }
 }
 
@@ -1885,4 +3368,69 @@ export function sanitizeLogs(text: string, roots: readonly string[]): string {
     return cleaned;
   }
   return `[logs truncated]\n${bytes.subarray(bytes.length - MAX_LOG_BYTES).toString("utf8")}`;
+}
+
+function parseWarnings(raw: string | null): BuildWarning[] {
+  if (raw === null || raw.length === 0) return [];
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value)) return [];
+    return value
+      .flatMap((entry): BuildWarning[] => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const record = entry as Record<string, unknown>;
+        if (
+          (record.code === "PACKAGES_IGNORED_BY_DOCKERFILE" ||
+            record.code === "UNKNOWN_PACKAGE_MANAGER") &&
+          typeof record.message === "string"
+        ) {
+          return [{ code: record.code, message: record.message.slice(0, 500) }];
+        }
+        return [];
+      })
+      .slice(0, 32);
+  } catch {
+    return [];
+  }
+}
+
+function encodeWarnings(warnings: readonly BuildWarning[]): string | null {
+  return warnings.length === 0 ? null : JSON.stringify(warnings.slice(0, 32));
+}
+
+function parseLockJson(raw: string | null): PackageLock | null {
+  if (raw === null || raw.length === 0) return null;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    return normalizePackageLock(value);
+  } catch {
+    return null;
+  }
+}
+
+function parseSummary(raw: string | null): PackageLockSummary | null {
+  if (raw === null || raw.length === 0) return null;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const record = value as Record<string, unknown>;
+    if (!Array.isArray(record.entries)) return null;
+    return {
+      entries: record.entries as LockEntrySummary[],
+      direct: typeof record.direct === "number" ? record.direct : 0,
+      transitive: typeof record.transitive === "number" ? record.transitive : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function boundedHistoryLog(text: string): string {
+  const max = 128 * 1024;
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= max) return text;
+  const prefix = "[logs truncated]\n";
+  const tail = bytes.subarray(bytes.length - (max - Buffer.byteLength(prefix)));
+  return `${prefix}${tail.toString("utf8")}`;
 }

@@ -507,20 +507,19 @@ test("drives the custom image matrix through build, logs, poll, and rollback", a
   await expect(toast(page, "Image build started.")).toBeVisible();
   await expect(page.locator("#image-status")).toContainText("Building");
   await expect(page.locator("#image-build")).toBeDisabled();
-  await expect(page.locator("#image-logs-details")).toHaveAttribute("open", "");
-  await expect(page.locator("#image-logs")).toContainText("Building fixture image", {
+  await page.locator("#image-full-log").click();
+  await expect(page.locator("#image-log-dialog")).toBeVisible();
+  await expect(page.locator("#image-log-dialog-content")).toContainText("Building fixture image", {
     timeout: 10_000,
   });
 
   await expect(page.locator("#image-status")).toContainText("Built", { timeout: 15_000 });
   await expect(page.locator("#image-ref")).toHaveText("hanse-beta:rebuilt");
-  await page.locator("#image-refresh").click();
-  await expect(page.locator("#image-logs")).toContainText("Build complete.");
-
-  if (!(await page.locator("#image-details").getAttribute("open"))) {
-    await page.locator("#image-details > summary").click();
-  }
-  await page.locator("#image-rollback").click();
+  await expect(page.locator("#image-log-dialog-content")).toContainText("Build complete.");
+  await page.locator("#image-log-dialog .dialog-close").click();
+  await page.locator("#image-history-button").click();
+  await expect(page.locator("#image-history-dialog")).toBeVisible();
+  await page.locator("#image-history-dialog .image-history__row .btn-secondary").first().click();
   await expect(page.locator("#image-rollback-dialog")).toBeVisible();
   await expect(page.locator("#image-rollback-dialog")).toContainText("hanse-beta:broken");
   await page.locator("#image-rollback-confirm").click();

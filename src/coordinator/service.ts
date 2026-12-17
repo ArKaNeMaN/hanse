@@ -3,6 +3,7 @@ import { AuthError } from "../identity/auth.js";
 import type { Principal } from "../identity/principals.js";
 import { isMasterProject } from "../master/constants.js";
 import { notificationEvents } from "../notifications/events.js";
+import type { BuildMode, BuildWarning, PackageLock } from "../packages/types.js";
 import type { RegisteredApp } from "../registry/index.js";
 import { recordEvent } from "../store/events.js";
 import type { SqliteDatabase } from "../store/index.js";
@@ -199,6 +200,10 @@ export class CoordinatorService {
                 a.image_base_ref, a.image_base_kind, a.image_hash_version,
                 a.image_build_id, a.image_build_ref, a.image_build_started_at,
                 a.image_build_rejected_ref,
+                a.build_mode, a.image_warnings, a.image_artifact_key, a.image_lock_digest,
+                a.image_pending_lock_digest, a.image_pending_lock,
+                a.image_pending_lock_checked_at, a.image_base_identity_kind,
+                a.image_base_identity_value, a.image_base_image_id,
                 (SELECT v.image_ref FROM app_image_versions v
                   WHERE v.app_id = a.id AND a.image_ref IS NOT NULL
                     AND v.image_ref <> a.image_ref
@@ -231,6 +236,16 @@ export class CoordinatorService {
       image_build_ref: string | null;
       image_build_started_at: string | null;
       image_build_rejected_ref: string | null;
+      build_mode: BuildMode | null;
+      image_warnings: string | null;
+      image_artifact_key: string | null;
+      image_lock_digest: string | null;
+      image_pending_lock_digest: string | null;
+      image_pending_lock: string | null;
+      image_pending_lock_checked_at: string | null;
+      image_base_identity_kind: "manifest" | "image" | null;
+      image_base_identity_value: string | null;
+      image_base_image_id: string | null;
       image_rollback_ref: string | null;
       image_rollback_built_at: string | null;
     }[];
@@ -257,6 +272,16 @@ export class CoordinatorService {
       imageBuildRejectedRef: row.image_build_rejected_ref,
       imageRollbackRef: row.image_rollback_ref,
       imageRollbackBuiltAt: row.image_rollback_built_at,
+      buildMode: row.build_mode ?? "none",
+      imageWarnings: parseAppWarnings(row.image_warnings),
+      imageArtifactKey: row.image_artifact_key,
+      imageLockDigest: row.image_lock_digest,
+      imagePendingLockDigest: row.image_pending_lock_digest,
+      imagePendingLock: parseAppLock(row.image_pending_lock),
+      imagePendingLockCheckedAt: row.image_pending_lock_checked_at,
+      imageBaseIdentityKind: row.image_base_identity_kind,
+      imageBaseIdentityValue: row.image_base_identity_value,
+      imageBaseImageId: row.image_base_image_id,
       buildDockerfile: null,
       buildConfigured: row.build_configured === 1,
       buildArgs: {},
@@ -732,5 +757,38 @@ export class CoordinatorService {
       .prepare("SELECT id FROM apps WHERE project_id = ? AND app_key = ?")
       .get(this.#projectId, appKey) as { id: string } | undefined;
     return row?.id;
+  }
+}
+
+function parseAppWarnings(raw: string | null): BuildWarning[] {
+  if (raw === null || raw.length === 0) return [];
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((entry): BuildWarning[] => {
+      if (typeof entry !== "object" || entry === null) return [];
+      const record = entry as Record<string, unknown>;
+      if (
+        (record.code === "PACKAGES_IGNORED_BY_DOCKERFILE" ||
+          record.code === "UNKNOWN_PACKAGE_MANAGER") &&
+        typeof record.message === "string"
+      ) {
+        return [{ code: record.code, message: record.message }];
+      }
+      return [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function parseAppLock(raw: string | null): PackageLock | null {
+  if (raw === null || raw.length === 0) return null;
+  try {
+    const value = JSON.parse(raw) as unknown;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    return value as PackageLock;
+  } catch {
+    return null;
   }
 }

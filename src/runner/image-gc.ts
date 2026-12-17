@@ -21,6 +21,7 @@ const MAX_REFERENCE_LENGTH = 255;
 const MAX_GC_IMAGES = 200;
 const MAX_REPORT_ENTRIES = 100;
 const DEFAULT_GC_TIMEOUT_MS = 60_000;
+const MANAGED_IMAGE_PREFIXES = ["hanse-app-", "hanse-artifact-"] as const;
 const MANAGED_IMAGE_PREFIX = "hanse-app-";
 const MANAGED_IMAGE_LABEL = "hanse.app.id";
 const IMAGE_REFERENCE = /^[A-Za-z0-9][A-Za-z0-9_.:/@+-]*$/;
@@ -269,7 +270,7 @@ export class ImageGcService {
         addSkipped(report, reference, "protected");
         continue;
       }
-      if (tags.some((tag) => !tag.startsWith(MANAGED_IMAGE_PREFIX))) {
+      if (tags.some((tag) => !MANAGED_IMAGE_PREFIXES.some((prefix) => tag.startsWith(prefix)))) {
         addSkipped(report, reference, "shared_tag");
         continue;
       }
@@ -451,7 +452,7 @@ export class ImageGcService {
         addSkipped(report, reference, "protected");
         continue;
       }
-      if (tags.some((tag) => !tag.startsWith(MANAGED_IMAGE_PREFIX))) {
+      if (tags.some((tag) => !MANAGED_IMAGE_PREFIXES.some((prefix) => tag.startsWith(prefix)))) {
         addSkipped(report, reference, "shared_tag");
         continue;
       }
@@ -558,7 +559,8 @@ function isSafeReference(value: string): boolean {
 
 function isManagedImage(image: DockerImageUsage): boolean {
   const tags = imageTags(image);
-  if (tags.some((tag) => tag.startsWith(MANAGED_IMAGE_PREFIX))) return true;
+  if (tags.some((tag) => MANAGED_IMAGE_PREFIXES.some((prefix) => tag.startsWith(prefix))))
+    return true;
   return imageLabel(image, tags) !== undefined;
 }
 

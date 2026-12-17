@@ -157,7 +157,7 @@ describe("AppImagePanel", () => {
     expect(wrapper.get("#image-build").text()).toContain("Building…");
     expect(wrapper.get("#image-build").attributes("disabled")).toBeDefined();
     expect(wrapper.get("#image-build").attributes("aria-busy")).toBe("true");
-    expect(wrapper.get("#image-logs-details").attributes("open")).toBeDefined();
+    expect(wrapper.find("#image-logs-details").exists()).toBe(false);
     expect(onLogsOpen).toHaveBeenCalledWith(true);
   });
 
@@ -227,18 +227,17 @@ describe("AppImagePanel", () => {
     expect(wrapper.get("#image-status").text()).toContain("Restart required");
   });
 
-  it("emits build, refresh, rollback, and logs events", async () => {
+  it("emits build and refresh events and opens the full-log dialog", async () => {
     const onBuild = vi.fn();
     const onRefresh = vi.fn();
-    const onRollback = vi.fn();
     const onRefreshLogs = vi.fn();
     const wrapper = mount(AppImagePanel, {
       props: {
         image: image(),
         live: live(),
+        logs: "Step 1/2: fixture build\n",
         onBuild,
         onRefresh,
-        onRollback,
         onRefreshLogs,
       },
     });
@@ -249,15 +248,9 @@ describe("AppImagePanel", () => {
     await wrapper.get("#image-refresh").trigger("click");
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
-    await wrapper.get("#image-details summary").trigger("click");
-    await wrapper.get("#image-rollback").trigger("click");
-    expect(wrapper.get("#image-rollback-dialog").attributes("open")).toBeDefined();
-    await wrapper.get("#image-rollback-confirm").trigger("click");
-    expect(onRollback).toHaveBeenCalledTimes(1);
-
-    const logs = wrapper.get("#image-logs-details");
-    (logs.element as HTMLDetailsElement).open = true;
-    await logs.trigger("toggle");
+    await wrapper.get("#image-full-log").trigger("click");
+    expect(wrapper.get("#image-log-dialog").attributes("open")).toBeDefined();
+    expect(wrapper.get("#image-log-dialog-content").text()).toContain("Step 1/2: fixture build");
     expect(onRefreshLogs).toHaveBeenCalledTimes(1);
   });
 
@@ -273,11 +266,71 @@ describe("AppImagePanel", () => {
     });
 
     expect(wrapper.get("#image-error").text()).toContain("docker build failed");
-    expect(wrapper.get("#image-logs").text()).toContain("Step 1/2: fixture build");
     expect(wrapper.get("#image-notice").text()).toContain("Restart the agent");
+    await wrapper.get("#image-full-log").trigger("click");
+    expect(wrapper.get("#image-log-dialog-content").text()).toContain("Step 1/2: fixture build");
     expect(wrapper.find("style").exists()).toBe(false);
     expect(wrapper.html()).not.toContain("images.js");
     expect(wrapper.html()).not.toContain("git.js");
     expect(wrapper.html()).not.toContain("ssh.js");
+  });
+
+  it("renders package mode warnings, shared artifact, stages, and lock ledger", () => {
+    const wrapper = mount(AppImagePanel, {
+      props: {
+        image: image({
+          mode: "packages",
+          warnings: [
+            {
+              code: "PACKAGES_IGNORED_BY_DOCKERFILE",
+              message: "build.packages ignored: Dockerfile is active.",
+            },
+          ],
+          packages: { npm: ["@acme/tool@~1.0.0"], pip: ["schema>=2"] },
+          lock: {
+            digest: "9c1d4a2e11111111",
+            summary: {
+              entries: [
+                {
+                  manager: "npm",
+                  name: "@acme/tool",
+                  requested: "~1.0.0",
+                  version: "1.0.2",
+                  source: "registry",
+                },
+                {
+                  manager: "pip",
+                  name: "schema",
+                  requested: ">=2",
+                  version: "2.4.1",
+                  source: "git",
+                  commit: "4f2a9c1",
+                  subdirectory: "python",
+                },
+              ],
+              direct: 2,
+              transitive: 4,
+            },
+          },
+          artifact: { key: "a".repeat(64), ref: "hanse-artifact-aaaa", sharedBy: 3, reused: true },
+          stages: [
+            { id: "inputs", state: "done", detail: "2 requirements" },
+            { id: "resolve", state: "done", detail: "9c1d4a2e" },
+            { id: "build", state: "active", detail: "pending" },
+            { id: "validate", state: "pending", detail: "pending" },
+            { id: "apply", state: "pending", detail: "pending" },
+          ],
+        }),
+        live: live({ mode: "packages" }),
+      },
+    });
+    const text = wrapper.get("#image-panel").text();
+    expect(text).toContain("Packages");
+    expect(text).toContain("build.packages ignored");
+    expect(text).toContain("Shared ×3");
+    expect(wrapper.find("#image-stages").exists()).toBe(true);
+    expect(wrapper.get("#image-lock").text()).toContain("@acme/tool");
+    expect(wrapper.get("#image-lock").text()).toContain("2.4.1");
+    expect(wrapper.get("#image-lock").text()).toContain("4f2a9c1");
   });
 });

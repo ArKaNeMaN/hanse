@@ -48,8 +48,8 @@ describe("hanse migrate", () => {
     expect(code).toBe(0);
     const report = JSON.parse(lines.join("\n")) as Record<string, unknown>;
     expect(report).toMatchObject({
-      current: 30,
-      target: 30,
+      current: 31,
+      target: 31,
       pending: [],
       pendingCount: 0,
       backwardCompatible: true,
@@ -68,12 +68,12 @@ describe("hanse migrate", () => {
     const report = JSON.parse(lines.join("\n")) as Record<string, unknown>;
     expect(report).toMatchObject({
       current: 0,
-      target: 30,
-      pendingCount: 30,
+      target: 31,
+      pendingCount: 31,
       backwardCompatible: false,
       requiresExclusive: true,
     });
-    expect((report.pending as unknown[]).length).toBe(30);
+    expect((report.pending as unknown[]).length).toBe(31);
   });
 
   it("returns exit 20 for a database newer than the binary", async () => {
@@ -103,7 +103,7 @@ describe("hanse migrate", () => {
     const { lines, io } = collector();
     const code = await runCli(["migrate", "--online", "--db", file, "--json"], io);
     expect(code).toBe(0);
-    expect(JSON.parse(lines.join("\n"))).toMatchObject({ applied: 1, current: 30, target: 30 });
+    expect(JSON.parse(lines.join("\n"))).toMatchObject({ applied: 1, current: 31, target: 31 });
     const verify = openDatabase(file);
     const row = verify
       .prepare(
@@ -137,8 +137,8 @@ describe("hanse migrate", () => {
     const report = JSON.parse(lines.join("\n")) as Record<string, unknown>;
     expect(report).toMatchObject({
       code: "migration_requires_offline",
-      current: 30,
-      target: 30,
+      current: 31,
+      target: 31,
       pendingCount: 1,
       requiresExclusive: true,
     });

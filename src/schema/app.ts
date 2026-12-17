@@ -23,13 +23,22 @@ const buildArgValueSchema = z
   .string()
   .refine((value) => !value.includes("\0"), "build arg values must not contain NUL");
 
+const packageRequirementSchema = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine((value) => !value.includes("\0"), "package requirements must not contain NUL");
+
 /** Optional per-app image build declaration. */
 export const appBuildSchema = z.object({
-  /** Dockerfile path relative to the application directory (defaults to `Dockerfile`). */
+  /**
+   * Dockerfile path relative to the application directory. When absent, the resolver uses the
+   * effective default `Dockerfile`; the field is optional so packages mode can be distinguished.
+   */
   dockerfile: z
     .string()
     .refine(isSafeRelativePath, "build.dockerfile must be a relative path inside the app")
-    .default("Dockerfile"),
+    .optional(),
   /** Build arguments passed to the Docker build; sorted into the build spec hash. */
   args: z.record(buildArgKeySchema, buildArgValueSchema).optional(),
   /**
@@ -37,6 +46,10 @@ export const appBuildSchema = z.object({
    * resolution; it has no schema default.
    */
   base: z.enum(["default", "base"]).optional(),
+  /** Optional declarative package requirements keyed by installer/environment name. */
+  packages: z
+    .record(z.string().min(1).max(128), z.array(packageRequirementSchema).max(200))
+    .optional(),
 });
 
 /** Schema for `.hanse/app.yaml` - a single application descriptor. */

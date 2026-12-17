@@ -75,6 +75,7 @@ const IMAGE: AppImageProps = {
     check: "/api/apps/alpha/image/check?project=p",
     image: "/api/apps/alpha/image?project=p",
     logs: "/api/apps/alpha/image/logs?project=p",
+    history: "/api/apps/alpha/image/history?project=p",
     runtime: "/api/apps/alpha/runtime?project=p",
   },
 };
@@ -1054,7 +1055,7 @@ describe("AppPage", () => {
 
     expect(wrapper.get("#image-panel").attributes("data-status")).toBe("default");
     expect(wrapper.get("#image-ref").text()).toBe("Default agent image");
-    expect(wrapper.text()).toContain("current default image");
+    expect(wrapper.text()).toContain("default image");
     expect(wrapper.find("#image-build").exists()).toBe(false);
     expect(wrapper.find("#image-rollback").exists()).toBe(false);
     expect(wrapper.find("#image-check").exists()).toBe(true);
@@ -1095,8 +1096,8 @@ describe("AppPage", () => {
     expect(wrapper.get("#image-ref").text()).toBe("hanse-alpha:latest");
     expect(wrapper.find("#image-details").exists()).toBe(true);
     expect(wrapper.find("#image-build").exists()).toBe(true);
-    expect(wrapper.find("#image-rollback").exists()).toBe(true);
-    expect(wrapper.find("#image-check").exists()).toBe(false);
+    expect(wrapper.find("#image-rollback").exists()).toBe(false);
+    expect(wrapper.find("#image-check").exists()).toBe(true);
     if (status === "stale") {
       expect(wrapper.text()).toContain("Drift");
     }
@@ -1659,8 +1660,39 @@ describe("AppPage", () => {
     mocks.apiMutation.mockResolvedValue({ status: "ready", restarted: true });
     const wrapper = await mountPage(boot(appProps));
 
-    await wrapper.get("#image-details summary").trigger("click");
-    await wrapper.get("#image-rollback").trigger("click");
+    const originalQuery = mocks.apiQuery.getMockImplementation();
+    mocks.apiQuery.mockImplementation((path: string) => {
+      if (path.includes("/image/history")) {
+        return Promise.resolve({
+          appId: "p:alpha",
+          records: [
+            {
+              id: "rec-1",
+              runnerBuildId: "build-1",
+              trigger: "human",
+              reason: "manifest changed",
+              mode: "dockerfile",
+              status: "ready",
+              result: "built",
+              artifactKey: null,
+              imageRef: "hanse-alpha:previous",
+              imageId: "sha256:old",
+              baseDigest: "sha256:base",
+              lockDigest: null,
+              error: null,
+              logBytes: 10,
+              startedAt: "2026-10-19T10:00:00.000Z",
+              finishedAt: "2026-10-19T10:01:00.000Z",
+              createdAt: "2026-10-19T10:00:00.000Z",
+            },
+          ],
+        });
+      }
+      return originalQuery === undefined ? Promise.resolve({}) : originalQuery(path);
+    });
+    await wrapper.get("#image-history-button").trigger("click");
+    await flushPromises();
+    await wrapper.get(".image-history__row .btn-secondary").trigger("click");
     expect(wrapper.get("#image-rollback-dialog").attributes("open")).toBeDefined();
     expect(wrapper.get("#image-rollback-dialog").text()).toContain("Roll back and restart");
     await wrapper.get("#image-rollback-confirm").trigger("click");

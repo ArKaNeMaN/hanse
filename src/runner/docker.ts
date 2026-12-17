@@ -940,6 +940,19 @@ export class DockerClient {
     return decodeJson<DockerSystemDf>(response, "docker system df");
   }
 
+  /** Create/update a local tag for an image id/reference. */
+  async tagImage(source: string, target: string): Promise<void> {
+    const lastColon = target.lastIndexOf(":");
+    const lastSlash = target.lastIndexOf("/");
+    const tag = lastColon > lastSlash ? target.slice(lastColon + 1) : "latest";
+    const repo = lastColon > lastSlash ? target.slice(0, lastColon) : target;
+    const response = await this.#transport.request(
+      "POST",
+      `/images/${encodeURIComponent(source)}/tag?repo=${encodeURIComponent(repo)}&tag=${encodeURIComponent(tag)}`,
+    );
+    this.#check(response, `tag image ${source} as ${target}`);
+  }
+
   async removeImage(referenceOrId: string, force = false): Promise<void> {
     const response = await this.#transport.request(
       "DELETE",
@@ -1419,6 +1432,7 @@ export interface DockerRuntime {
   containerStats?(id: string): Promise<DockerContainerStats>;
   streamEvents?(filter: Record<string, string[]>, signal?: AbortSignal): AsyncIterable<string>;
   inspectImage?(reference: string): Promise<DockerImageInspect | undefined>;
+  tagImage?(source: string, target: string): Promise<void>;
   pullImage?(reference: string, options?: DockerPullOptions): Promise<DockerPullResult>;
   systemDf?(): Promise<DockerSystemDf>;
   removeImage?(referenceOrId: string, force?: boolean): Promise<void>;

@@ -1,5 +1,12 @@
 # Design docs
 
+- [Declarative application packages and shared image artifacts](./app-packages.md) - a `build.packages`
+  mode for npm and pip (including HTTPS git sources resolved to commits), Dockerfile precedence with
+  warnings, resolved build locks without a repo lock file, content-addressed package-layer artifacts
+  shared globally on a runner, reference-aware GC/rollback, explicit-check lock drift, and no background
+  update polling. UI/UX follows approved Variant C with centered full-log and build-history dialogs.
+  Status: implemented and verified locally (journal 0068); design `oracle` PASS round 4 and plan
+  `momus` OKAY WITH FIXES; not deployed.
 - [Mount layout cutover](./mount-layout-cutover.md) - mounts-authoritative app layout: both
   app-container leaves move out of the agents root to fixed read-only `/run/hanse/attachments` and
   `/run/hanse/git/app` targets, the coordinator materializes the git env and model-visible

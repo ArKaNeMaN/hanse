@@ -243,6 +243,42 @@ export async function createBuildContext(
   }
 }
 
+/** Build a deterministic synthetic context from generated files (no application directory). */
+export function createSyntheticBuildContext(
+  files: Record<string, string>,
+  options: { maxBytes?: number; maxEntries?: number } = {},
+): BuildContext {
+  const limits = resolveLimits({ maxBytes: options.maxBytes, maxEntries: options.maxEntries });
+  const names = Object.keys(files).sort();
+  if (!Object.hasOwn(files, "Dockerfile")) {
+    throw new BuildContextError("PATH_ESCAPE", "synthetic context is missing Dockerfile");
+  }
+  if (names.length > limits.maxEntries) {
+    throw new BuildContextError("TOO_MANY_ENTRIES", "synthetic build context exceeds entry limit");
+  }
+  const entries: ContextEntry[] = [];
+  let total = 0;
+  for (const relative of names) {
+    assertSafeMember(relative);
+    const text = files[relative] ?? "";
+    const data = Buffer.from(text, "utf8");
+    total += data.length;
+    if (total > limits.maxBytes) {
+      throw new BuildContextError("TOO_LARGE", "synthetic build context exceeds size limit");
+    }
+    entries.push({ relative, kind: "file", size: data.length, data });
+  }
+  const tar = buildTar(entries);
+  const dockerfileContent = Buffer.from(files.Dockerfile ?? "", "utf8");
+  return {
+    tar,
+    files: names,
+    dockerfile: "Dockerfile",
+    dockerfileContent,
+    bytes: tar.length,
+  };
+}
+
 function resolveLimits(options: BuildContextOptions): Limits {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {

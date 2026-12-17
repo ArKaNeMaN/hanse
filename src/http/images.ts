@@ -14,6 +14,8 @@ const IMAGE_PATH = /^\/api\/apps\/([^/]+)\/image$/;
 const ROLLBACK_PATH = /^\/api\/apps\/([^/]+)\/image\/rollback$/;
 const CHECK_PATH = /^\/api\/apps\/([^/]+)\/image\/check$/;
 const LOGS_PATH = /^\/api\/apps\/([^/]+)\/image\/logs$/;
+const HISTORY_PATH = /^\/api\/apps\/([^/]+)\/image\/history$/;
+const HISTORY_LOG_PATH = /^\/api\/apps\/([^/]+)\/image\/history\/([^/]+)\/log$/;
 const USAGE_PATH = "/api/images/usage";
 const GC_PATH = "/api/images/gc";
 
@@ -194,7 +196,16 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
   const checkMatch = CHECK_PATH.exec(request.path);
   const imageMatch = IMAGE_PATH.exec(request.path);
   const logsMatch = LOGS_PATH.exec(request.path);
-  const match = buildMatch ?? rollbackMatch ?? checkMatch ?? imageMatch ?? logsMatch;
+  const historyMatch = HISTORY_PATH.exec(request.path);
+  const historyLogMatch = HISTORY_LOG_PATH.exec(request.path);
+  const match =
+    buildMatch ??
+    rollbackMatch ??
+    checkMatch ??
+    imageMatch ??
+    logsMatch ??
+    historyMatch ??
+    historyLogMatch;
   if (match === null) {
     return unknown();
   }
@@ -367,6 +378,22 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
   try {
     if (logsMatch !== null) {
       return json(200, await deps.images.logs(found.app.id));
+    }
+    if (historyMatch !== null) {
+      return json(200, await deps.images.history(found.app.id));
+    }
+    if (historyLogMatch !== null) {
+      let recordId: string;
+      try {
+        recordId = decodeURIComponent(historyLogMatch[2] ?? "");
+      } catch {
+        return json(400, { error: "invalid build record id", code: "invalid_input" });
+      }
+      const log = await deps.images.historyLog(found.app.id, recordId);
+      if (log === undefined) {
+        return json(404, { error: "build record not found", code: "not_found" });
+      }
+      return json(200, log);
     }
     // A persisted stopped row can have moved outside the coordinator (started or stopped by the
     // runtime); refresh it once before deriving the shared view. The probe itself never mutates a

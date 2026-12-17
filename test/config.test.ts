@@ -188,9 +188,9 @@ describe("runner isolation environment", () => {
 
 describe("runner isolation versions", () => {
   it("exports the staged protocol versions", () => {
-    expect(RUNNER_API_VERSION).toBe(4);
-    expect(MIN_RUNNER_API_VERSION).toBe(4);
+    expect(RUNNER_API_VERSION).toBe(5);
+    expect(MIN_RUNNER_API_VERSION).toBe(5);
     expect(NAME_VERSION).toBe(2);
-    expect(RECORD_VERSION).toBe(1);
+    expect(RECORD_VERSION).toBe(2);
   });
 });

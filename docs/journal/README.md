@@ -1,5 +1,7 @@
 # Journal
 
+- `0068-declarative-app-packages.md` - declarative `build.packages` npm/pip+HTTPS-git mode with resolved locks, canonical base identity, shared `hanse-artifact-*` artifacts and GC/deletion/rollback integration, runner API 5 (coordinator window 4..5) and record version 2 dual-read, durable build history/log APIs, migration v31, and Variant C Image UI with centered full-log/build-history dialogs; implemented and verified locally, not deployed.
+
 Stage records and decision log. One entry per completed stage; link artifacts by path, do not restate
 them.
 

@@ -37,11 +37,18 @@ ports:               # optional named ports
   http: 3000
 setup: npm install   # optional setup command
 build:               # optional per-app image environment
-  dockerfile: Dockerfile   # path relative to the app directory (default: Dockerfile)
-  args:                     # optional build arguments, hashed into the build spec
+  dockerfile: Dockerfile   # explicit path relative to app dir; effective default Dockerfile
+  args:                     # optional Dockerfile build arguments, hashed into spec v3
     NODE_VERSION: "22"
-  base: base                # optional: default | base; no schema default
+  base: base                # optional Dockerfile base: default | base; no schema default
+  packages:                 # optional declarative package layer (npm/pip)
+    npm:
+      - amxx-builder@~1.8.0
+      - some-tool@git+https://github.com/example/some-tool.git#v2.1.0
+    pip:
+      - some-lib>=2,<3
 ```
+
 
 `contract` resolves relative to the application directory and is injected into that application's
 instructions; it defaults to `AGENTS.md`.
@@ -83,6 +90,29 @@ kind, and digest; an `unknown` base has no base-driven verdict. Identity is spli
 that are never compared: applied-versus-target uses Docker image IDs, and base drift uses manifest
 digests from `RepoDigests`. Tags and `Config.Image` are never identities, and an unresolvable value is
 `unknown` rather than a false `current`.
+
+### Declarative packages
+
+- Effective mode: Dockerfile mode when `build.dockerfile` is explicitly set or a regular default
+  `Dockerfile` exists at the app root; otherwise packages mode when at least one requirement is
+  present; otherwise default image. Dockerfile wins when both are declared and emits warning
+  `PACKAGES_IGNORED_BY_DOCKERFILE`. Unknown package-manager keys warn (`UNKNOWN_PACKAGE_MANAGER`) and
+  are ignored; an unknown-only declaration leaves the app on the default image.
+- Packages mode accepts only installer keys `npm` and `pip` (adapters are extensible), at most 200
+  requirements per manager, 2048 characters per requirement, and 32 KiB normalized plan JSON.
+  Requirements normalize/trim/sort; duplicate package names with different ranges are errors.
+- Registry requirements use native npm/uv syntax. Git requirements must be HTTPS with explicit
+  package name and optional ref: `name@git+https://host/path[#ref]` (npm) or
+  `name[extras] @ git+https://host/path@ref[#subdirectory=path]` (pip). SSH, local paths,
+  credentials-in-URL, plain HTTP, and npm `#semver:` ranges are rejected. Mutable refs resolve to
+  full commit SHAs in the lock; installs use the locked commits.
+- `build.base` and `build.args` are Dockerfile-only; setting either with effective packages and no
+  active Dockerfile is a manifest error (`PACKAGES_BASE_UNSUPPORTED` / `PACKAGES_ARGS_UNSUPPORTED`).
+- Packages build-spec hash is version 4; Dockerfile hash remains version 3. Package installs use the
+  shared `PACKAGES_RECIPE_VERSION` (`packages-v1`); a recipe bump intentionally rebuilds packages
+  apps. Package drift is explicit-check only; no background resolver runs. Build history/log APIs are
+  human-only same-origin (`/api/apps/:app/image/history`, `/image/history/:id/log`). Runner API 5 is
+  required for packages endpoints; `hanse images build` stays Dockerfile-only (v1 limitation).
 
 ## Naming and portability
 

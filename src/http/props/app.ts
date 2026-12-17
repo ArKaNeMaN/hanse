@@ -89,7 +89,56 @@ export interface AppImageHrefsProps {
   readonly check: string;
   readonly image: string;
   readonly logs: string;
+  readonly history?: string;
   readonly runtime: string;
+}
+
+export interface PackageLockSummaryView {
+  readonly entries: readonly {
+    readonly manager: "npm" | "pip";
+    readonly name: string;
+    readonly requested: string;
+    readonly version: string | null;
+    readonly source: "registry" | "git";
+    readonly commit?: string;
+    readonly subdirectory?: string;
+  }[];
+  readonly direct: number;
+  readonly transitive: number;
+}
+
+export interface AppImageLockView {
+  readonly digest: string;
+  readonly summary: PackageLockSummaryView | null;
+}
+
+export interface AppImageArtifactView {
+  readonly key: string;
+  readonly ref: string;
+  readonly sharedBy: number;
+  readonly reused: boolean;
+}
+
+export interface AppImagePendingLockView {
+  readonly digest: string;
+  readonly summary: PackageLockSummaryView | null;
+  readonly checkedAt: string | null;
+}
+
+export interface AppImageStageView {
+  readonly id: "inputs" | "resolve" | "build" | "validate" | "apply";
+  readonly state: "done" | "active" | "pending" | "failed";
+  readonly detail: string;
+}
+
+export interface AppImageWarningView {
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface AppImagePackagePlanView {
+  readonly npm?: readonly string[];
+  readonly pip?: readonly string[];
 }
 
 export interface AppImageProps {
@@ -118,6 +167,14 @@ export interface AppImageProps {
   readonly projectId: string;
   readonly appKey: string;
   readonly hrefs: AppImageHrefsProps;
+  readonly mode?: "none" | "dockerfile" | "packages";
+  readonly warnings?: readonly AppImageWarningView[];
+  readonly packages?: AppImagePackagePlanView | null;
+  readonly lock?: AppImageLockView | null;
+  readonly artifact?: AppImageArtifactView | null;
+  readonly pendingLock?: AppImagePendingLockView | null;
+  readonly driftReasons?: readonly string[];
+  readonly stages?: readonly AppImageStageView[];
 }
 
 export interface AppGitBranchProps {
@@ -393,6 +450,7 @@ function imageHrefs(projectId: string, appKey: string): AppImageHrefsProps {
     check: `/api/apps/${key}/image/check?project=${project}`,
     image: `/api/apps/${key}/image?project=${project}`,
     logs: `/api/apps/${key}/image/logs?project=${project}`,
+    history: `/api/apps/${key}/image/history?project=${project}`,
     runtime: `/api/apps/${key}/runtime?project=${project}`,
   };
 }
@@ -501,6 +559,14 @@ function imageProps(
       projectId,
       appKey: app.appKey,
       hrefs,
+      mode: app.buildMode,
+      warnings: app.imageWarnings,
+      packages: null,
+      lock: null,
+      artifact: null,
+      pendingLock: null,
+      driftReasons: [],
+      stages: [],
     };
   }
 
@@ -542,6 +608,25 @@ function imageProps(
     projectId,
     appKey: app.appKey,
     hrefs,
+    mode: app.buildMode,
+    warnings: app.imageWarnings,
+    packages: null,
+    lock: app.imageLockDigest === null ? null : { digest: app.imageLockDigest, summary: null },
+    artifact:
+      app.imageArtifactKey === null || app.imageRef === null
+        ? null
+        : { key: app.imageArtifactKey, ref: app.imageRef, sharedBy: 1, reused: false },
+    pendingLock:
+      app.imagePendingLockDigest === null
+        ? null
+        : {
+            digest: app.imagePendingLockDigest,
+            summary: null,
+            checkedAt: app.imagePendingLockCheckedAt,
+          },
+    driftReasons:
+      app.imageStatus === "stale" ? [app.buildMode === "packages" ? "manifest" : "dockerfile"] : [],
+    stages: [],
   };
 }
 

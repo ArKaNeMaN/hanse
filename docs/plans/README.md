@@ -1,5 +1,7 @@
 # Plans
 
+- [0055 - Declarative application packages, shared artifacts, and Image block redesign](./0055-declarative-app-packages.md) - `build.packages` npm/pip/git mode with warnings/precedence, resolved locks, canonical base identity and shared `hanse-artifact-*` images, runner API 5 resolver/build endpoints, durable build history/logs, GC/rollback/deletion integration, and Variant C Image UI with centered full-log/history dialogs. Status: implemented and verified locally (journal 0068); design `oracle` PASS (round 4); plan `momus` OKAY WITH FIXES; not deployed.
+
 - [0054 - Mount layout cutover](./0054-mount-layout-cutover.md) - the mounts root becomes
   authoritative: app containers get fixed read-only `/run/hanse/attachments` and
   `/run/hanse/git/app` leaves, the coordinator materializes the matching git env and model-visible

@@ -76,6 +76,7 @@ import type { ImageValidationRuntime } from "./image-validation.js";
 import { ImageBuildError, ImageBuildService, resolveImageDigest } from "./images.js";
 import { GIT_LABEL, NAME_VERSION_LABEL, VALIDATION_LABEL } from "./labels.js";
 import { appContainerName, appNetworkName, legacyAppNetworkName } from "./names.js";
+import { PackageRunnerError, validatePackagesBodyLimit } from "./packages.js";
 import {
   DEFAULT_BUILD_NETWORK,
   hostPathForSpecEnv,
@@ -235,9 +236,9 @@ function tokenMatches(provided: string, expected: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-async function readBody(request: IncomingMessage): Promise<string> {
+async function readBody(request: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> {
   const declared = Number(request.headers["content-length"] ?? 0);
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     throw new RunnerError(413, "request body too large");
   }
   const chunks: Buffer[] = [];
@@ -245,7 +246,7 @@ async function readBody(request: IncomingMessage): Promise<string> {
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       throw new RunnerError(413, "request body too large");
     }
     chunks.push(buffer);
@@ -253,8 +254,8 @@ async function readBody(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function readJson(request: IncomingMessage): Promise<unknown> {
-  const body = await readBody(request);
+async function readJson(request: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
+  const body = await readBody(request, maxBytes);
   if (body.trim().length === 0) {
     throw new RunnerError(400, "request body is required");
   }
@@ -292,6 +293,9 @@ function errorBody(error: unknown): RuntimeErrorBody {
   if (error instanceof ImageBuildError) {
     return { error: error.message, ...(error.code === undefined ? {} : { code: error.code }) };
   }
+  if (error instanceof PackageRunnerError) {
+    return { error: error.message, code: error.code };
+  }
   if (error instanceof ImageGcError) {
     return { error: error.message, code: error.code };
   }
@@ -308,6 +312,7 @@ function statusFor(error: unknown): number {
   if (error instanceof MountSourceUnsafeError) return 409;
   if (error instanceof RunnerGitError) return error.status;
   if (error instanceof ImageBuildError) return error.status;
+  if (error instanceof PackageRunnerError) return error.status;
   if (error instanceof ImageGcError) return error.status;
   if (error instanceof RunnerError) return error.status;
   if (error instanceof ConfigError) return 400;
@@ -781,6 +786,15 @@ export class RunnerService {
       ...(options.build === undefined ? {} : { build: options.build }),
       ...(options.validation === undefined ? {} : { validation: options.validation }),
       ...(inspectImage === undefined ? {} : { inspectImage }),
+      ...(options.docker.tagImage === undefined
+        ? {}
+        : { tagImage: options.docker.tagImage.bind(options.docker) }),
+      ...(options.docker.removeImage === undefined
+        ? {}
+        : { removeImage: options.docker.removeImage.bind(options.docker) }),
+      ...(options.docker.systemDf === undefined
+        ? {}
+        : { systemDf: options.docker.systemDf.bind(options.docker) }),
     });
     this.#imageGc =
       options.imageGc ??
@@ -841,6 +855,9 @@ export class RunnerService {
     }
     const inspected = await inspectImage(image).catch(() => undefined);
     const labels = inspected?.Config?.Labels;
+    if (image.startsWith("hanse-artifact-")) {
+      return typeof labels?.["hanse.artifact.key"] === "string";
+    }
     return labels?.["hanse.app.id"] === appId && typeof labels["hanse.image.version"] === "string";
   }
 
@@ -874,11 +891,15 @@ export class RunnerService {
       }
       appId = rawAppId;
     }
+    const artifactReference = reference.startsWith("hanse-artifact-");
     const preallowed =
       this.#config.allowedImages.has(reference) ||
       reference === this.#config.defaultImage ||
       reference === this.#config.baseImage;
-    if (!preallowed && !(appId !== undefined && reference.startsWith("hanse-app-"))) {
+    if (
+      !preallowed &&
+      !(appId !== undefined && (reference.startsWith("hanse-app-") || artifactReference))
+    ) {
       throw new RunnerError(
         403,
         "image reference is not allowed by the runner",
@@ -898,7 +919,9 @@ export class RunnerService {
     if (
       !preallowed &&
       inspected !== undefined &&
-      inspected.Config?.Labels?.["hanse.app.id"] !== appId
+      (artifactReference
+        ? typeof inspected.Config?.Labels?.["hanse.artifact.key"] !== "string"
+        : inspected.Config?.Labels?.["hanse.app.id"] !== appId)
     ) {
       throw new RunnerError(
         403,
@@ -1368,6 +1391,10 @@ export class RunnerService {
   }
 
   /** Remove stopped pre-v2 containers only; a running app container is never touched. */
+  async sweepOrphanBaseTags(): Promise<void> {
+    await this.#images.sweepOrphanBaseTags();
+  }
+
   async sweepStoppedLegacyContainers(): Promise<string[]> {
     const containers = await this.#docker.listContainers("hanse.managed=true");
     const removed: string[] = [];
@@ -1730,6 +1757,25 @@ export class RunnerService {
         return;
       }
       writeJson(response, 202, await this.#images.start(await readJson(request)));
+      return;
+    }
+
+    if (url.pathname === "/v1/images/packages/resolve") {
+      if (method !== "POST") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "POST" });
+        return;
+      }
+      writeJson(response, 200, await this.#images.resolvePackages(await readJson(request)));
+      return;
+    }
+
+    if (url.pathname === "/v1/images/packages/build") {
+      if (method !== "POST") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "POST" });
+        return;
+      }
+      const limit = validatePackagesBodyLimit(url.pathname);
+      writeJson(response, 202, await this.#images.startPackages(await readJson(request, limit)));
       return;
     }
 
@@ -2139,6 +2185,7 @@ export async function runRunner(options: RunRunnerOptions): Promise<number> {
     ...(options.validation === undefined ? {} : { validation: options.validation }),
   });
   await service.sweepStoppedLegacyContainers().catch(() => undefined);
+  await service.sweepOrphanBaseTags().catch(() => undefined);
   await service
     .sweepOneShotContainers()
     .then(logOneShotSweep)

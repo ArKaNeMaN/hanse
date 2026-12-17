@@ -48,11 +48,11 @@ function expectConfigError(run: () => unknown, code: ConfigErrorCode): void {
 }
 
 describe("app build schema", () => {
-  it("defaults the Dockerfile and keeps build optional", () => {
+  it("keeps build optional and leaves dockerfile absent for explicit mode resolution", () => {
     expect(parseApp({ name: "web" }).build).toBeUndefined();
 
     const app = parseApp({ name: "web", build: {} });
-    expect(app.build?.dockerfile).toBe("Dockerfile");
+    expect(app.build?.dockerfile).toBeUndefined();
     expect(app.build?.args).toBeUndefined();
   });
 

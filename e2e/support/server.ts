@@ -444,6 +444,14 @@ function imageView(appId: string, buildActive = false): ImageStateView {
     selectedImage: row.imageRef === null ? "missing" : "present",
     imageBuildId: null,
     latestBuildImageId: null,
+    mode: row.buildConfigured === 1 ? "dockerfile" : "none",
+    warnings: [],
+    packages: null,
+    lock: null,
+    artifact: null,
+    pendingLock: null,
+    driftReasons: row.imageStatus === "stale" ? ["dockerfile"] : [],
+    stages: [],
   };
 }
 
@@ -554,6 +562,60 @@ const images = {
       status: row.imageStatus,
       logs: buildLogs.get(appId) ?? "No build logs yet.",
       runnerAvailable: true,
+    };
+  },
+  history: async (appId: string) => {
+    const row = imageRow(appId);
+    const records: Array<Record<string, unknown>> = [];
+    if (row.imageRef !== null) {
+      records.push({
+        id: "e2e-current",
+        runnerBuildId: `e2e-build-${appId}`,
+        trigger: "human",
+        reason: "build",
+        mode: "dockerfile",
+        status: "ready",
+        result: "built",
+        artifactKey: null,
+        imageRef: row.imageRef,
+        imageId: `sha256:${row.appKey}-image`,
+        baseDigest: row.imageBaseDigest,
+        lockDigest: null,
+        error: null,
+        logBytes: (buildLogs.get(appId) ?? "").length,
+        startedAt: row.imageBuiltAt ?? new Date().toISOString(),
+        finishedAt: row.imageBuiltAt ?? new Date().toISOString(),
+        createdAt: row.imageBuiltAt ?? new Date().toISOString(),
+      });
+    }
+    if (row.imageRollbackRef !== null) {
+      records.push({
+        id: "e2e-previous",
+        runnerBuildId: "e2e-build-previous",
+        trigger: "human",
+        reason: "build",
+        mode: "dockerfile",
+        status: "ready",
+        result: "built",
+        artifactKey: null,
+        imageRef: row.imageRollbackRef,
+        imageId: `sha256:${row.imageRollbackRef}`,
+        baseDigest: row.imageBaseDigest,
+        lockDigest: null,
+        error: null,
+        logBytes: 12,
+        startedAt: row.imageRollbackBuiltAt ?? new Date().toISOString(),
+        finishedAt: row.imageRollbackBuiltAt ?? new Date().toISOString(),
+        createdAt: row.imageRollbackBuiltAt ?? new Date().toISOString(),
+      });
+    }
+    return { appId, records };
+  },
+  historyLog: async (appId: string, recordId: string) => {
+    if (recordId !== "e2e-current" && recordId !== "e2e-previous") return undefined;
+    return {
+      log: buildLogs.get(appId) ?? "Build complete.\n",
+      truncated: false,
     };
   },
   usage: async () => ({ totalBytes: 0, images: [] }),

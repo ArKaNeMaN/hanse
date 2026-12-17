@@ -140,25 +140,55 @@ a host `opencode` auth file.
 
 ## Per-app images (B2)
 
-- `.hanse/app.yaml` may declare `build.dockerfile` (default `Dockerfile`), `build.args`, and an
-  optional `build.base` (`default | base`, no schema default). Without `build.base`, the coordinator
-  resolves the Dockerfile's final-stage root `FROM` through stage aliases and build args: a root that
-  consumes `${HANSE_BASE}` is `default`, a literal root is `explicit`, and an unresolved or ambiguous
-  root is `unknown`. A configured `build.base` whose resolved root ignores `${HANSE_BASE}` is
-  rejected as `base_mismatch` (`400`); `HANSE_BASE` is coordinator-owned and may not be set as a
-  manifest build arg. `base` resolves to `HANSE_AGENT_BASE_IMAGE`, and a missing value is a
-  configuration error rather than a silent default.
+- `.hanse/app.yaml` may declare a Dockerfile build (`build.dockerfile`, optional effective default
+  `Dockerfile`; `build.args`; optional `build.base` `default | base`) or declarative
+  `build.packages` (`npm` / `pip`, including public HTTPS git sources with explicit names and refs).
+  Dockerfile precedence wins; a manifest with both gets warning `PACKAGES_IGNORED_BY_DOCKERFILE`.
+  Unknown manager keys warn (`UNKNOWN_PACKAGE_MANAGER`) and are ignored; packages-only manifests may
+  not set `build.base`/`build.args`. Package mode resolves requirements to a lock (npm package-lock,
+  uv pip compile hashes), pins git refs to commit SHAs, installs exact locked versions in a synthetic
+  layer over the current default agent image, and has no Hanse version pin in the manifest. Git
+  sources must be HTTPS without embedded credentials; SSH/local/plain-HTTP are rejected. Resolution
+  is bounded and uses the configured build network; `HANSE_BUILD_NETWORK=none` fails
+  `package_network_unavailable`. A full authoritative description lives in
+  [`docs/design/app-packages.md`](design/app-packages.md).
+- Without `build.base`, Dockerfile mode resolves the final-stage root `FROM` through stage aliases
+  and build args: a root that consumes `${HANSE_BASE}` is `default`, a literal root is `explicit`,
+  and an unresolved or ambiguous root is `unknown`. A configured `build.base` whose resolved root
+  ignores `${HANSE_BASE}` is rejected as `base_mismatch` (`400`); `HANSE_BASE` is
+  coordinator-owned and may not be set as a manifest build arg. `base` resolves to
+  `HANSE_AGENT_BASE_IMAGE`, and a missing value is a configuration error rather than a silent
+  default. Packages mode always uses the default agent base identity (manifest digest when
+  available, otherwise the verified local image ID).
 - Two identity domains are never mixed. Applied-versus-target compares Docker image IDs (container
   `Image` versus inspect `Id`); base drift compares manifest digests from `RepoDigests`. There is no
   coordinator-revision comparison: a Hanse update with unchanged relevant digests marks no agent
   outdated. An unresolvable identity is `unknown` and never produces a false `current`,
   `restart_required`, `rebuild_required`, or `not_ready`.
-- The build-spec hash is version 3: Dockerfile bytes, `.dockerignore` bytes, sorted build args, and
-  the resolved base kind. The base reference/tag/digest is excluded and compared separately, so a
-  harmless tag move does not mark an app stale. A stored version-1 or version-2 hash is never compared
-  with version 3: a legacy v1 row is recomputed only when its historical full reference is
-  reconstructable, and a v2 row is recomputed with the historical v2 algorithm (no `.dockerignore`).
-  Otherwise hash drift stays `unknown` until the next successful build.
+- Dockerfile-mode build-spec hash stays version 3 (Dockerfile bytes, `.dockerignore` bytes, sorted
+  build args, base kind). Packages-mode rows use version 4: normalized effective package plan,
+  `PACKAGES_RECIPE_VERSION` (`packages-v1`), and base kind `default`; warnings/unknown managers are
+  excluded. Legacy v1/v2 recomputation is unchanged. Base identity and lock drift are compared
+  separately: packages artifacts store the canonical base identity and lock digest.
+- Package artifacts are content-addressed globally (`artifact_key = SHA-256(recipe version, canonical
+  base identity, lock digest)`, ref `hanse-artifact-<key>`) and shared across applications/projects
+  on the runner while referenced by current/previous versions, containers, or active builds. Reuse
+  requires the inspected local image ID to equal the validated artifact image ID. Failed candidate
+  images are cleaned best-effort; orphan `hanse-base-*` tags are swept at runner startup and
+  unreferenced artifact metadata is pruned after the 30-day history window. `hanse images build`
+  remains Dockerfile-only and skips packages apps.
+- Package drift is explicit: `Check` resolves current ranges; a different lock stores pending lock
+  metadata and marks the app rebuild-required without switching the current artifact. Failed checks
+  leave status/pending state unchanged. A plain build resolves current ranges; an unchanged-manifest
+  repair with a missing/mismatched current artifact image and unchanged base replays the stored lock
+  without re-resolving. Base drift always builds on the current base. Mode switches keep the old
+  current image usable until the new mode builds; rollback is same-mode only and fails closed when
+  the artifact image is missing/mismatched.
+- Build history is durable in coordinator SQLite per app action (built/reused/coalesced/failed,
+  bounded 128 KiB log, 50 records/app, 30-day retention) with human-only same-origin history and log
+  endpoints; CLI Dockerfile builds are excluded. The Image panel follows the approved Variant C
+  build sheet, grouped package lock ledger, state gallery and centered native full-log/build-history
+  dialogs; previous-image shortcut is replaced by Build history.
 - The registry reads `.hanse/app.yaml` directly, records image status/ref, base kind/ref/digest,
   hash version, built-at, and error, and persists durable `build_configured` from the manifest
   inspection (registration, provisioning, image check, and build all write the same value). Invalid
@@ -177,10 +207,11 @@ a host `opencode` auth file.
   provide the Hanse entrypoint, `opencode`, the `hanse agent-host`/MCP CLI, and `git`; image-declared
   volumes are rejected. A failed validation/build keeps the previous image and container and marks
   the app `error`.
-- Build identity is durable. A build start persists `image_build_id`, `image_build_ref`, and
-  `image_build_started_at`. A ready runner build is adopted only by durable build ID with a ref
-  assertion, or by the legacy `image_ref` rule; a target mismatch clears the build fields, records
-  `image_build_rejected_ref`, and keeps the old image. A lost build becomes `build_error` after the
+- Build identity is durable. Coordinator-routed package builds record build history and link each
+  coalesced app action to the shared runner `buildId` (`appId: null` runner records, v2 dual-read);
+  adoption reads `runner.getBuild(buildId)` and upserts the artifact idempotently. Dockerfile builds
+  keep `image_build_id`/`image_build_ref`/`image_build_started_at` and the legacy `image_ref` rule;
+  a target mismatch records `image_build_rejected_ref` and keeps the old image. A lost build becomes `build_error` after the
   reachable grace / runner timeout, and a new build, valid adoption, or rollback clears the rejected
   marker. At startup the identity cache is warmed and the adoption pass runs before the status
   reconciler and before the HTTP server; `ImageService` is constructed before `InstanceManager`.

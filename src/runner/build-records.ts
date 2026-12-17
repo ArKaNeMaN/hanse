@@ -257,13 +257,31 @@ export function boundRecordLogs(text: string): string {
 }
 
 function parseStoredRecord(value: unknown): RunnerImageRecord | undefined {
-  if (!isRecord(value) || value.version !== RECORD_VERSION) return undefined;
-  const appId = value.appId;
-  if (typeof appId !== "string" || !isValidAppId(appId)) return undefined;
+  if (!isRecord(value)) return undefined;
+  const version = value.version;
+  if (version !== 1 && version !== RECORD_VERSION) return undefined;
+  const rawAppId = value.appId;
+  let appId: string | null;
+  if (version === 1) {
+    if (typeof rawAppId !== "string" || !isValidAppId(rawAppId)) return undefined;
+    appId = rawAppId;
+  } else if (rawAppId === null || rawAppId === undefined) {
+    appId = null;
+  } else if (typeof rawAppId === "string" && isValidAppId(rawAppId)) {
+    appId = rawAppId;
+  } else {
+    return undefined;
+  }
   const buildId = value.buildId;
   if (typeof buildId !== "string" || !BUILD_ID.test(buildId)) return undefined;
   const status = value.status;
   if (typeof status !== "string" || !STATUSES.has(status)) return undefined;
+  const buildMode =
+    value.buildMode === "packages" || value.buildMode === "dockerfile"
+      ? value.buildMode
+      : version === 1
+        ? "dockerfile"
+        : undefined;
   return {
     appId,
     status: status as RunnerImageStatus,
@@ -280,6 +298,14 @@ function parseStoredRecord(value: unknown): RunnerImageRecord | undefined {
     baseKind: baseKindOrNull(value.baseKind),
     baseRef: stringOrNull(value.baseRef),
     baseDigest: digestOrNull(value.baseDigest),
+    buildMode,
+    artifactKey: stringOrNull(value.artifactKey),
+    baseImageId: stringOrNull(value.baseImageId),
+    baseIdentityKind:
+      value.baseIdentityKind === "manifest" || value.baseIdentityKind === "image"
+        ? value.baseIdentityKind
+        : null,
+    baseIdentityValue: stringOrNull(value.baseIdentityValue),
   };
 }
 
