@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
-  "disabled_hooks": ["auto-update-checker", "non-interactive-env"],
   "[opencode]": {
+    "disabled_hooks": ["auto-update-checker", "non-interactive-env"],
     "agents": {
       "hephaestus": { "model": "deepseek/deepseek-flash" },
       "oracle": { "model": "deepseek/deepseek-flash" },

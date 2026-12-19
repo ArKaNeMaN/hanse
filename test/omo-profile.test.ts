@@ -24,8 +24,8 @@ afterEach(() => {
 function baseConfig() {
   return {
     $schema: "https://example.invalid/omo.schema.json",
-    disabled_hooks: ["auto-update-checker"],
     "[opencode]": {
+      disabled_hooks: ["auto-update-checker"],
       agents: {
         sisyphus: { model: "base/model", reasoning: "high" },
         extra: { model: "base/model" },
@@ -79,8 +79,9 @@ describe("OmoProfileStore", () => {
 
     const json = JSON.parse(readFileSync(file, "utf8")) as Json;
     expect(json.$schema).toBe("https://example.invalid/omo.schema.json");
-    expect(json.disabled_hooks).toEqual(["auto-update-checker"]);
+    expect(json).not.toHaveProperty("disabled_hooks");
     const baseOpencode = json["[opencode]"] as Json;
+    expect(baseOpencode.disabled_hooks).toEqual(["auto-update-checker"]);
     expect((baseOpencode.agents as Json).sisyphus).toEqual({
       model: "base/model",
       reasoning: "high",
@@ -243,5 +244,14 @@ describe("OmoProfileStore", () => {
     expect(result.applied).toBe(true);
     expect(readFileSync(file, "utf8")).toBe(before);
     expect(JSON.parse(before)).not.toHaveProperty("profiles");
+  });
+
+  it("ships the baked OMO plugin keys under the [opencode] block", () => {
+    const baked = JSON.parse(
+      readFileSync(new URL("../omo/omo.jsonc", import.meta.url), "utf8"),
+    ) as Json;
+    expect(baked).not.toHaveProperty("disabled_hooks");
+    const opencode = baked["[opencode]"] as Json;
+    expect(opencode.disabled_hooks).toEqual(["auto-update-checker", "non-interactive-env"]);
   });
 });

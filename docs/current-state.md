@@ -661,7 +661,9 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `error`/`runtime_unavailable`; `#handleRestartFailure` treats the same attempt/state/code as a
   no-op and does not append a second event.
 - Plain operator and deletion stops write `stopping` before `runtime.delete`; a successful terminal
-  stop writes `stopped` and clears the current error (history keeps the error event), and a delete
+  stop writes `stopped` and clears the current error (history keeps the error event). A delete
+  failure re-probes the runtime once: an observed stopped/absent container (for example a timeout
+  after Docker stopped it) finishes as a successful stop, while an unconfirmed or still-live
   failure writes `error`/`runtime_unavailable`.
 - Reconciler authority: the attempt owner or a successful readiness probe is the only writer of
   `ready`. The 15 s reconciler never promotes `error` or an ownerless `starting` from Docker state
@@ -849,10 +851,12 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `GIT_EDITOR=:`, `GIT_SEQUENCE_EDITOR=:`,
   `GIT_MERGE_AUTOEDIT=no`, `GIT_PAGER=cat`, `PAGER=cat`, `EDITOR=:`, `VISUAL=''`,
   `DEBIAN_FRONTEND=noninteractive`, `npm_config_yes=true`, `PIP_NO_INPUT=1`, and
-  `YARN_ENABLE_IMMUTABLE_INSTALLS=false`. The baked `omo/omo.jsonc` disables OMO's
-  `non-interactive-env` hook: that hook prepends an `export ...;` prefix to git commands, the prefix
-  persists in tool-call history, and the model then copies it onto unrelated commands. `CI` is not
-  set globally because it changes test/build behavior beyond non-interactive prompts.
+  `YARN_ENABLE_IMMUTABLE_INSTALLS=false`. The baked `omo/omo.jsonc` keeps plugin keys such as
+  `disabled_hooks` inside `[opencode]` (the unified OMO schema rejects them at the root and runs a
+  config migration on every start) and disables OMO's `non-interactive-env` hook: that hook
+  prepends an `export ...;` prefix to git commands, the prefix persists in tool-call history, and
+  the model then copies it onto unrelated commands. `CI` is not set globally because it changes
+  test/build behavior beyond non-interactive prompts.
 - The `bash` tool defaults to a five-minute timeout through
   `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS=300000` in every instance env (opencode's own
   variable; unset/invalid falls back to 120000 ms). An explicit per-call `timeout` overrides it.

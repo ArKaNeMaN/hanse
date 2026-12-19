@@ -5729,6 +5729,96 @@ describe("maintenance stop and restart source/reason plumbing", () => {
     });
   });
 
+  it("records stopped when an auto_stop delete fails after the container already stopped", async () => {
+    class StopsThenFailsRuntime extends EpochRuntime {
+      removeStatus = false;
+
+      override async delete(appId: string): Promise<never> {
+        const previous = this.statuses.get(appId);
+        if (this.removeStatus) {
+          this.statuses.delete(appId);
+          this.endpoints.delete(appId);
+        } else if (previous !== undefined) {
+          this.statuses.set(appId, { ...previous, endpoint: null, state: "stopped" });
+        }
+        throw new Error("runtime DELETE timed out");
+      }
+    }
+
+    for (const removeStatus of [false, true]) {
+      const runtime = new StopsThenFailsRuntime();
+      runtime.startedAt = RECOVERY_START;
+      runtime.removeStatus = removeStatus;
+      const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+      await f.manager.ensure(APP);
+      recoveryBusy(f.db);
+      const before = maxProcessEventId(f.db);
+
+      await expect(
+        f.manager.stopApp(APP.id, { source: "system", reason: "auto_stop", guard: () => true }),
+      ).resolves.toBe(true);
+
+      const row = f.db
+        .prepare(
+          `SELECT state, runtime_state AS runtimeState, process_phase AS phase,
+                  process_error_code AS errorCode, last_stop_reason AS reason
+             FROM instances WHERE app_id = ?`,
+        )
+        .get(APP.id) as {
+        state: string;
+        runtimeState: string;
+        phase: string;
+        errorCode: string | null;
+        reason: string | null;
+      };
+      expect(row).toEqual({
+        state: "stopped",
+        runtimeState: "stopped",
+        phase: "stopped",
+        errorCode: null,
+        reason: "auto_stop",
+      });
+      const events = processEventsAfter(f.db, before);
+      expect(events.some((event) => event.state === "error")).toBe(false);
+      expect(events[0]).toMatchObject({
+        state: "stopped",
+        phase: "stopped",
+        source: "system",
+        reason: "auto_stop",
+      });
+    }
+  });
+
+  it("keeps a stop delete failure in error when the runtime cannot confirm the state", async () => {
+    class UnconfirmedDeleteRuntime extends FakeAgentRuntime {
+      fail = false;
+
+      override async delete(): Promise<never> {
+        throw new Error("runtime DELETE timed out");
+      }
+
+      override async status(
+        appId: string,
+        options?: { since?: string },
+      ): ReturnType<FakeAgentRuntime["status"]> {
+        if (this.fail) throw new Error("runner unavailable");
+        return super.status(appId, options);
+      }
+    }
+
+    const runtime = new UnconfirmedDeleteRuntime();
+    const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+    await f.manager.ensure(APP);
+    runtime.fail = true;
+
+    await expect(f.manager.stopApp(APP.id)).rejects.toThrow("runtime DELETE timed out");
+    expect(readProcess(f.db, APP.id)).toMatchObject({
+      state: "error",
+      phase: "failed",
+      error: { code: "runtime_unavailable" },
+    });
+  });
+
   it("records an auto_update stop intent and notice and resumes like a restart", async () => {
     const runtime = new EpochRuntime();
     runtime.startedAt = RECOVERY_START;

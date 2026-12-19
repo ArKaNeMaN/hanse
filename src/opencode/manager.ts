@@ -2043,19 +2043,34 @@ export class InstanceManager {
     try {
       finalStatus = await this.#options.runtime.delete(appId);
     } catch (error) {
-      // The runtime may have stopped the container before failing; re-read the truth best-effort.
-      // Keep the in-memory entry and endpoint auth so a retry and the running UI stay truthful.
-      await this.#options.runtime.status(appId).catch(() => undefined);
-      this.#transitionProcess(appId, {
-        attemptId,
-        state: "error",
-        phase: "failed",
-        source,
+      // A delete can time out or fail during cleanup after the container has already stopped.
+      // Re-probe once and treat an observed stopped/absent container as a successful stop; only
+      // an unconfirmed or still-live failure keeps the error state and the in-memory entry.
+      let observed: Awaited<ReturnType<AgentRuntimeClient["status"]>> | null = null;
+      let probeFailed = false;
+      try {
+        observed = (await this.#options.runtime.status(appId)) ?? null;
+      } catch {
+        probeFailed = true;
+      }
+      if (probeFailed || (observed !== null && observed.state !== "stopped")) {
+        this.#transitionProcess(appId, {
+          attemptId,
+          state: "error",
+          phase: "failed",
+          source,
+          reason: attemptReason,
+          errorCode: "runtime_unavailable",
+          message: error,
+        });
+        throw error;
+      }
+      this.#options.logger?.warn("stop_recovered_after_runtime_error", {
+        appId,
         reason: attemptReason,
-        errorCode: "runtime_unavailable",
-        message: error,
+        error: (error instanceof Error ? error.message : String(error)).slice(0, 300),
       });
-      throw error;
+      finalStatus = observed ?? stoppedStatus(appId);
     }
     this.#options.previews?.clearApp(appId);
     this.#stopMonitor(appId);
