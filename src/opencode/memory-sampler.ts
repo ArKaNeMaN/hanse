@@ -4,6 +4,7 @@ import type { SqliteDatabase } from "../store/index.js";
 import {
   insertMemorySamples,
   MEMORY_SAMPLE_INTERVAL_MS,
+  MEMORY_SAMPLE_RETENTION_MS,
   pruneMemorySamples,
 } from "../store/memory-samples.js";
 
@@ -22,6 +23,8 @@ export interface AppMemorySamplerOptions {
   intervalMs?: number;
   /** Injectable clock for tests/backoff. Defaults to `Date.now`. */
   now?: () => number;
+  /** Observation retention in ms. Defaults to {@link MEMORY_SAMPLE_RETENTION_MS}. */
+  retentionMs?: number;
 }
 
 /**
@@ -39,6 +42,7 @@ export class AppMemorySampler {
   readonly #logger: Logger;
   readonly #intervalMs: number;
   readonly #now: () => number;
+  readonly #retentionMs: number;
   #timer: ReturnType<typeof setInterval> | undefined;
   #running: Promise<void> | undefined;
   #stopped = false;
@@ -53,6 +57,7 @@ export class AppMemorySampler {
     this.#logger = options.logger;
     this.#intervalMs = options.intervalMs ?? MEMORY_SAMPLE_INTERVAL_MS;
     this.#now = options.now ?? Date.now;
+    this.#retentionMs = options.retentionMs ?? MEMORY_SAMPLE_RETENTION_MS;
   }
 
   /** Start the loop and run one immediate tick. Idempotent while running. */
@@ -140,6 +145,16 @@ export class AppMemorySampler {
           limitBytes: app.limitBytes,
           anonBytes: app.anonBytes,
           fileBytes: app.fileBytes,
+          activeFileBytes: app.activeFileBytes ?? null,
+          inactiveFileBytes: app.inactiveFileBytes ?? null,
+          shmemBytes: app.shmemBytes ?? null,
+          kernelStackBytes: app.kernelStackBytes ?? null,
+          slabBytes: app.slabBytes ?? null,
+          sockBytes: app.sockBytes ?? null,
+          pgfault: app.pgfault ?? null,
+          pgmajfault: app.pgmajfault ?? null,
+          cpuUsageUsec: app.cpuUsageUsec ?? null,
+          pids: app.pids ?? null,
         })),
         sampledAt,
       );
@@ -155,7 +170,7 @@ export class AppMemorySampler {
     if (now - this.#lastPruneAt < MEMORY_SAMPLER_PRUNE_INTERVAL_MS) {
       return;
     }
-    const removed = pruneMemorySamples(this.#db, new Date(now).toISOString());
+    const removed = pruneMemorySamples(this.#db, new Date(now).toISOString(), this.#retentionMs);
     this.#lastPruneAt = now;
     if (removed > 0) {
       this.#logger.debug("app_memory_samples_pruned", { removed });

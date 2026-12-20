@@ -6,6 +6,7 @@ import type {
   DockerContainerInspect,
   DockerContainerStats,
   DockerContainerSummary,
+  DockerContainerTop,
   DockerLogs,
   DockerNetworkSpec,
   DockerResponse,
@@ -83,6 +84,9 @@ class StatsDocker implements DockerRuntime {
   readonly containers: DockerContainerSummary[] = [];
   readonly stats = new Map<string, DockerContainerStats | Error>();
   readonly statsCalls: string[] = [];
+  readonly tops = new Map<string, DockerContainerTop | Error>();
+  readonly topCalls: string[] = [];
+  readonly topHanging = new Set<string>();
   readonly hanging = new Set<string>();
   listError: Error | undefined;
 
@@ -133,6 +137,15 @@ class StatsDocker implements DockerRuntime {
     if (value === undefined) throw new Error(`no stats for ${id}`);
     return value;
   }
+
+  async containerTop(id: string): Promise<DockerContainerTop> {
+    this.topCalls.push(id);
+    if (this.topHanging.has(id)) return new Promise<DockerContainerTop>(() => {});
+    const value = this.tops.get(id);
+    if (value instanceof Error) throw value;
+    if (value === undefined) throw new Error(`no top for ${id}`);
+    return value;
+  }
 }
 
 function config(): RunnerConfig {
@@ -170,6 +183,7 @@ describe("DockerClient.containerStats", () => {
       limitBytes: 2_000,
       anonBytes: 500,
       fileBytes: 200,
+      inactiveFileBytes: 300,
     });
     expect(f.paths).toEqual(["/containers/abc/stats?stream=false&one-shot=true"]);
   });
@@ -187,7 +201,78 @@ describe("DockerClient.containerStats", () => {
       limitBytes: 2_000,
       anonBytes: null,
       fileBytes: null,
+      inactiveFileBytes: 300,
     });
+  });
+
+  it("parses extended memory breakdown, CPU cumulative use, and PID count", async () => {
+    const f = dockerClient(() =>
+      json(200, {
+        memory_stats: {
+          usage: 10_000,
+          limit: 20_000,
+          stats: {
+            inactive_file: 2_000,
+            active_file: 1_000,
+            anon: 5_000,
+            file: 3_000,
+            shmem: 400,
+            kernel_stack: 120,
+            slab: 300,
+            sock: 50,
+            pgfault: 12_345,
+            pgmajfault: 12,
+          },
+        },
+        cpu_stats: { cpu_usage: { total_usage: 9_876_543 } },
+        pids_stats: { current: 36 },
+      }),
+    );
+
+    await expect(f.client.containerStats("rich")).resolves.toEqual({
+      usageBytes: 10_000,
+      workingSetBytes: 8_000,
+      limitBytes: 20_000,
+      anonBytes: 5_000,
+      fileBytes: 3_000,
+      activeFileBytes: 1_000,
+      inactiveFileBytes: 2_000,
+      shmemBytes: 400,
+      kernelStackBytes: 120,
+      slabBytes: 300,
+      sockBytes: 50,
+      pgfault: 12_345,
+      pgmajfault: 12,
+      cpuUsageUsec: 9_876_543,
+      pids: 36,
+    });
+  });
+
+  it("requests and parses Docker top with executable names and RSS", async () => {
+    const f = dockerClient(() =>
+      json(200, {
+        Titles: ["RSS", "COMMAND"],
+        Processes: [
+          ["1200", "opencode"],
+          ["300", "node"],
+          ["50", "sh", "-c"],
+        ],
+      }),
+    );
+
+    await expect(f.client.containerTop("abc")).resolves.toEqual({
+      processes: [
+        { name: "opencode", rssBytes: 1200 * 1024 },
+        { name: "node", rssBytes: 300 * 1024 },
+        { name: "sh -c", rssBytes: 50 * 1024 },
+      ],
+    });
+    expect(f.paths).toEqual([`/containers/abc/top?ps_args=${encodeURIComponent("-eo rss,comm")}`]);
+  });
+
+  it("rejects malformed top payloads", async () => {
+    const f = dockerClient(() => json(200, { Titles: ["RSS", "COMMAND"], Processes: "nope" }));
+    await expect(f.client.containerTop("bad")).rejects.toBeInstanceOf(DockerError);
   });
 
   it("encodes the event filter and disables the idle timeout", async () => {
@@ -318,5 +403,136 @@ describe("GET /v1/app-stats", () => {
       headers: { authorization: "Bearer runtime-token" },
     });
     expect(wrongMethod.status).toBe(405);
+  });
+});
+
+describe("GET /v1/app-processes", () => {
+  it("aggregates top process groups, includes (other), and omits failed containers", async () => {
+    const docker = new StatsDocker();
+    docker.containers.push(
+      summary("a", "project:a", 1),
+      summary("b", "project:b", 1),
+      summary("stopped", "project:c", 1, "exited"),
+    );
+    const many = Array.from({ length: 14 }, (_, index) => ({
+      name: `proc-${String(index).padStart(2, "0")}`,
+      rssBytes: (20 - index) * 1024,
+    }));
+    many.push({ name: "opencode", rssBytes: 500 * 1024 });
+    many.push({ name: "opencode", rssBytes: 200 * 1024 });
+    many.push({ name: "node\nchild", rssBytes: 100 * 1024 });
+    docker.tops.set("a", { processes: many });
+    docker.tops.set("b", new Error("top failed"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await serviceWith(docker).appProcesses();
+
+    expect(result.apps).toHaveLength(1);
+    const app = result.apps[0];
+    expect(app?.appId).toBe("project:a");
+    expect(app?.processes[0]).toEqual({
+      name: "opencode",
+      processCount: 2,
+      rssBytes: 700 * 1024,
+    });
+    expect(app?.processes).toHaveLength(13);
+    expect(app?.processes.at(-1)?.name).toBe("(other)");
+    expect(app?.processes.some((group) => group.name === "node child")).toBe(true);
+    expect(warn).toHaveBeenCalledWith("[runner] app-processes omitted 1 container(s)");
+  });
+
+  it("serves the authenticated app-processes endpoint and rejects wrong methods", async () => {
+    const docker = new StatsDocker();
+    docker.containers.push(summary("a", "project:a", 1));
+    docker.tops.set("a", { processes: [{ name: "opencode", rssBytes: 1024 }] });
+    const server = serviceWith(docker).createServer();
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("no address");
+    const base = `http://127.0.0.1:${address.port}`;
+    expect((await fetch(`${base}/v1/app-processes`)).status).toBe(401);
+    const ok = await fetch(`${base}/v1/app-processes`, {
+      headers: { authorization: "Bearer runtime-token" },
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({
+      apps: [
+        {
+          appId: "project:a",
+          processes: [{ name: "opencode", processCount: 1, rssBytes: 1024 }],
+        },
+      ],
+    });
+    expect(
+      (
+        await fetch(`${base}/v1/app-processes`, {
+          method: "POST",
+          headers: { authorization: "Bearer runtime-token" },
+        })
+      ).status,
+    ).toBe(405);
+  });
+});
+
+describe("GET /v1/service-stats", () => {
+  it("selects coordinator, runner, and labelled IDE running containers", async () => {
+    const docker = new StatsDocker();
+    const coordinator = {
+      ...summary("coord", undefined, 1),
+      Names: ["/hanse"],
+      Labels: { "com.docker.compose.service": "hanse" },
+    };
+    const runner = {
+      ...summary("run", undefined, 2),
+      Names: ["/hanse-runner"],
+      Labels: {},
+    };
+    const ide = {
+      ...summary("ide", undefined, 3),
+      Names: ["/hanse-ide"],
+      Labels: { "hanse.ide": "true" },
+    };
+    docker.containers.push(coordinator, runner, ide);
+    docker.stats.set("coord", { ...stat, usageBytes: 100, workingSetBytes: 90 });
+    docker.stats.set("run", { ...stat, usageBytes: 200, workingSetBytes: 190 });
+    docker.stats.set("ide", { ...stat, usageBytes: 300, workingSetBytes: 290 });
+    const service = new RunnerService({
+      config: { ...config(), runnerContainer: "hanse-runner" },
+      docker,
+    });
+
+    const result = await service.serviceStats();
+
+    expect(result.services.map((entry) => entry.service)).toEqual(["coordinator", "runner", "ide"]);
+    expect(result.services[0]).toMatchObject({ service: "coordinator", usageBytes: 100 });
+    expect(result.services[2]).toMatchObject({ service: "ide", usageBytes: 300 });
+  });
+
+  it("omits missing services and serves the authenticated endpoint", async () => {
+    const docker = new StatsDocker();
+    docker.containers.push({ ...summary("ide", undefined, 1), Labels: { "hanse.ide": "true" } });
+    docker.stats.set("ide", stat);
+    const server = serviceWith(docker).createServer();
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("no address");
+    const base = `http://127.0.0.1:${address.port}`;
+    expect((await fetch(`${base}/v1/service-stats`)).status).toBe(401);
+    const ok = await fetch(`${base}/v1/service-stats`, {
+      headers: { authorization: "Bearer runtime-token" },
+    });
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { services: Array<{ service: string }> };
+    expect(body.services.map((entry) => entry.service)).toEqual(["ide"]);
+    expect(
+      (
+        await fetch(`${base}/v1/service-stats`, {
+          method: "POST",
+          headers: { authorization: "Bearer runtime-token" },
+        })
+      ).status,
+    ).toBe(405);
   });
 });

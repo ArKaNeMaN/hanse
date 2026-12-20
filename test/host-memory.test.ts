@@ -277,6 +277,47 @@ describe("HostMemoryMonitor", () => {
     expect(payload.link?.url).toBe("https://hanse.example/");
   });
 
+  it("persists host samples with optional meminfo breakdown and skips failed polls", async () => {
+    const f = fixture();
+    f.samples.push({
+      ...stat(2048),
+      freeBytes: 1000 * MIB,
+      buffersBytes: 100 * MIB,
+      cachedBytes: 800 * MIB,
+      reclaimableBytes: 50 * MIB,
+      shmemBytes: 20 * MIB,
+    });
+    await f.monitor.runOnce();
+    expect(
+      f.db
+        .prepare(
+          `SELECT total_bytes AS totalBytes, available_bytes AS availableBytes,
+                  swap_total_bytes AS swapTotalBytes, swap_free_bytes AS swapFreeBytes,
+                  free_bytes AS freeBytes, buffers_bytes AS buffersBytes,
+                  cached_bytes AS cachedBytes, reclaimable_bytes AS reclaimableBytes,
+                  shmem_bytes AS shmemBytes
+           FROM host_memory_samples`,
+        )
+        .get(),
+    ).toEqual({
+      totalBytes: 8192 * MIB,
+      availableBytes: 2048 * MIB,
+      swapTotalBytes: 1024 * MIB,
+      swapFreeBytes: 512 * MIB,
+      freeBytes: 1000 * MIB,
+      buffersBytes: 100 * MIB,
+      cachedBytes: 800 * MIB,
+      reclaimableBytes: 50 * MIB,
+      shmemBytes: 20 * MIB,
+    });
+    f.advance(30_000);
+    f.samples.push(new Error("runner down"));
+    await f.monitor.runOnce();
+    expect(f.db.prepare("SELECT COUNT(*) AS count FROM host_memory_samples").get()).toEqual({
+      count: 1,
+    });
+  });
+
   it("uses only the host memory view when the runtime client lacks hostStats", async () => {
     const client = new HttpAgentRuntimeClient({
       baseUrl: "http://127.0.0.1:1",

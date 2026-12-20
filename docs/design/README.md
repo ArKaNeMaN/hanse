@@ -1,5 +1,10 @@
 # Design docs
 
+- [Memory consumption diagnostics](./0056-memory-consumption-diagnostics.md) - richer per-app
+  container samples (CPU, PIDs, cgroup memory breakdown), five-minute process-group snapshots
+  (top 12 + `(other)`), persisted host memory snapshots, coordinator/runner/IDE service-container
+  samples, seven-day configurable retention, migration v33, and a read-only NDJSON export CLI.
+  Status: implemented and verified (journal 0073).
 - [Manual agent stop](./0052-manual-agent-stop.md) - human-only `POST /api/apps/:app/stop` through
   the shared `stopApp()` path, app-page Stop/Start/Restart controls with confirmation and live
   state, master support, under-lock deletion guard, and opt-in busy/not-running stop options.

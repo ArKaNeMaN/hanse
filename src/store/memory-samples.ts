@@ -9,6 +9,16 @@ export interface MemorySample {
   limitBytes: number;
   anonBytes: number | null;
   fileBytes: number | null;
+  activeFileBytes?: number | null;
+  inactiveFileBytes?: number | null;
+  shmemBytes?: number | null;
+  kernelStackBytes?: number | null;
+  slabBytes?: number | null;
+  sockBytes?: number | null;
+  pgfault?: number | null;
+  pgmajfault?: number | null;
+  cpuUsageUsec?: number | null;
+  pids?: number | null;
 }
 
 /** One aggregated chart bucket. Sampled rows with no data produce no bucket (a gap). */
@@ -39,8 +49,10 @@ export interface MemoryInsertResult {
 }
 
 export const MEMORY_SAMPLE_INTERVAL_MS = 30_000;
-export const MEMORY_SAMPLE_RETENTION_MS = 72 * 60 * 60 * 1_000;
+/** Default raw-observation retention: seven days, configurable via `HANSE_METRICS_RETENTION_HOURS`. */
+export const MEMORY_SAMPLE_RETENTION_MS = 168 * 60 * 60 * 1_000;
 export const MEMORY_SAMPLE_PRUNE_BATCH = 500;
+export const OBSERVATION_PRUNE_INTERVAL_MS = 60 * 60 * 1_000;
 
 const SAMPLE_COLUMNS = `
   app_id AS appId,
@@ -49,7 +61,17 @@ const SAMPLE_COLUMNS = `
   working_set_bytes AS workingSetBytes,
   limit_bytes AS limitBytes,
   anon_bytes AS anonBytes,
-  file_bytes AS fileBytes`;
+  file_bytes AS fileBytes,
+  active_file_bytes AS activeFileBytes,
+  inactive_file_bytes AS inactiveFileBytes,
+  shmem_bytes AS shmemBytes,
+  kernel_stack_bytes AS kernelStackBytes,
+  slab_bytes AS slabBytes,
+  sock_bytes AS sockBytes,
+  pgfault AS pgfault,
+  pgmajfault AS pgmajfault,
+  cpu_usage_usec AS cpuUsageUsec,
+  pids AS pids`;
 
 interface BucketRow {
   bucket_epoch: number;
@@ -78,8 +100,12 @@ export function insertMemorySamples(
   const exists = db.prepare("SELECT 1 AS present FROM apps WHERE id = ?");
   const insert = db.prepare(
     `INSERT INTO app_memory_samples
-       (app_id, sampled_at, usage_bytes, working_set_bytes, limit_bytes, anon_bytes, file_bytes)
-     SELECT @appId, @sampledAt, @usageBytes, @workingSetBytes, @limitBytes, @anonBytes, @fileBytes
+       (app_id, sampled_at, usage_bytes, working_set_bytes, limit_bytes, anon_bytes, file_bytes,
+        active_file_bytes, inactive_file_bytes, shmem_bytes, kernel_stack_bytes, slab_bytes,
+        sock_bytes, pgfault, pgmajfault, cpu_usage_usec, pids)
+     SELECT @appId, @sampledAt, @usageBytes, @workingSetBytes, @limitBytes, @anonBytes, @fileBytes,
+        @activeFileBytes, @inactiveFileBytes, @shmemBytes, @kernelStackBytes, @slabBytes,
+        @sockBytes, @pgfault, @pgmajfault, @cpuUsageUsec, @pids
      WHERE EXISTS (SELECT 1 FROM apps WHERE id = @appId)
      ON CONFLICT(app_id, sampled_at) DO NOTHING`,
   );
@@ -106,6 +132,16 @@ export function insertMemorySamples(
         limitBytes: sample.limitBytes,
         anonBytes: sample.anonBytes,
         fileBytes: sample.fileBytes,
+        activeFileBytes: sample.activeFileBytes ?? null,
+        inactiveFileBytes: sample.inactiveFileBytes ?? null,
+        shmemBytes: sample.shmemBytes ?? null,
+        kernelStackBytes: sample.kernelStackBytes ?? null,
+        slabBytes: sample.slabBytes ?? null,
+        sockBytes: sample.sockBytes ?? null,
+        pgfault: sample.pgfault ?? null,
+        pgmajfault: sample.pgmajfault ?? null,
+        cpuUsageUsec: sample.cpuUsageUsec ?? null,
+        pids: sample.pids ?? null,
       });
       inserted += result.changes;
     }
@@ -224,8 +260,12 @@ export function readLatestMemorySample(
 }
 
 /** Delete samples older than {@link MEMORY_SAMPLE_RETENTION_MS} before `now`, in bounded batches. */
-export function pruneMemorySamples(db: SqliteDatabase, now: string): number {
-  const cutoff = new Date(Date.parse(now) - MEMORY_SAMPLE_RETENTION_MS).toISOString();
+export function pruneMemorySamples(
+  db: SqliteDatabase,
+  now: string,
+  retentionMs = MEMORY_SAMPLE_RETENTION_MS,
+): number {
+  const cutoff = new Date(Date.parse(now) - retentionMs).toISOString();
   let removed = 0;
   while (true) {
     const result = db

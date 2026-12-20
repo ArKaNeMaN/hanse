@@ -1,5 +1,9 @@
 # Plans
 
+- [0060 - Memory consumption diagnostics](./0060-memory-consumption-diagnostics.md) - migration v33
+  observation tables and columns, extended runner stats and process/service endpoints, host
+  persistence, process/service samplers, retained 7-day defaults, and `hanse metrics export`.
+  Status: owner-directed implementation (journal 0073).
 - [0059 - On-demand shared IDE lifecycle](./0059-on-demand-ide.md) - default-off Compose IDE
   profile/label, runner `/v1/ide/status|start|stop`, `IdeController` single-flight start/phases/idle
   stop/activity/WebSocket tracking, `/api/ide/status`, phase-aware startup placeholder, WS/asset

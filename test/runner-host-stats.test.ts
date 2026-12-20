@@ -43,6 +43,11 @@ describe("parseHostMeminfo", () => {
       availableBytes: 3145728 * 1024,
       swapTotalBytes: 10240000 * 1024,
       swapFreeBytes: 9000000 * 1024,
+      freeBytes: 1000000 * 1024,
+      buffersBytes: 200000 * 1024,
+      cachedBytes: 2500000 * 1024,
+      reclaimableBytes: 150000 * 1024,
+      shmemBytes: 500000 * 1024,
     });
     const clamped = parseHostMeminfo(
       "MemTotal: 100 kB\nMemAvailable: 500 kB\nSwapTotal: 10 kB\nSwapFree: 20 kB\n",
@@ -155,6 +160,11 @@ describe("runner host stats route", () => {
       availableBytes: 3145728 * 1024,
       swapTotalBytes: 10240000 * 1024,
       swapFreeBytes: 9000000 * 1024,
+      freeBytes: 1000000 * 1024,
+      buffersBytes: 200000 * 1024,
+      cachedBytes: 2500000 * 1024,
+      reclaimableBytes: 150000 * 1024,
+      shmemBytes: 500000 * 1024,
     });
     const wrongMethod = await fetch(`http://127.0.0.1:${ok.port}/v1/host-stats`, {
       method: "POST",

@@ -12,7 +12,7 @@ import {
   MEMORY_SAMPLER_PRUNE_INTERVAL_MS,
 } from "../src/opencode/memory-sampler.js";
 import { openDatabase, runMigrations, type SqliteDatabase } from "../src/store/index.js";
-import { insertMemorySamples } from "../src/store/memory-samples.js";
+import { insertMemorySamples, MEMORY_SAMPLE_RETENTION_MS } from "../src/store/memory-samples.js";
 
 const BASE_NOW = "2026-11-16T12:00:00.000Z";
 const dirs: string[] = [];
@@ -299,7 +299,7 @@ describe("AppMemorySampler", () => {
       logger: f.logger,
       now: () => now,
     });
-    const expiredAt = new Date(start - 73 * 60 * 60 * 1_000).toISOString();
+    const expiredAt = new Date(start - MEMORY_SAMPLE_RETENTION_MS - 60 * 60 * 1_000).toISOString();
 
     insertMemorySamples(f.db, [sampleInput("p:a")], expiredAt);
     await sampler.runOnce();

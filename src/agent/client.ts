@@ -3,12 +3,14 @@ import type {
   EnsureAppOptions,
   EnsureAppRequest,
   ReconcileResponse,
+  RuntimeAppProcesses,
   RuntimeAppStats,
   RuntimeAppStatus,
   RuntimeErrorBody,
   RuntimeHostStats,
   RuntimeIdeStatus,
   RuntimeLogs,
+  RuntimeServiceStats,
 } from "./protocol.js";
 import type { AppRuntimeSpec } from "./spec.js";
 
@@ -27,6 +29,10 @@ export interface AgentRuntimeClient {
   status(appId: string, options?: { since?: string }): Promise<RuntimeAppStatus | undefined>;
   /** Container memory samples; absent on runtimes that do not expose the endpoint. */
   appStats?(): Promise<RuntimeAppStats | undefined>;
+  /** Bounded process-group snapshots; absent on runtimes that do not expose the endpoint. */
+  appProcesses?(): Promise<RuntimeAppProcesses | undefined>;
+  /** Coordinator/runner/IDE container samples; absent on older runtimes. */
+  serviceStats?(): Promise<RuntimeServiceStats | undefined>;
   /** Host memory snapshot; absent on runtimes that do not expose the endpoint. */
   hostStats?(): Promise<RuntimeHostStats | undefined>;
   /** Shared IDE container state; absent on runtimes that do not expose the endpoint. */
@@ -158,6 +164,24 @@ export class HttpAgentRuntimeClient implements AgentRuntimeClient {
   async appStats(): Promise<RuntimeAppStats | undefined> {
     try {
       return await this.#request<RuntimeAppStats>("GET", "/v1/app-stats", undefined, true);
+    } catch (error) {
+      if (error instanceof RuntimeClientError && error.status === 0) return undefined;
+      throw error;
+    }
+  }
+
+  async appProcesses(): Promise<RuntimeAppProcesses | undefined> {
+    try {
+      return await this.#request<RuntimeAppProcesses>("GET", "/v1/app-processes", undefined, true);
+    } catch (error) {
+      if (error instanceof RuntimeClientError && error.status === 0) return undefined;
+      throw error;
+    }
+  }
+
+  async serviceStats(): Promise<RuntimeServiceStats | undefined> {
+    try {
+      return await this.#request<RuntimeServiceStats>("GET", "/v1/service-stats", undefined, true);
     } catch (error) {
       if (error instanceof RuntimeClientError && error.status === 0) return undefined;
       throw error;

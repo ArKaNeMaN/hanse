@@ -12,12 +12,16 @@ import type { Duplex } from "node:stream";
 import {
   type ReconcileResponse,
   type RuntimeAppMemoryStat,
+  type RuntimeAppProcesses,
+  type RuntimeAppProcessGroup,
   type RuntimeAppState,
   type RuntimeAppStats,
   type RuntimeAppStatus,
   type RuntimeErrorBody,
   type RuntimeIdeStatus,
   type RuntimeLogs,
+  type RuntimeServiceMemoryStat,
+  type RuntimeServiceStats,
   stoppedStatus,
 } from "../agent/protocol.js";
 import { isValidAppId } from "../agent/spec.js";
@@ -126,6 +130,9 @@ const ONE_SHOT_SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 const APP_STATS_CONCURRENCY = 4;
 const APP_STATS_CALL_TIMEOUT_MS = 5_000;
 const APP_STATS_BATCH_DEADLINE_MS = 15_000;
+const MAX_APP_PROCESS_GROUPS = 12;
+const OTHER_PROCESS_GROUP = "(other)";
+const MAX_PROCESS_NAME_LENGTH = 64;
 const OOM_EVENTS_DEFAULT_WINDOW_MS = 10 * 60 * 1000;
 
 class RunnerError extends Error {
@@ -378,6 +385,57 @@ function parseOomSince(raw: string | null): string | undefined {
   if (raw === null || raw.trim().length === 0) return undefined;
   const parsed = Date.parse(raw);
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+}
+
+function sanitizeProcessName(raw: string): string {
+  let result = "";
+  let count = 0;
+  for (const character of raw) {
+    const code = character.codePointAt(0) ?? 0;
+    const clean = code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? " " : character;
+    if (count >= MAX_PROCESS_NAME_LENGTH) break;
+    result += clean;
+    count += 1;
+  }
+  const trimmed = result.trim();
+  return trimmed.length === 0 ? "(unknown)" : trimmed;
+}
+
+function aggregateProcessGroups(
+  processes: ReadonlyArray<{ name: string; rssBytes: number }>,
+): RuntimeAppProcessGroup[] {
+  const grouped = new Map<string, { processCount: number; rssBytes: number }>();
+  for (const process of processes) {
+    const name = sanitizeProcessName(process.name);
+    const current = grouped.get(name);
+    if (current === undefined) {
+      grouped.set(name, { processCount: 1, rssBytes: process.rssBytes });
+    } else {
+      current.processCount += 1;
+      current.rssBytes += process.rssBytes;
+    }
+  }
+  const sorted = [...grouped.entries()]
+    .map(([name, value]) => ({ name, ...value }))
+    .sort(
+      (left, right) =>
+        right.rssBytes - left.rssBytes ||
+        right.processCount - left.processCount ||
+        left.name.localeCompare(right.name),
+    );
+  if (sorted.length <= MAX_APP_PROCESS_GROUPS) return sorted;
+  const kept = sorted.slice(0, MAX_APP_PROCESS_GROUPS);
+  const rest = sorted.slice(MAX_APP_PROCESS_GROUPS);
+  kept.push({
+    name: OTHER_PROCESS_GROUP,
+    processCount: rest.reduce((total, group) => total + group.processCount, 0),
+    rssBytes: rest.reduce((total, group) => total + group.rssBytes, 0),
+  });
+  return kept;
+}
+
+function containerNameMatches(container: DockerContainerSummary, name: string): boolean {
+  return (container.Names ?? []).some((entry) => entry.replace(/^\/+/, "") === name);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -1363,7 +1421,7 @@ export class RunnerService {
     });
   }
 
-  async appStats(): Promise<RuntimeAppStats> {
+  async #runningManagedContainers(): Promise<Array<[string, DockerContainerSummary]>> {
     const containers = await this.#docker.listContainers("hanse.managed=true");
     const newestByApp = new Map<string, DockerContainerSummary>();
     for (const container of containers) {
@@ -1377,10 +1435,13 @@ export class RunnerService {
         newestByApp.set(appId, container);
       }
     }
+    return [...newestByApp.entries()].sort(([left], [right]) => left.localeCompare(right));
+  }
+
+  async appStats(): Promise<RuntimeAppStats> {
     const collect = this.#docker.containerStats?.bind(this.#docker);
     if (collect === undefined) return { apps: [] };
-
-    const entries = [...newestByApp.entries()].sort(([left], [right]) => left.localeCompare(right));
+    const entries = await this.#runningManagedContainers();
     const deadline = Date.now() + APP_STATS_BATCH_DEADLINE_MS;
     const apps: RuntimeAppMemoryStat[] = [];
     let omitted = 0;
@@ -1407,6 +1468,89 @@ export class RunnerService {
     }
     apps.sort((left, right) => left.appId.localeCompare(right.appId));
     return { apps };
+  }
+
+  async appProcesses(): Promise<RuntimeAppProcesses> {
+    const collect = this.#docker.containerTop?.bind(this.#docker);
+    if (collect === undefined) return { apps: [] };
+    const entries = await this.#runningManagedContainers();
+    const deadline = Date.now() + APP_STATS_BATCH_DEADLINE_MS;
+    const apps: RuntimeAppProcesses["apps"] = [];
+    let omitted = 0;
+    for (let start = 0; start < entries.length; start += APP_STATS_CONCURRENCY) {
+      if (deadline - Date.now() <= 0) {
+        omitted += entries.length - start;
+        break;
+      }
+      const batch = entries
+        .slice(start, start + APP_STATS_CONCURRENCY)
+        .map(([appId, container]) => {
+          const timeout = Math.min(APP_STATS_CALL_TIMEOUT_MS, deadline - Date.now());
+          if (timeout <= 0) return Promise.reject(new Error("batch deadline exceeded"));
+          return withTimeout(collect(container.Id), timeout).then((top) => ({
+            appId,
+            processes: aggregateProcessGroups(top.processes),
+          }));
+        });
+      const settled = await Promise.allSettled(batch);
+      for (const result of settled) {
+        if (result.status === "fulfilled") apps.push(result.value);
+        else omitted += 1;
+      }
+    }
+    if (omitted > 0) {
+      console.warn(`[runner] app-processes omitted ${omitted} container(s)`);
+    }
+    apps.sort((left, right) => left.appId.localeCompare(right.appId));
+    return { apps };
+  }
+
+  async serviceStats(): Promise<RuntimeServiceStats> {
+    const collect = this.#docker.containerStats?.bind(this.#docker);
+    if (collect === undefined) return { services: [] };
+    const containers = await this.#docker.listContainers();
+    const selected = new Map<string, DockerContainerSummary>();
+    const consider = (
+      service: RuntimeServiceMemoryStat["service"],
+      matches: (container: DockerContainerSummary) => boolean,
+    ): void => {
+      const candidates = containers.filter(
+        (container) => container.State === "running" && matches(container),
+      );
+      candidates.sort((left, right) => (right.Created ?? 0) - (left.Created ?? 0));
+      const chosen = candidates[0];
+      if (chosen !== undefined) selected.set(service, chosen);
+    };
+    consider("coordinator", (container) =>
+      containerNameMatches(container, this.#config.coordinatorContainer),
+    );
+    consider("runner", (container) =>
+      containerNameMatches(container, this.#config.runnerContainer ?? "hanse-runner"),
+    );
+    consider("ide", (container) => container.Labels?.["hanse.ide"] === "true");
+    const deadline = Date.now() + APP_STATS_BATCH_DEADLINE_MS;
+    const services: RuntimeServiceMemoryStat[] = [];
+    let omitted = 0;
+    for (const service of ["coordinator", "runner", "ide"] as const) {
+      const container = selected.get(service);
+      if (container === undefined) continue;
+      if (deadline - Date.now() <= 0) {
+        omitted += 1;
+        continue;
+      }
+      try {
+        const timeout = Math.min(APP_STATS_CALL_TIMEOUT_MS, deadline - Date.now());
+        if (timeout <= 0) throw new Error("batch deadline exceeded");
+        const stat = await withTimeout(collect(container.Id), timeout);
+        services.push({ service, ...stat });
+      } catch {
+        omitted += 1;
+      }
+    }
+    if (omitted > 0) {
+      console.warn(`[runner] service-stats omitted ${omitted} container(s)`);
+    }
+    return { services };
   }
 
   async logs(appId: string): Promise<RuntimeLogs | undefined> {
@@ -1789,6 +1933,24 @@ export class RunnerService {
         return;
       }
       writeJson(response, 200, await this.appStats());
+      return;
+    }
+
+    if (url.pathname === "/v1/app-processes") {
+      if (method !== "GET") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "GET" });
+        return;
+      }
+      writeJson(response, 200, await this.appProcesses());
+      return;
+    }
+
+    if (url.pathname === "/v1/service-stats") {
+      if (method !== "GET") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "GET" });
+        return;
+      }
+      writeJson(response, 200, await this.serviceStats());
       return;
     }
 

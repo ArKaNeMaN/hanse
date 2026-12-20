@@ -184,6 +184,52 @@ describe("HttpAgentRuntimeClient", () => {
     expect(f.calls[1]?.url).toBe(`/v1/apps/p%3Aweb?since=${encodeURIComponent(since)}`);
   });
 
+  it("reads app-process and service-container stats and treats 404/transport as unsupported", async () => {
+    const processBody = {
+      apps: [
+        {
+          appId: "p:web",
+          processes: [{ name: "opencode", processCount: 1, rssBytes: 500 }],
+        },
+      ],
+    };
+    const serviceBody = {
+      services: [
+        {
+          service: "coordinator",
+          usageBytes: 1_000,
+          workingSetBytes: 800,
+          limitBytes: 2_000,
+          anonBytes: 500,
+          fileBytes: 200,
+        },
+      ],
+    };
+    const f = await fixture((request, response) => {
+      if (request.method === "GET" && request.url === "/v1/app-processes") {
+        json(response, 200, processBody);
+        return;
+      }
+      if (request.method === "GET" && request.url === "/v1/service-stats") {
+        json(response, 200, serviceBody);
+        return;
+      }
+      json(response, 404, { error: "not found" });
+    });
+    await expect(f.client.appProcesses?.()).resolves.toEqual(processBody);
+    await expect(f.client.serviceStats?.()).resolves.toEqual(serviceBody);
+    expect(f.records.map((record) => record.path)).toEqual([
+      "/v1/app-processes",
+      "/v1/service-stats",
+    ]);
+
+    const missing = await fixture((_request, response) => {
+      json(response, 404, { error: "not found" });
+    });
+    await expect(missing.client.appProcesses?.()).resolves.toBeUndefined();
+    await expect(missing.client.serviceStats?.()).resolves.toBeUndefined();
+  });
+
   it("treats a 404 or transport failure on app stats as unsupported", async () => {
     const missing = await fixture((_request, response) => {
       json(response, 404, { error: "not found" });

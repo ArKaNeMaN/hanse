@@ -55,7 +55,7 @@ function insertProjectAndApp(db: ReturnType<typeof openDatabase>): void {
 describe("migration v6 app-images", () => {
   it("applies fresh migrations and defaults existing app inserts to missing", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(runMigrations(db)).toBe(0);
 
     const versions = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all() as {
@@ -63,7 +63,7 @@ describe("migration v6 app-images", () => {
     }[];
     expect(versions.map((row) => row.version)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-      27, 28, 29, 30, 31, 32,
+      27, 28, 29, 30, 31, 32, 33,
     ]);
     const secretTables = (
       db
@@ -229,7 +229,7 @@ describe("migration v6 app-images", () => {
     insertProjectAndApp(db);
     expect(appColumns(db)).not.toContain("image_status");
 
-    expect(runMigrations(db)).toBe(27);
+    expect(runMigrations(db)).toBe(28);
 
     const row = db.prepare("SELECT image_status, image_error FROM apps WHERE id = 'a1'").get() as {
       image_status: string;
@@ -257,7 +257,7 @@ describe("migration v6 app-images", () => {
       "INSERT INTO instances (id, app_id, state, runtime_state, updated_at) VALUES ('a1','a1','running','running',?)",
     ).run(now);
 
-    expect(runMigrations(db)).toBe(23);
+    expect(runMigrations(db)).toBe(24);
 
     const row = db
       .prepare(
@@ -289,7 +289,7 @@ describe("migration v6 app-images", () => {
     expect(appColumns(db)).not.toContain("deleting");
     expect(projectColumns(db)).not.toContain("deleting");
 
-    expect(runMigrations(db)).toBe(22);
+    expect(runMigrations(db)).toBe(23);
 
     const app = db.prepare("SELECT deleting FROM apps WHERE id = 'a1'").get() as {
       deleting: number;
@@ -320,7 +320,7 @@ describe("migration v6 app-images", () => {
     insertProjectAndApp(db);
     expect(() => db.prepare("SELECT 1 FROM skills").get()).toThrow();
 
-    expect(runMigrations(db)).toBe(21);
+    expect(runMigrations(db)).toBe(22);
     expect(runMigrations(db)).toBe(0);
 
     const columns = (db.prepare("PRAGMA table_info(skills)").all() as Array<{ name: string }>).map(
@@ -369,7 +369,7 @@ describe("migration v6 app-images", () => {
     );
     db.prepare(
       "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
-    ).run(33, "future", "future-checksum", now);
+    ).run(34, "future", "future-checksum", now);
 
     expect(() => runMigrations(db)).toThrowError(SchemaTooNewError);
     try {
@@ -377,11 +377,11 @@ describe("migration v6 app-images", () => {
     } catch (error) {
       expect(error).toMatchObject({
         code: "schema_too_new",
-        applied: 33,
-        known: 32,
+        applied: 34,
+        known: 33,
       });
+      expect((error as Error).message).toContain("34");
       expect((error as Error).message).toContain("33");
-      expect((error as Error).message).toContain("32");
     }
     expect(() => db.prepare("SELECT 1 FROM skills").get()).toThrow();
     db.close();
@@ -400,7 +400,7 @@ describe("migration v6 app-images", () => {
       db.exec(migration.sql);
       record.run(migration.version, migration.name, migrationChecksum(migration.sql), now);
     }
-    record.run(33, "future", "future-checksum", now);
+    record.run(34, "future", "future-checksum", now);
 
     expect(() => runMigrations(db)).toThrowError(SchemaTooNewError);
     expect(() => db.prepare("SELECT 1 FROM skills").get()).toThrow();
@@ -425,7 +425,7 @@ describe("migration v6 app-images", () => {
     try {
       runMigrations(db);
     } catch (error) {
-      expect(error).toMatchObject({ code: "unknown_migration", version: 0, knownMax: 32 });
+      expect(error).toMatchObject({ code: "unknown_migration", version: 0, knownMax: 33 });
     }
     db.close();
   });
@@ -474,7 +474,7 @@ describe("migration v6 app-images", () => {
       const reopened = openDatabase(file);
       const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
       try {
-        expect(runMigrations(reopened)).toBe(20);
+        expect(runMigrations(reopened)).toBe(21);
         expect(runMigrations(reopened)).toBe(0);
         expect(warn).not.toHaveBeenCalled();
       } finally {
@@ -483,7 +483,7 @@ describe("migration v6 app-images", () => {
       const max = reopened
         .prepare("SELECT MAX(version) AS version FROM schema_migrations")
         .get() as { version: number };
-      expect(max.version).toBe(32);
+      expect(max.version).toBe(33);
       const skill = reopened
         .prepare("SELECT license, compatibility, metadata_json FROM skills WHERE name = 'review'")
         .get() as { license: string | null; compatibility: string | null; metadata_json: string };
@@ -546,7 +546,7 @@ describe("migration v6 app-images", () => {
     const file = path.join(dir, "coordinator.db");
     try {
       const first = openDatabase(file);
-      expect(runMigrations(first)).toBe(32);
+      expect(runMigrations(first)).toBe(33);
       first.close();
 
       const reopened = openDatabase(file);
@@ -560,7 +560,7 @@ describe("migration v6 app-images", () => {
       const max = reopened
         .prepare("SELECT MAX(version) AS version FROM schema_migrations")
         .get() as { version: number };
-      expect(max.version).toBe(32);
+      expect(max.version).toBe(33);
       reopened.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -571,7 +571,7 @@ describe("migration v6 app-images", () => {
 describe("migration v19 custom model providers", () => {
   it("adds the model_providers table with JSON and npm checks", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(tableColumns(db, "model_providers")).toEqual([
       "id",
       "name",
@@ -625,7 +625,7 @@ describe("migration v19 custom model providers", () => {
       db.exec(migration.sql);
       record.run(migration.version, migration.name, migrationChecksum(migration.sql), now);
     }
-    expect(runMigrations(db)).toBe(14);
+    expect(runMigrations(db)).toBe(15);
     expect(tableColumns(db, "model_providers")).toContain("id");
     db.close();
   });
@@ -653,7 +653,7 @@ function namedIndexes(db: ReturnType<typeof openDatabase>): string[] {
 describe("migration v15 chat drafts and pending sends", () => {
   it("applies from an empty database with tables, indexes, defaults, and constraints", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(runMigrations(db)).toBe(0);
 
     const tables = (
@@ -763,13 +763,13 @@ describe("migration v15 chat drafts and pending sends", () => {
 
     expect(() => db.prepare("SELECT 1 FROM message_drafts").get()).toThrow();
 
-    expect(runMigrations(db)).toBe(18);
+    expect(runMigrations(db)).toBe(19);
     expect(runMigrations(db)).toBe(0);
 
     const max = db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as {
       version: number;
     };
-    expect(max.version).toBe(32);
+    expect(max.version).toBe(33);
     expect(namedIndexes(db)).toEqual(["pending_sends_session_state", "session_state_activity"]);
     expect(db.prepare("SELECT id FROM handoffs WHERE id = 'h1'").get()).toEqual({ id: "h1" });
     expect(db.prepare("SELECT id FROM apps WHERE id = 'a1'").get()).toEqual({ id: "a1" });
@@ -803,7 +803,7 @@ function indexColumns(db: ReturnType<typeof openDatabase>, name: string): string
 describe("migration v16 chat attachments and deliveries", () => {
   it("applies from an empty database with tables, columns, and indexes", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(runMigrations(db)).toBe(0);
 
     const tables = (
@@ -910,13 +910,13 @@ describe("migration v16 chat attachments and deliveries", () => {
     ).run(now);
     expect(() => db.prepare("SELECT 1 FROM app_attachments").get()).toThrow();
 
-    expect(runMigrations(db)).toBe(17);
+    expect(runMigrations(db)).toBe(18);
     expect(runMigrations(db)).toBe(0);
 
     const max = db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as {
       version: number;
     };
-    expect(max.version).toBe(32);
+    expect(max.version).toBe(33);
     expect(db.prepare("SELECT id FROM apps WHERE id = 'a1'").get()).toEqual({ id: "a1" });
     expect(db.prepare("SELECT text FROM message_drafts WHERE app_id = 'a1'").get()).toEqual({
       text: "draft",
@@ -1089,7 +1089,7 @@ describe("migration v16 chat attachments and deliveries", () => {
 describe("migration v18 agent image validity", () => {
   it("adds durable build identity columns with defaults and constraints", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     insertProjectAndApp(db);
 
     const app = db
@@ -1189,11 +1189,11 @@ describe("migration v18 agent image validity", () => {
     expect(appColumns(db)).not.toContain("build_configured");
     expect(tableColumns(db, "app_image_versions")).not.toContain("hash_version");
 
-    expect(runMigrations(db)).toBe(15);
+    expect(runMigrations(db)).toBe(16);
     expect(runMigrations(db)).toBe(0);
 
     expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
-      version: 32,
+      version: 33,
     });
     expect(
       db
@@ -1245,7 +1245,7 @@ describe("migration v18 agent image validity", () => {
 describe("migration v20 agent process protection", () => {
   it("adds instances columns, session tables, indexes, and constraints", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(runMigrations(db)).toBe(0);
 
     const instanceColumns = tableColumns(db, "instances");
@@ -1385,7 +1385,7 @@ describe("migration v20 agent process protection", () => {
     expect(tableColumns(db, "instances")).not.toContain("applied_rule_hash");
     expect(() => db.prepare("SELECT 1 FROM session_resume").get()).toThrow();
 
-    expect(runMigrations(db)).toBe(13);
+    expect(runMigrations(db)).toBe(14);
     expect(runMigrations(db)).toBe(0);
 
     expect(
@@ -1420,7 +1420,7 @@ describe("migration v20 agent process protection", () => {
 describe("migration v22 handoff threads", () => {
   it("adds the handoff header columns and message defaults", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(runMigrations(db)).toBe(0);
 
     const handoffColumns = tableColumns(db, "handoffs");
@@ -1639,7 +1639,7 @@ describe("migration v22 handoff threads", () => {
       count: 0,
     });
 
-    expect(runMigrations(db)).toBe(11);
+    expect(runMigrations(db)).toBe(12);
     expect(runMigrations(db)).toBe(0);
 
     expect(tableColumns(db, "handoffs")).toContain("mode");
@@ -1751,7 +1751,7 @@ describe("migration v22 handoff threads", () => {
 describe("migration v23 agent process status", () => {
   it("adds the process columns, history table, indexes, and CHECKs", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(runMigrations(db)).toBe(0);
 
     const instanceColumns = tableColumns(db, "instances");
@@ -1982,7 +1982,7 @@ describe("migration v23 agent process status", () => {
     }
     expect(tableColumns(db, "instances")).not.toContain("process_phase");
 
-    expect(runMigrations(db)).toBe(10);
+    expect(runMigrations(db)).toBe(11);
     expect(runMigrations(db)).toBe(0);
 
     const rows = db
@@ -2094,7 +2094,7 @@ describe("migration v26 telegram notification outbox", () => {
     insertProjectAndApp(db);
     expect(() => db.prepare("SELECT 1 FROM notification_outbox").get()).toThrow();
 
-    expect(runMigrations(db)).toBe(7);
+    expect(runMigrations(db)).toBe(8);
     expect(runMigrations(db)).toBe(0);
 
     const tables = (
@@ -2265,7 +2265,7 @@ describe("migration v27 idle agent maintenance", () => {
        VALUES ('h1', 'p', 'a1', 'a2', 'completed', 's', 'spec', 'idem-1', ?, ?, ?)`,
     ).run(handoffActivity, created, handoffActivity);
 
-    expect(runMigrations(db)).toBe(6);
+    expect(runMigrations(db)).toBe(7);
 
     const rows = db
       .prepare("SELECT id, last_agent_activity_at AS lastAgentActivityAt FROM apps ORDER BY id")
@@ -2279,7 +2279,7 @@ describe("migration v27 idle agent maintenance", () => {
 
   it("enforces the canonical shape, adds the handoff index, and leaves the launch hash nullable", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     insertProjectAndApp(db);
 
     expect(() =>
@@ -2344,7 +2344,7 @@ describe("migration v28 cross-project handoff grants", () => {
     ).run(now, now);
     expect(() => db.prepare("SELECT 1 FROM handoff_grants").get()).toThrow();
 
-    expect(runMigrations(db)).toBe(5);
+    expect(runMigrations(db)).toBe(6);
     expect(runMigrations(db)).toBe(0);
 
     expect(MIGRATIONS.find((migration) => migration.version === 28)?.backwardCompatible).toBe(true);
@@ -2468,7 +2468,7 @@ describe("migration v28 cross-project handoff grants", () => {
 describe("migration v30 agent-file-delivery", () => {
   it("adds kind and tool columns with defaults, CHECKs, and v29-style flags", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     insertProjectAndApp(db);
 
     db.prepare(
@@ -2523,7 +2523,7 @@ describe("migration v30 agent-file-delivery", () => {
        VALUES ('amed_old', 'a1', 'old.png', 'old.png', 'agent-media/old.png', 'image/png', 5, 'staged', ?, ?)`,
     ).run(now, now);
 
-    expect(runMigrations(db)).toBe(3);
+    expect(runMigrations(db)).toBe(4);
 
     expect(db.prepare("SELECT kind, tool FROM agent_media WHERE id = 'amed_old'").get()).toEqual({
       kind: "image",
@@ -2563,7 +2563,7 @@ describe("migration v32 host-memory notification kind", () => {
          '{"text":"hi"}','sent',0,?,?,?,?)`,
     ).run(now, now, now, now);
 
-    expect(runMigrations(db)).toBe(1);
+    expect(runMigrations(db)).toBe(2);
     expect(runMigrations(db)).toBe(0);
 
     const old = db

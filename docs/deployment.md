@@ -311,6 +311,9 @@ Compose reads `.env` in the directory containing `compose.yaml`.
 | `HANSE_HOST_MEMORY_RECLAIM_MB` | `768` | Host memory critical/reclaim threshold in MiB (<= triggers critical, used by the idle memory-pressure reaper). |
 | `HANSE_HOST_MEMORY_HYSTERESIS_MB` | `256` | Hysteresis margin in MiB before warning/critical clears. |
 | `HANSE_HOST_MEMORY_INTERVAL_MS` | `30000` | Host memory polling and memory-pressure reaper interval in milliseconds (minimum 5000). |
+| `HANSE_METRICS_RETENTION_HOURS` | `168` | Raw memory-diagnostics retention in hours (`1..720`, default 7 days) for app, process, host, and service observation tables; invalid values fall back with a warning. |
+| `HANSE_APP_PROCESS_INTERVAL_MS` | `300000` | Process-group snapshot cadence in milliseconds (minimum 60000, default 5 minutes). |
+| `HANSE_RUNNER_CONTAINER` | `hanse-runner` | Docker container name used by `GET /v1/service-stats` to identify the runner itself; must match Compose's fixed `container_name`. |
 | `HANSE_IDE_IDLE_STOP_MS` | `3600000` | Shared IDE idle auto-stop threshold in milliseconds (1 hour); `0` disables auto-stop. `HANSE_IDE_START_TIMEOUT_MS` (30000) and `HANSE_IDE_POLL_INTERVAL_MS` (500) tune startup. |
 | `HANSE_APP_MEMORY_MB` | `2048` | Default for the hierarchical `runtime.memory_mb` setting, in MB (integer `128..65536`). The setting overrides it at global/project/app scope; an invalid value falls back to `2048` with a one-time warning. |
 | `HANSE_APP_CPUS` | `2` | Container CPU quota for app containers. Environment-only; not a per-app setting in this stage. |
@@ -510,7 +513,7 @@ Drain and resume are idempotent. The drain response is:
   "drained": true,
   "inFlightLifecycle": 0,
   "inFlightHttp": 0,
-  "schemaVersion": 29,
+  "schemaVersion": 33,
   "revision": "<full-commit>",
   "walCheckpoint": { "busy": 0, "log": 0, "checkpointed": 0 }
 }
@@ -532,7 +535,7 @@ old image. A custom app that declares `build.base: base` fails its next build if
 
 The coordinator must work with the previous IDE for one release. Images carry
 `org.hanse.api.min` / `org.hanse.api.max` and `org.hanse.schema.min` / `org.hanse.schema.max` labels.
-The coordinator image currently declares API `1..1` and schema `1..32`; the IDE and agent
+The coordinator image currently declares API `1..1` and schema `1..33`; the IDE and agent
 images declare API `1..1` and schema `0..0` (they do not read the coordinator database). The
 runner image declares API `5..5` and schema `0..0`; the coordinator's runner compatibility window
 is `4..5` (coordinator API 5). Packages endpoints require an API-5 runner: a new coordinator
@@ -541,9 +544,11 @@ accepts an old API-4 runner for Dockerfile operations and maps its 404/405 on
 coordinator and runner together for package builds (same-tag deployment); API 4 remains the
 mount-layout isolation boundary, API 3 added durable build records and best-effort build
 cancellation. Container memory
-stats (`GET /v1/app-stats`) and per-app `oomEvents`/`since` on the status route remain additive
-within the current API: an older runner's `404` for the stats route is treated as "metrics
-unavailable", and an older runner's status response simply has no `oomEvents`.
+stats (`GET /v1/app-stats`), process snapshots (`GET /v1/app-processes`), service-container
+samples (`GET /v1/service-stats`), and per-app `oomEvents`/`since` on the status route remain
+additive within the current API: an older runner's `404` for a newly added route is treated as
+"metrics unavailable", and an older runner's status response simply has no `oomEvents`. The
+existing host-stats response also gains optional MemFree/Buffers/Cached/SReclaimable/Shmem fields.
 
 The coordinator reads the runner's authenticated `GET /v1/meta` endpoint (`apiVersion`,
 `minApiVersion`, `runnerVersion`) at startup when `HANSE_RUNNER_URL` is set. A runner that does not
@@ -568,6 +573,37 @@ Memory card can show history before that restart.
 Schema migration v32 (`host-memory-notification-kind`) rebuilds `notification_outbox` to add the
 `host_memory` notification kind; it preserves all existing rows and indexes and is forward-only
 and exclusive (not online-applicable), so rollback requires the pre-upgrade database backup.
+
+Schema migration v33 (`memory-consumption-diagnostics`) is additive and online-applicable: it adds
+nullable diagnostic columns to `app_memory_samples` and creates `app_process_samples`,
+`host_memory_samples`, and `service_memory_samples`. Existing rows remain readable with `NULL` for
+the new fields. The coordinator image schema maximum is 33; an older coordinator still refuses the
+newer schema, so rollback uses the matching image and pre-upgrade backup.
+
+### Memory-consumption diagnostics
+
+The coordinator retains raw memory-diagnostics observations for seven days by default
+(`HANSE_METRICS_RETENTION_HOURS`, 1..720; pruning runs hourly in bounded batches): every 30 seconds
+it stores container memory/CPU/PID and cgroup breakdown fields for each running app and for the
+coordinator, runner, and shared IDE service containers; every five minutes it stores bounded
+per-app process groups (top 12 executable `comm` names by summed RSS plus `(other)`, with counts
+only and never argv/environment); and every host poll persists the host memory snapshot with
+optional cache breakdown. Process snapshots need `ps` inside the app image; the shared agent base
+now installs `procps`, so rebuilt custom images and the default image collect them, while older
+custom images without `ps` simply omit process snapshots until rebuilt.
+
+Collect a portable capture from the deployment host with the read-only CLI exporter:
+
+```bash
+docker compose exec -T hanse node dist/index.js metrics export --window 7d \
+  | gzip -c > memory-diagnostics-$(date -u +%Y%m%dT%H%M%SZ).jsonl.gz
+```
+
+The command emits NDJSON with `meta`, `app`, `app_sample`, `app_process_sample`, `host_sample`,
+`service_sample`, and `oom_event` records. `--window` accepts `<N>h` or `<N>d` up to 30 days
+(default `7d`); `--db <path>` selects a specific database file for offline export. No credentials,
+environment, command arguments, or host paths are included. Existing 6/24/72-hour Memory chart
+windows and their HTTP endpoint are unchanged.
 
 Schema migration v29 (`app_memory_samples`) is additive and forward-only. It stores only container
 memory samples; existing projects, apps, settings, sessions, images, and handoffs are untouched. An

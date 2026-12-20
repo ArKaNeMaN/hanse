@@ -286,18 +286,30 @@ The runner exposes two runtime-token endpoints; the coordinator wraps them as hu
   skips images that also carry unrelated tags, and prunes build cache only through the Docker
   build-cache prune API. A Docker error stops the run (fail closed).
 
-## Runner API (memory stats and OOM events)
+## Runner API (memory/diagnostics stats and OOM events)
 
-- The runner API is version `4`. API 4 is the mount-layout isolation boundary: both app-container
-  leaves are fixed read-only `/run` targets, and coordinator+runner move as a unit with no
-  runner-only rollback. The memory endpoints remain additive (`GET /v1/app-stats`, optional
-  `oomEvents`/`since`), but a pre-4 runner is refused at startup.
+- The runner API is version `5`; the coordinator accepts runners in the `4..5` window. API 4 is the
+  mount-layout isolation boundary and API 5 adds package/build endpoints. The memory, process, and
+  service-container endpoints remain additive within the current API (`GET /v1/app-stats`,
+  `GET /v1/app-processes`, `GET /v1/service-stats`, optional `oomEvents`/`since`), so an older
+  runner's `404`/missing fields degrade to unavailable metrics rather than refusing startup.
 - `GET /v1/app-stats` returns `{apps: RuntimeAppMemoryStat[]}` for managed containers in the
   `running` state, one row per app id, with the newest Docker `Created` winning if a recreate briefly
-  leaves two generations. Rows carry `usageBytes`, `workingSetBytes`, `limitBytes`, and optional
-  `anonBytes`/`fileBytes` from a one-shot Docker stats call. Per-call failures are omitted and
-  logged; one bad container never fails the batch. The call is authenticated with the runtime token
-  and accepts no app path.
+  leaves two generations. Rows carry `usageBytes`, `workingSetBytes`, `limitBytes`, optional
+  `anonBytes`/`fileBytes`, and optional diagnostic fields from a one-shot Docker stats call:
+  active/inactive file, shmem, kernel stack, slab, socket, pgfault/pgmajfault, cumulative CPU
+  microseconds, and PID count. Per-call failures are omitted and logged; one bad container never
+  fails the batch. The call is authenticated with the runtime token and accepts no app path.
+- `GET /v1/app-processes` returns bounded per-running-app process groups from Docker top
+  (`ps -eo rss,comm`): RSS is summed and counted by sanitized executable name, top 12 groups by RSS
+  plus `(other)` when more exist. Command arguments, environment, and users are never collected.
+  Failed per-container calls are omitted and counted; older runners without the route are treated
+  as unavailable. Reading requires `ps` in the container image; the shared agent base includes
+  `procps`, so rebuilt custom images expose process snapshots while old custom images omit them.
+- `GET /v1/service-stats` returns the same container metric shape for running coordinator, runner,
+  and shared IDE containers. Coordinator/runner are matched by configured container names
+  (`HANSE_COORDINATOR_CONTAINER` default `hanse`, `HANSE_RUNNER_CONTAINER` default `hanse-runner`);
+  the IDE is matched by the `hanse.ide=true` label. Missing services are omitted.
 - `GET /v1/apps/:appId?since=<ISO>` attaches `oomEvents: RuntimeOomEvent[]` for that app from the
   runner's bounded Docker `oom` event tracker. An invalid `since` is treated as absent; the default
   window is the last 10 minutes. The field is added only by the status HTTP handler, so `reconcile`
@@ -789,19 +801,27 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   null phase until its next event, so the UI falls back to the coarse state; the process SSE is
   best-effort and polling remains the correctness fallback.
 
-## Application memory metrics
+## Application memory metrics and consumption diagnostics
 
-- The coordinator samples container memory every 30 seconds through `GET /v1/app-stats`, assigns one
+- The coordinator samples app containers every 30 seconds through `GET /v1/app-stats`, assigns one
   `sampled_at` timestamp per batch, and inserts every row in one transaction. A replayed batch is
   idempotent (`ON CONFLICT(app_id, sampled_at) DO NOTHING`); a container for an app deleted between
   listing and insert is skipped. The sampler is single-flight, runs without a browser open, and
   never writes process state. A missing or older runner endpoint, transport failure, or `404` means
-  "metrics unavailable"; the sampler logs on transition and backs off from 30 seconds to five
-  minutes, re-enabling on the first success.
-- Samples are retained for 72 hours and pruned hourly in batches of 500, not on every tick. The
-  charted series is the container working set (`max(0, usage - inactive_file)`); raw usage and the
-  optional anon/file breakdown are stored for diagnosis. A stopped or never-started app is a gap,
-  never a zero series.
+  "metrics unavailable"; samplers log on transition and back off from 30 seconds to five minutes,
+  re-enabling on the first success.
+- Raw observations default to seven-day retention (`HANSE_METRICS_RETENTION_HOURS=168`, 1..720) and
+  are pruned hourly per table in batches of 500. The charted series is the container working set
+  (`max(0, usage - inactive_file)`); raw usage, optional anon/file and extended cgroup breakdown
+  (active/inactive file, shmem, kernel stack, slab, socket, faults), cumulative CPU microseconds,
+  and PID count are stored for diagnosis. A stopped or never-started app is a gap, never a zero
+  series.
+- A five-minute `AppProcessSampler` stores bounded process groups from `GET /v1/app-processes` in
+  `app_process_samples`; it is single-flight with independent backoff and hourly pruning.
+  `ServiceMemorySampler` stores coordinator/runner/IDE stats in `service_memory_samples` every 30
+  seconds. `HostMemoryMonitor` persists every successful host poll in `host_memory_samples` with
+  optional MemFree/Buffers/Cached/SReclaimable/Shmem breakdown. All four tables use the same
+  retention setting and are included in the diagnostics export.
 - `GET /api/apps/:app/memory?project=<projectId>&window=24h&bucket=30m` is human-only, requires
   `?project`, returns `cache-control: no-store`, and uses the same `400`/`403`/`404`/`409` semantics
   as `/process` (agent principal, missing project, unknown app, deleting app). `window` is
@@ -810,6 +830,10 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   partial. Buckets with no samples are omitted. `summary.currentBytes`/`limitBytes` come from the
   latest sample inside the window, `summary.lastSampleAt` is the latest sample overall, and
   `events` lists `oom_killed` rows from `agent_run_events` in the window.
+- `hanse metrics export --window <Nh|Nd> [--state-home <p>] [--db <p>]` streams NDJSON from a
+  read-only database connection (`meta`, `app`, `app_sample`, `app_process_sample`, `host_sample`,
+  `service_sample`, `oom_event`). It defaults to `7d`, accepts up to 30 days, and includes no
+  credentials, environment, command arguments, or host paths.
 
 ## SSH host access
 
@@ -849,7 +873,7 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   order; migrations v10 (applied settings/profile state), v11 (deletion markers), v12 (skills),
   v13 (skill bundles), v14 (session-bound handoffs, reply routing, and handoff policy), and v15
   (chat drafts, session state, and pending sends) and v16 (file-only attachments and deliveries)
-  follow. The current schema versions are `[1..30]` (v17 adds handoff message-id lookup indexes;
+  follow. The current schema versions are `[1..33]` (v17 adds handoff message-id lookup indexes;
   v18 adds agent image validity; v19 adds the global custom model provider registry; v20 adds the
   process-rule hash, runtime epoch/exit fields, and the session resume/notice tables; v21 adds
   `agent_media` for agent-published chat images; v22 adds the handoff-thread header fields, ordered
@@ -861,9 +885,12 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `instances.applied_launch_hash` with the handoff activity backfill and the
   `handoffs(from_app_id, state)` index; v28 adds the `handoff_grants` table, the
   `handoffs.target_project_id` and `handoffs.grant_id` snapshot columns, and the target-project
-  indexes; v29 adds `app_memory_samples` for 30-second container memory samples with 72-hour
-  retention, a composite `(app_id, sampled_at)` primary key, and a `sampled_at` index for the hourly
-  prune; v30 adds `agent_media.kind` and `agent_media.tool` for explicit agent file delivery).
+  indexes; v29 adds `app_memory_samples` for 30-second container memory samples, a composite
+  `(app_id, sampled_at)` primary key, and a `sampled_at` index for hourly pruning; v30 adds
+  `agent_media.kind` and `agent_media.tool`; v31 adds declarative package build records,
+  artifacts, and image identity fields; v32 adds the `host_memory` notification kind; v33 adds
+  nullable diagnostic columns to `app_memory_samples` and the `app_process_samples`,
+  `host_memory_samples`, and `service_memory_samples` tables).
 - Live on `deployment-host` (`sha-e2d89a2`): a temporary SSH target pinned and authenticated, an approval was
   approved, `echo QA_OK` and a 65 s `sleep` succeeded, upload/download round-tripped, a real
   `opencode` turn called `hanse_ssh_exec` and received the result after 65 s, and audit rows survived
@@ -1872,8 +1899,10 @@ Host `./state` is mounted at `/data/state` in `hanse` only:
 
 - `hanse/coordinator.db` (+ `-wal`, `-shm`) - projects, apps, instances, tasks, handoffs, handoff
   policies, approvals, principals, events, settings, skills, provider keys, custom model providers
-  (`model_providers`), encrypted git credentials (`setting_secrets`), and the Telegram notification
-  outbox/watermarks/meta/channel state (migration v26).
+  (`model_providers`), encrypted git credentials (`setting_secrets`), the Telegram notification
+  outbox/watermarks/meta/channel state (migration v26), and bounded memory-diagnostics observations
+  (`app_memory_samples`, `app_process_samples`, `host_memory_samples`,
+  `service_memory_samples`, migration v33).
 - `hanse/secret.key` - AES-256-GCM key for the credential store and provider keys (mode `0600`).
 - `hanse/skill-sources/` - content-addressed blobs, per-source snapshot manifests, staging, and trash
   for external skill sources. The DB and this directory are backed up together; the cache is
@@ -1926,6 +1955,8 @@ Host `HANSE_HOST_MOUNTS` is mounted at the same absolute path read-write in `han
   `HANSE_RUNTIME_TOKEN` and a reachable B1 runner (`HANSE_RUNNER_URL`).
 - `hanse migrate --check --db <copy> --json` - read-only migration inspection with exit `0`/`10`/`20`;
   `hanse migrate --online` applies only additive/expand migrations while the coordinator serves.
+- `hanse metrics export --window <Nh|Nd> [--state-home <p>] [--db <p>]` - stream memory-diagnostics
+  observations as NDJSON from a read-only database connection (default `7d`, max 30 days).
 - `hanse runner` - internal B1 container runner (`--hostname`, `--port`; default `0.0.0.0:8790`).
 - `hanse agent-supervisor` / `hanse agent-host` - internal B0 compatibility commands, not used by the
   B1 Compose stack.
@@ -1947,6 +1978,9 @@ Host `HANSE_HOST_MOUNTS` is mounted at the same absolute path read-write in `han
 | `HANSE_APP_PIDS` | serve | container PID limit for app containers (default `512`); environment-only in this stage |
 | `HANSE_HOST_MEMORY_WARN_MB` / `_RECLAIM_MB` / `_HYSTERESIS_MB` / `_INTERVAL_MS` | serve | host memory warning/reclaim/hysteresis thresholds in MiB (defaults 1536/768/256) and poll/reaper interval ms (default 30000, min 5000); invalid values fall back with a warning |
 | `HANSE_HOST_MEMINFO_PATH` | runner | host meminfo file read by `/v1/host-stats` (default `/proc/meminfo`; Compose mounts host `/proc/meminfo` read-only at `/host/proc/meminfo`) |
+| `HANSE_METRICS_RETENTION_HOURS` | serve | raw memory-diagnostics retention in hours (`1..720`, default `168` = 7 days); invalid values fall back with a warning |
+| `HANSE_APP_PROCESS_INTERVAL_MS` | serve | per-app process-group snapshot interval ms (default `300000`, minimum `60000`) |
+| `HANSE_RUNNER_CONTAINER` | runner | Docker name of the runner container for `/v1/service-stats` (default `hanse-runner`) |
 | `HANSE_IDE_IDLE_STOP_MS` | serve | shared IDE idle auto-stop threshold ms (default 3600000 = 1 hour; `0` disables); `HANSE_IDE_START_TIMEOUT_MS` (30000) and `HANSE_IDE_POLL_INTERVAL_MS` (500) tune startup |
 | `HANSE_APP_MEMORY_MAX_MB` | runner | optional hard ceiling for a launch request; a value above it is rejected with `400 resource_limit`, never clamped. Unset by default (no ceiling). |
 | `HANSE_HOST_WORKSPACE` / `HANSE_HOST_AGENTS` | serve, runner | absolute host paths used by the runner for app bind mounts |
@@ -1985,12 +2019,12 @@ coordinator; operators do not set them.
 
 ## Verification
 
-The most recent full repository gate run covers the memory lifecycle stages (journals 0069-0072,
+The most recent full repository gate run includes memory consumption diagnostics (journal 0073,
 2026-12-20): `npm run lint`, `npm run typecheck`, `npm run typecheck:ui`, `npm run build`,
 `npm run check:ui`, `npm run check:sensitive`, full E2E (159 passed / 1 skipped), UI Vitest
-(101 files / 887 tests passed), and the server Vitest project (219 files passed / 4 skipped /
-3,801 tests passed; one known `[vitest-worker] Timeout calling "onTaskUpdate"` RPC diagnostic
-under host load, as noted in journal 0068).
+(101 files / 887 tests passed), and the server Vitest project (full run 221 files passed, 1 stale
+migration-count assertion fixed and rerun 39/39, 4 skipped; 3,825 passed before the fix; one known
+`[vitest-worker] Timeout calling "onTaskUpdate"` RPC diagnostic under host load, journal 0068).
 
 `npm run lint && npm run typecheck && npm run typecheck:ui && npm test && npm run build &&
 npm run check:ui && npm run check:sensitive && npm run test:e2e` (all green; 3,793 tests in

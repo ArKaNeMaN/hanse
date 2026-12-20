@@ -1,5 +1,16 @@
 # Open questions
 
+> Stage: `0056-memory-consumption-diagnostics`. Owner requested diagnostics for a later
+> memory-consumption analysis on 2026-12-20. There are no open items.
+
+## Stage `0056-memory-consumption-diagnostics` - resolved owner decisions
+
+1. **Scope** - add all logging/metrics needed to collect consumption data on the deployment host;
+   consumption reduction remains a later analysis.
+2. **Collection** - implement richer container, host, process-group, and service-container
+   sampling with a seven-day configurable retention and a local export command.
+3. **Delivery** - commit, push, and hand off deployment after verification.
+
 > Stage: `0055-on-demand-ide`. Owner decisions were collected on 2026-12-19. There are no open
 > items for this stage.
 

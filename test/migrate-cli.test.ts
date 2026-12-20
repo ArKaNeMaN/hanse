@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/cli.js";
-import { openDatabase, runMigrations } from "../src/store/index.js";
+import { MIGRATIONS, openDatabase, runMigrations } from "../src/store/index.js";
 
 const dirs: string[] = [];
 
@@ -48,8 +49,8 @@ describe("hanse migrate", () => {
     expect(code).toBe(0);
     const report = JSON.parse(lines.join("\n")) as Record<string, unknown>;
     expect(report).toMatchObject({
-      current: 32,
-      target: 32,
+      current: 33,
+      target: 33,
       pending: [],
       pendingCount: 0,
       backwardCompatible: true,
@@ -68,12 +69,12 @@ describe("hanse migrate", () => {
     const report = JSON.parse(lines.join("\n")) as Record<string, unknown>;
     expect(report).toMatchObject({
       current: 0,
-      target: 32,
-      pendingCount: 32,
+      target: 33,
+      pendingCount: 33,
       backwardCompatible: false,
       requiresExclusive: true,
     });
-    expect((report.pending as unknown[]).length).toBe(32);
+    expect((report.pending as unknown[]).length).toBe(33);
   });
 
   it("returns exit 20 for a database newer than the binary", async () => {
@@ -92,22 +93,28 @@ describe("hanse migrate", () => {
 
   it("applies only additive pending migrations with --online", async () => {
     const file = tempDb();
-    ensureDatabase(file);
     const db = openDatabase(file);
     db.exec(
-      "DROP INDEX app_memory_samples_sampled_at; " +
-        "DROP TABLE app_memory_samples; " +
-        "DELETE FROM schema_migrations WHERE version = 29;",
+      "CREATE TABLE schema_migrations (" +
+        "version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)",
     );
+    const record = db.prepare(
+      "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
+    );
+    for (const migration of MIGRATIONS.filter((candidate) => candidate.version <= 32)) {
+      db.exec(migration.sql);
+      const checksum = createHash("sha256").update(migration.sql).digest("hex");
+      record.run(migration.version, migration.name, checksum, new Date().toISOString());
+    }
     db.close();
     const { lines, io } = collector();
     const code = await runCli(["migrate", "--online", "--db", file, "--json"], io);
     expect(code).toBe(0);
-    expect(JSON.parse(lines.join("\n"))).toMatchObject({ applied: 1, current: 32, target: 32 });
+    expect(JSON.parse(lines.join("\n"))).toMatchObject({ applied: 1, current: 33, target: 33 });
     const verify = openDatabase(file);
     const row = verify
       .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_memory_samples'",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_process_samples'",
       )
       .get();
     expect(row).toBeDefined();
@@ -137,8 +144,8 @@ describe("hanse migrate", () => {
     const report = JSON.parse(lines.join("\n")) as Record<string, unknown>;
     expect(report).toMatchObject({
       code: "migration_requires_offline",
-      current: 32,
-      target: 32,
+      current: 33,
+      target: 33,
       pendingCount: 1,
       requiresExclusive: true,
     });

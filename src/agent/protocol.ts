@@ -10,14 +10,56 @@ export interface RuntimeVersion {
   specHash: string;
 }
 
-/** One application's container memory sample. */
-export interface RuntimeAppMemoryStat {
-  appId: string;
+/** Container-level metrics shared by application and service-container samples. */
+export interface RuntimeContainerMetrics {
   usageBytes: number;
   workingSetBytes: number;
   limitBytes: number;
   anonBytes: number | null;
   fileBytes: number | null;
+  activeFileBytes?: number | null;
+  inactiveFileBytes?: number | null;
+  shmemBytes?: number | null;
+  kernelStackBytes?: number | null;
+  slabBytes?: number | null;
+  sockBytes?: number | null;
+  pgfault?: number | null;
+  pgmajfault?: number | null;
+  cpuUsageUsec?: number | null;
+  pids?: number | null;
+}
+
+/** One application's container memory sample. */
+export interface RuntimeAppMemoryStat extends RuntimeContainerMetrics {
+  appId: string;
+}
+
+/** One process-name group inside an application container (RSS summed by executable name). */
+export interface RuntimeAppProcessGroup {
+  name: string;
+  processCount: number;
+  rssBytes: number;
+}
+
+/** One application's bounded process-group snapshot. */
+export interface RuntimeAppProcessStat {
+  appId: string;
+  processes: RuntimeAppProcessGroup[];
+}
+
+/** Response body for `GET /v1/app-processes`. */
+export interface RuntimeAppProcesses {
+  apps: RuntimeAppProcessStat[];
+}
+
+/** One shared coordinator-service container sample. */
+export interface RuntimeServiceMemoryStat extends RuntimeContainerMetrics {
+  service: "coordinator" | "runner" | "ide";
+}
+
+/** Response body for `GET /v1/service-stats`. */
+export interface RuntimeServiceStats {
+  services: RuntimeServiceMemoryStat[];
 }
 
 /** One Docker OOM event attributed to an application. */
@@ -37,6 +79,11 @@ export interface RuntimeHostStats {
   availableBytes: number;
   swapTotalBytes: number;
   swapFreeBytes: number;
+  freeBytes?: number;
+  buffersBytes?: number;
+  cachedBytes?: number;
+  reclaimableBytes?: number;
+  shmemBytes?: number;
 }
 
 /** Effective state of the shared IDE container. */

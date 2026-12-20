@@ -112,6 +112,8 @@ export interface RunnerConfig extends RunnerEnvironmentConfig {
   /** Configured shared base image, when `HANSE_AGENT_BASE_IMAGE` is set. */
   readonly baseImage?: string;
   readonly coordinatorContainer: string;
+  /** Docker container name of the runner itself, used by service-stats. */
+  readonly runnerContainer?: string;
   readonly dockerSocket: string;
   readonly dockerApiVersion: string;
   /** Absolute host directory for ephemeral Test-connection credential dirs, mounted at the same path. */
@@ -339,6 +341,13 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
       `HANSE_COORDINATOR_CONTAINER is not a valid Docker name: ${coordinatorContainer}`,
     );
   }
+  const runnerContainer = env.HANSE_RUNNER_CONTAINER?.trim() || "hanse-runner";
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(runnerContainer)) {
+    throw new ConfigError(
+      "VALIDATION_FAILED",
+      `HANSE_RUNNER_CONTAINER is not a valid Docker name: ${runnerContainer}`,
+    );
+  }
   const dockerApiVersion = env.HANSE_DOCKER_API_VERSION?.trim() || "v1.41";
   if (!/^v\d+\.\d+$/.test(dockerApiVersion)) {
     throw new ConfigError(
@@ -381,6 +390,7 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
       : { defaultImage: defaultImageReference(env) }),
     ...(baseImage === undefined ? {} : { baseImage }),
     coordinatorContainer,
+    runnerContainer,
     dockerSocket: absolute(env, "HANSE_DOCKER_SOCKET", "/var/run/docker.sock"),
     dockerApiVersion,
     hostRunnerTmp,

@@ -20,6 +20,7 @@ import { HostMemoryMonitor, resolveHostMemoryConfig } from "../coordinator/host-
 import { checkIdeReady, IdeController, resolveIdeConfig } from "../coordinator/ide-controller.js";
 import { LifecycleActivity } from "../coordinator/lifecycle-activity.js";
 import { MemoryPressureReaper } from "../coordinator/memory-pressure-reaper.js";
+import { resolveMetricsConfig } from "../coordinator/metrics-config.js";
 import { runRunnerLayoutMigration } from "../coordinator/runner-layout-migration.js";
 import { CoordinatorService } from "../coordinator/service.js";
 import { runGracefulShutdown, shutdownGraceMs, startDrainedFlag } from "../coordinator/shutdown.js";
@@ -65,6 +66,8 @@ import {
 } from "../opencode/manager.js";
 import { AppMemorySampler } from "../opencode/memory-sampler.js";
 import { OmoProfileStore } from "../opencode/omo-profile.js";
+import { AppProcessSampler } from "../opencode/process-sampler.js";
+import { ServiceMemorySampler } from "../opencode/service-sampler.js";
 import { PreviewService } from "../preview/service.js";
 import { discoverProject, registerProject } from "../registry/index.js";
 import { DockerClient } from "../runner/docker.js";
@@ -1070,8 +1073,31 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
           lifecycleActivity,
         });
   manager.startStatusReconciler();
-  const memorySampler = new AppMemorySampler({ db, runtime, logger });
+  const metricsConfig = resolveMetricsConfig(process.env, (message, fields) => {
+    logger.warn(message, fields);
+  });
+  const memorySampler = new AppMemorySampler({
+    db,
+    runtime,
+    logger,
+    retentionMs: metricsConfig.retentionMs,
+  });
+  const processSampler = new AppProcessSampler({
+    db,
+    runtime,
+    logger,
+    intervalMs: metricsConfig.processIntervalMs,
+    retentionMs: metricsConfig.retentionMs,
+  });
+  const serviceSampler = new ServiceMemorySampler({
+    db,
+    runtime,
+    logger,
+    retentionMs: metricsConfig.retentionMs,
+  });
   memorySampler.start();
+  processSampler.start();
+  serviceSampler.start();
   const hostMemoryConfig = resolveHostMemoryConfig(process.env, (message, fields) => {
     logger.warn(message, fields);
   });
@@ -1081,6 +1107,7 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
     settings,
     logger,
     config: hostMemoryConfig,
+    retentionMs: metricsConfig.retentionMs,
   });
   const memoryReaper = new MemoryPressureReaper({
     db,
@@ -1247,6 +1274,8 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
             await memoryReaper.stop();
             await ideController?.stop();
             await hostMemory.stop();
+            await serviceSampler.stop();
+            await processSampler.stop();
             await memorySampler.stop();
           }
         },

@@ -467,13 +467,34 @@ export interface DockerContainerSummary {
   Labels?: Record<string, string>;
 }
 
-/** One container's memory sample from `GET /containers/<id>/stats?one-shot=true`. */
+/** One container's memory/CPU/PID sample from `GET /containers/<id>/stats?one-shot=true`. */
 export interface DockerContainerStats {
   usageBytes: number;
   workingSetBytes: number;
   limitBytes: number;
   anonBytes: number | null;
   fileBytes: number | null;
+  activeFileBytes?: number | null;
+  inactiveFileBytes?: number | null;
+  shmemBytes?: number | null;
+  kernelStackBytes?: number | null;
+  slabBytes?: number | null;
+  sockBytes?: number | null;
+  pgfault?: number | null;
+  pgmajfault?: number | null;
+  cpuUsageUsec?: number | null;
+  pids?: number | null;
+}
+
+/** One process row from Docker's container-top API, normalized to executable name and RSS bytes. */
+export interface DockerProcessSample {
+  name: string;
+  rssBytes: number;
+}
+
+/** Normalized response body of `GET /containers/<id>/top`. */
+export interface DockerContainerTop {
+  processes: DockerProcessSample[];
 }
 
 /** One event from Docker's `GET /events` stream (newline-delimited JSON). */
@@ -724,9 +745,18 @@ function parseNonNegativeInteger(value: unknown): number | undefined {
     : undefined;
 }
 
+function optionalStat(stats: Record<string, unknown>, keys: readonly string[]): number | undefined {
+  for (const key of keys) {
+    const parsed = parseNonNegativeInteger(stats[key]);
+    if (parsed !== undefined) return parsed;
+  }
+  return undefined;
+}
+
 function parseContainerStats(body: unknown): DockerContainerStats | undefined {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
-  const memory = (body as { memory_stats?: unknown }).memory_stats;
+  const root = body as Record<string, unknown>;
+  const memory = root.memory_stats;
   if (typeof memory !== "object" || memory === null || Array.isArray(memory)) return undefined;
   const usageBytes = parseNonNegativeInteger((memory as { usage?: unknown }).usage);
   const limitBytes = parseNonNegativeInteger((memory as { limit?: unknown }).limit);
@@ -736,17 +766,78 @@ function parseContainerStats(body: unknown): DockerContainerStats | undefined {
     typeof rawStats === "object" && rawStats !== null && !Array.isArray(rawStats)
       ? (rawStats as Record<string, unknown>)
       : {};
-  const inactive =
-    parseNonNegativeInteger(stats.inactive_file) ??
-    parseNonNegativeInteger(stats.total_inactive_file) ??
-    0;
+  const inactiveFileBytes = optionalStat(stats, ["inactive_file", "total_inactive_file"]);
+  const inactive = inactiveFileBytes ?? 0;
+  const activeFileBytes = optionalStat(stats, ["active_file", "total_active_file"]);
+  const shmemBytes = optionalStat(stats, ["shmem", "total_shmem"]);
+  const kernelStackBytes = optionalStat(stats, ["kernel_stack", "total_kernel_stack"]);
+  const slabBytes = optionalStat(stats, ["slab", "total_slab"]);
+  const sockBytes = optionalStat(stats, ["sock"]);
+  const pgfault = optionalStat(stats, ["pgfault", "total_pgfault"]);
+  const pgmajfault = optionalStat(stats, ["pgmajfault", "total_pgmajfault"]);
+
+  const cpuStats = root.cpu_stats;
+  const cpu =
+    typeof cpuStats === "object" && cpuStats !== null && !Array.isArray(cpuStats)
+      ? (cpuStats as Record<string, unknown>)
+      : {};
+  const cpuUsage =
+    typeof cpu.cpu_usage === "object" && cpu.cpu_usage !== null && !Array.isArray(cpu.cpu_usage)
+      ? (cpu.cpu_usage as Record<string, unknown>)
+      : {};
+  const cpuUsageUsec = parseNonNegativeInteger(cpuUsage.total_usage);
+  const pidsStats = root.pids_stats;
+  const pids =
+    typeof pidsStats === "object" && pidsStats !== null && !Array.isArray(pidsStats)
+      ? parseNonNegativeInteger((pidsStats as { current?: unknown }).current)
+      : undefined;
+
   return {
     usageBytes,
     workingSetBytes: Math.max(0, usageBytes - inactive),
     limitBytes,
     anonBytes: parseNonNegativeInteger(stats.anon) ?? null,
     fileBytes: parseNonNegativeInteger(stats.file) ?? null,
+    ...(activeFileBytes === undefined ? {} : { activeFileBytes }),
+    ...(inactiveFileBytes === undefined ? {} : { inactiveFileBytes }),
+    ...(shmemBytes === undefined ? {} : { shmemBytes }),
+    ...(kernelStackBytes === undefined ? {} : { kernelStackBytes }),
+    ...(slabBytes === undefined ? {} : { slabBytes }),
+    ...(sockBytes === undefined ? {} : { sockBytes }),
+    ...(pgfault === undefined ? {} : { pgfault }),
+    ...(pgmajfault === undefined ? {} : { pgmajfault }),
+    ...(cpuUsageUsec === undefined ? {} : { cpuUsageUsec }),
+    ...(pids === undefined ? {} : { pids }),
   };
+}
+
+function parseContainerTop(body: unknown): DockerContainerTop | undefined {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
+  const root = body as { Titles?: unknown; Processes?: unknown };
+  if (!Array.isArray(root.Processes)) return undefined;
+  const titles = Array.isArray(root.Titles)
+    ? root.Titles.map((title) => (typeof title === "string" ? title.trim().toUpperCase() : ""))
+    : [];
+  const rssIndex = titles.indexOf("RSS");
+  const commandIndex = titles.findIndex(
+    (title) => title === "COMMAND" || title === "COMM" || title === "CMD",
+  );
+  const rssColumn = Math.max(rssIndex, 0);
+  const commandColumn = commandIndex >= 0 ? commandIndex : Math.min(1, rssColumn + 1);
+  const processes: DockerProcessSample[] = [];
+  for (const rawRow of root.Processes) {
+    if (!Array.isArray(rawRow)) continue;
+    const rssRaw = rawRow[rssColumn];
+    const rssKib = typeof rssRaw === "string" ? Number(rssRaw.trim()) : Number(rssRaw);
+    if (!Number.isFinite(rssKib) || rssKib < 0) continue;
+    const rssBytes = Math.floor(rssKib * 1024);
+    if (!Number.isSafeInteger(rssBytes)) continue;
+    const commandParts = rawRow.slice(commandColumn).map((value) => String(value));
+    const name = commandParts.join(" ").trim();
+    if (name.length === 0) continue;
+    processes.push({ name, rssBytes });
+  }
+  return { processes };
 }
 
 function decodeJson<T>(response: DockerResponse, operation: string): T {
@@ -1316,6 +1407,22 @@ export class DockerClient {
     return stats;
   }
 
+  async containerTop(id: string): Promise<DockerContainerTop> {
+    const psArgs = encodeURIComponent("-eo rss,comm");
+    const response = await this.#transport.request(
+      "GET",
+      `/containers/${encodeURIComponent(id)}/top?ps_args=${psArgs}`,
+      undefined,
+      { timeoutMs: 5_000 },
+    );
+    this.#check(response, `top for container ${id}`);
+    const top = parseContainerTop(decodeJson<unknown>(response, `top for container ${id}`));
+    if (top === undefined) {
+      throw new DockerError(0, `top for container ${id} returned an invalid payload`);
+    }
+    return top;
+  }
+
   streamEvents(filter: Record<string, string[]>, signal?: AbortSignal): AsyncIterable<string> {
     if (this.#transport.stream === undefined) {
       throw new DockerError(0, "docker transport does not support event streams");
@@ -1430,6 +1537,7 @@ export interface DockerRuntime {
   removeContainer(id: string, force?: boolean): Promise<void>;
   inspectContainer(idOrName: string): Promise<DockerContainerInspect | undefined>;
   containerStats?(id: string): Promise<DockerContainerStats>;
+  containerTop?(id: string): Promise<DockerContainerTop>;
   streamEvents?(filter: Record<string, string[]>, signal?: AbortSignal): AsyncIterable<string>;
   inspectImage?(reference: string): Promise<DockerImageInspect | undefined>;
   tagImage?(source: string, target: string): Promise<void>;

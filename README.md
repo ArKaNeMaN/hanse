@@ -42,6 +42,9 @@ and requirements) to each other through the coordinator - like independent teams
   APIs, exposed through the managed `hanse_web` MCP server only when configured.
 - Explicit "restart required" markers and a restart action; settings never restart agents silently
   (the idle auto-update restarts only when the launch fingerprint is unchanged).
+- Bounded memory-consumption diagnostics: 30-second container memory/CPU/PID samples for apps and
+  the coordinator/runner/IDE, five-minute top-process RSS groups, persisted host-memory samples,
+  seven-day configurable retention, and an NDJSON `hanse metrics export` command.
 - Idle agent maintenance: a durable per-app activity clock, auto-stop after two days without agent
   work, auto-update after three hours only onto an already present pinned image with an unchanged
   launch fingerprint, scheduled auto-pull of the default and shared base images, an active-operator-

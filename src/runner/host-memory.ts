@@ -69,7 +69,22 @@ export function parseHostMeminfo(text: string): RuntimeHostStats | undefined {
     swapFreeBytes = Math.min(swapFree, swapTotalBytes);
   }
 
-  return { totalBytes, availableBytes, swapTotalBytes, swapFreeBytes };
+  const freeBytes = fields.get("MemFree");
+  const buffersBytes = fields.get("Buffers");
+  const cachedBytes = fields.get("Cached");
+  const reclaimableBytes = fields.get("SReclaimable");
+  const shmemBytes = fields.get("Shmem");
+  return {
+    totalBytes,
+    availableBytes,
+    swapTotalBytes,
+    swapFreeBytes,
+    ...(freeBytes === undefined ? {} : { freeBytes }),
+    ...(buffersBytes === undefined ? {} : { buffersBytes }),
+    ...(cachedBytes === undefined ? {} : { cachedBytes }),
+    ...(reclaimableBytes === undefined ? {} : { reclaimableBytes }),
+    ...(shmemBytes === undefined ? {} : { shmemBytes }),
+  };
 }
 
 /** Read and parse a meminfo file; any read or parse failure is unavailable (undefined). */

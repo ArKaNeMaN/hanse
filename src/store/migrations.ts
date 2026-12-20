@@ -1351,4 +1351,89 @@ CREATE INDEX notification_outbox_app ON notification_outbox(app_id, created_at);
 CREATE INDEX notification_outbox_session ON notification_outbox(session_id, created_at);
 `,
   },
+  {
+    version: 33,
+    name: "memory-consumption-diagnostics",
+    backwardCompatible: true,
+    requiresExclusive: false,
+    sql: `
+-- v33: richer per-app metrics, process groups, host samples, and service-container samples
+ALTER TABLE app_memory_samples ADD COLUMN active_file_bytes INTEGER
+  CHECK (active_file_bytes IS NULL OR active_file_bytes >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN inactive_file_bytes INTEGER
+  CHECK (inactive_file_bytes IS NULL OR inactive_file_bytes >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN shmem_bytes INTEGER
+  CHECK (shmem_bytes IS NULL OR shmem_bytes >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN kernel_stack_bytes INTEGER
+  CHECK (kernel_stack_bytes IS NULL OR kernel_stack_bytes >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN slab_bytes INTEGER
+  CHECK (slab_bytes IS NULL OR slab_bytes >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN sock_bytes INTEGER
+  CHECK (sock_bytes IS NULL OR sock_bytes >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN pgfault INTEGER
+  CHECK (pgfault IS NULL OR pgfault >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN pgmajfault INTEGER
+  CHECK (pgmajfault IS NULL OR pgmajfault >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN cpu_usage_usec INTEGER
+  CHECK (cpu_usage_usec IS NULL OR cpu_usage_usec >= 0);
+ALTER TABLE app_memory_samples ADD COLUMN pids INTEGER
+  CHECK (pids IS NULL OR pids >= 0);
+
+CREATE TABLE app_process_samples (
+  app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+  sampled_at TEXT NOT NULL CHECK (
+    sampled_at GLOB
+      '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64),
+  process_count INTEGER NOT NULL CHECK (process_count > 0),
+  rss_bytes INTEGER NOT NULL CHECK (rss_bytes >= 0),
+  PRIMARY KEY (app_id, sampled_at, name)
+);
+CREATE INDEX app_process_samples_sampled_at ON app_process_samples(sampled_at);
+
+CREATE TABLE host_memory_samples (
+  sampled_at TEXT PRIMARY KEY CHECK (
+    sampled_at GLOB
+      '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  total_bytes INTEGER NOT NULL CHECK (total_bytes > 0),
+  available_bytes INTEGER NOT NULL CHECK (available_bytes >= 0),
+  swap_total_bytes INTEGER NOT NULL CHECK (swap_total_bytes >= 0),
+  swap_free_bytes INTEGER NOT NULL CHECK (swap_free_bytes >= 0),
+  free_bytes INTEGER CHECK (free_bytes IS NULL OR free_bytes >= 0),
+  buffers_bytes INTEGER CHECK (buffers_bytes IS NULL OR buffers_bytes >= 0),
+  cached_bytes INTEGER CHECK (cached_bytes IS NULL OR cached_bytes >= 0),
+  reclaimable_bytes INTEGER CHECK (reclaimable_bytes IS NULL OR reclaimable_bytes >= 0),
+  shmem_bytes INTEGER CHECK (shmem_bytes IS NULL OR shmem_bytes >= 0),
+  CHECK (available_bytes <= total_bytes),
+  CHECK (swap_free_bytes <= swap_total_bytes)
+);
+
+CREATE TABLE service_memory_samples (
+  service TEXT NOT NULL CHECK (service IN ('coordinator', 'runner', 'ide')),
+  sampled_at TEXT NOT NULL CHECK (
+    sampled_at GLOB
+      '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  usage_bytes INTEGER NOT NULL CHECK (usage_bytes >= 0),
+  working_set_bytes INTEGER NOT NULL CHECK (working_set_bytes >= 0),
+  limit_bytes INTEGER NOT NULL CHECK (limit_bytes > 0),
+  anon_bytes INTEGER CHECK (anon_bytes IS NULL OR anon_bytes >= 0),
+  file_bytes INTEGER CHECK (file_bytes IS NULL OR file_bytes >= 0),
+  active_file_bytes INTEGER CHECK (active_file_bytes IS NULL OR active_file_bytes >= 0),
+  inactive_file_bytes INTEGER CHECK (inactive_file_bytes IS NULL OR inactive_file_bytes >= 0),
+  shmem_bytes INTEGER CHECK (shmem_bytes IS NULL OR shmem_bytes >= 0),
+  kernel_stack_bytes INTEGER CHECK (kernel_stack_bytes IS NULL OR kernel_stack_bytes >= 0),
+  slab_bytes INTEGER CHECK (slab_bytes IS NULL OR slab_bytes >= 0),
+  sock_bytes INTEGER CHECK (sock_bytes IS NULL OR sock_bytes >= 0),
+  pgfault INTEGER CHECK (pgfault IS NULL OR pgfault >= 0),
+  pgmajfault INTEGER CHECK (pgmajfault IS NULL OR pgmajfault >= 0),
+  cpu_usage_usec INTEGER CHECK (cpu_usage_usec IS NULL OR cpu_usage_usec >= 0),
+  pids INTEGER CHECK (pids IS NULL OR pids >= 0),
+  PRIMARY KEY (service, sampled_at)
+);
+CREATE INDEX service_memory_samples_sampled_at ON service_memory_samples(sampled_at);
+`,
+  },
 ];

@@ -70,7 +70,7 @@ function tableColumns(db: SqliteDatabase, table: string): string[] {
 describe("migration v29 app memory samples", () => {
   it("applies fresh migrations, defines the table, PK, and prune index", () => {
     const db = openDatabase(":memory:");
-    expect(runMigrations(db)).toBe(32);
+    expect(runMigrations(db)).toBe(33);
     expect(runMigrations(db)).toBe(0);
 
     expect(tableColumns(db, "app_memory_samples")).toEqual([
@@ -81,6 +81,16 @@ describe("migration v29 app memory samples", () => {
       "limit_bytes",
       "anon_bytes",
       "file_bytes",
+      "active_file_bytes",
+      "inactive_file_bytes",
+      "shmem_bytes",
+      "kernel_stack_bytes",
+      "slab_bytes",
+      "sock_bytes",
+      "pgfault",
+      "pgmajfault",
+      "cpu_usage_usec",
+      "pids",
     ]);
 
     const primaryKey = (
@@ -372,11 +382,11 @@ describe("memory retention", () => {
     runMigrations(db);
     seedApp(db);
 
-    expect(MEMORY_SAMPLE_RETENTION_MS).toBe(72 * 60 * 60 * 1_000);
+    expect(MEMORY_SAMPLE_RETENTION_MS).toBe(168 * 60 * 60 * 1_000);
     expect(MEMORY_SAMPLE_INTERVAL_MS).toBe(30_000);
     expect(MEMORY_SAMPLE_PRUNE_BATCH).toBe(500);
 
-    const pruneNow = "2026-11-20T00:00:00.000Z";
+    const pruneNow = "2026-11-24T00:00:00.000Z";
     const cutoff = "2026-11-17T00:00:00.000Z";
     const insert = db.prepare(
       `INSERT INTO app_memory_samples
@@ -390,7 +400,7 @@ describe("memory retention", () => {
       }
       // Exactly at the cutoff is retained; strictly older is removed.
       insert.run(cutoff);
-      insert.run("2026-11-19T00:00:00.000Z");
+      insert.run("2026-11-23T00:00:00.000Z");
     });
     batch();
 
@@ -398,7 +408,7 @@ describe("memory retention", () => {
     const remaining = db
       .prepare("SELECT sampled_at FROM app_memory_samples ORDER BY sampled_at")
       .all() as Array<{ sampled_at: string }>;
-    expect(remaining.map((row) => row.sampled_at)).toEqual([cutoff, "2026-11-19T00:00:00.000Z"]);
+    expect(remaining.map((row) => row.sampled_at)).toEqual([cutoff, "2026-11-23T00:00:00.000Z"]);
 
     expect(pruneMemorySamples(db, pruneNow)).toBe(0);
     db.close();

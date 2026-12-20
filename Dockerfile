@@ -87,7 +87,7 @@ LABEL org.opencontainers.image.title="hanse" \
       org.hanse.api.min="1" \
       org.hanse.api.max="1" \
       org.hanse.schema.min="1" \
-      org.hanse.schema.max="32"
+      org.hanse.schema.max="33"
 
 USER root
 ENV NODE_ENV=production \
@@ -188,7 +188,7 @@ ENV NODE_ENV=production \
 # `git` only recommends `ssh-client`; `--no-install-recommends` would omit it and break SSH remotes.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      bash ca-certificates curl dumb-init git openssh-client xz-utils \
+      bash ca-certificates curl dumb-init git openssh-client procps xz-utils \
  && rm -rf /var/lib/apt/lists/* \
  && if getent passwd 1000 >/dev/null; then userdel -r "$(getent passwd 1000 | cut -d: -f1)" || true; fi \
  && if getent group 1000 >/dev/null; then groupdel "$(getent group 1000 | cut -d: -f1)" || true; fi \

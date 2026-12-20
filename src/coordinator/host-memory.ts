@@ -5,6 +5,11 @@ import { enqueueHostMemoryAlert } from "../notifications/host-memory.js";
 import type { SettingsService } from "../settings/service.js";
 import { recordEvent } from "../store/events.js";
 import type { SqliteDatabase } from "../store/index.js";
+import { insertHostMemorySample, pruneHostMemorySamples } from "../store/memory-diagnostics.js";
+import {
+  MEMORY_SAMPLE_RETENTION_MS,
+  OBSERVATION_PRUNE_INTERVAL_MS,
+} from "../store/memory-samples.js";
 import { getNotificationMeta, writeNotificationMeta } from "../store/notifications.js";
 
 const MIB = 1024 * 1024;
@@ -43,6 +48,7 @@ export interface HostMemoryMonitorOptions {
   logger?: Logger;
   config: HostMemoryConfig;
   now?: () => number;
+  retentionMs?: number;
 }
 
 type ConfigWarn = (message: string, fields?: Record<string, unknown>) => void;
@@ -153,6 +159,7 @@ export class HostMemoryMonitor {
   readonly #logger: Logger | undefined;
   readonly #config: HostMemoryConfig;
   readonly #now: () => number;
+  readonly #retentionMs: number;
   readonly #warnBytes: number;
   readonly #reclaimBytes: number;
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -161,6 +168,7 @@ export class HostMemoryMonitor {
   #failing = false;
   #view: HostMemoryView | null = null;
   #lastSuccessAt = 0;
+  #lastPruneAt = 0;
 
   constructor(options: HostMemoryMonitorOptions) {
     this.#db = options.db;
@@ -169,6 +177,7 @@ export class HostMemoryMonitor {
     this.#logger = options.logger;
     this.#config = options.config;
     this.#now = options.now ?? Date.now;
+    this.#retentionMs = options.retentionMs ?? MEMORY_SAMPLE_RETENTION_MS;
     this.#warnBytes = options.config.warnMb * MIB;
     this.#reclaimBytes = options.config.reclaimMb * MIB;
   }
@@ -265,6 +274,21 @@ export class HostMemoryMonitor {
     const changed = previous !== next;
     const emit = changed && !(previous === undefined && next === "ok");
     const run = this.#db.transaction(() => {
+      insertHostMemorySample(
+        this.#db,
+        {
+          totalBytes: stats.totalBytes,
+          availableBytes: stats.availableBytes,
+          swapTotalBytes: stats.swapTotalBytes,
+          swapFreeBytes: stats.swapFreeBytes,
+          freeBytes: stats.freeBytes ?? null,
+          buffersBytes: stats.buffersBytes ?? null,
+          cachedBytes: stats.cachedBytes ?? null,
+          reclaimableBytes: stats.reclaimableBytes ?? null,
+          shmemBytes: stats.shmemBytes ?? null,
+        },
+        sampledAt,
+      );
       if (changed) {
         writeNotificationMeta(this.#db, HOST_MEMORY_LEVEL_META_KEY, next, sampledAt);
       }
@@ -293,6 +317,22 @@ export class HostMemoryMonitor {
     if (this.#failing) {
       this.#failing = false;
       this.#logger?.info("host_memory_telemetry_recovered");
+    }
+    this.#maybePrune(nowMs);
+  }
+
+  #maybePrune(nowMs: number): void {
+    if (nowMs - this.#lastPruneAt < OBSERVATION_PRUNE_INTERVAL_MS) return;
+    this.#lastPruneAt = nowMs;
+    try {
+      const removed = pruneHostMemorySamples(
+        this.#db,
+        new Date(nowMs).toISOString(),
+        this.#retentionMs,
+      );
+      if (removed > 0) this.#logger?.debug("host_memory_samples_pruned", { removed });
+    } catch (error) {
+      this.#logger?.warn("host_memory_samples_prune_failed", { error: errorMessage(error) });
     }
   }
 

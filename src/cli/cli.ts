@@ -13,6 +13,7 @@ import {
   statusCommand,
   webMcpCommand,
 } from "./commands.js";
+import { metricsExportCommand } from "./metrics-export.js";
 import { parseArgs } from "./parse.js";
 
 /** Output sinks, injectable for testing. */
@@ -45,6 +46,7 @@ function buildUsage(): string[] {
     "  serve           Serve the web dashboard and HTTP API",
     "  migrate         Check or apply additive schema migrations",
     "  images build    Build one app image through the runner (human action)",
+    "  metrics export  Export memory-diagnostics observations as NDJSON",
     "  mcp             Run the coordinator MCP server (stdio)",
     "  web-mcp         Run the managed web tools MCP server (stdio)",
     "  agent-host      Run a single-app agent host (internal; --spec <file>)",
@@ -61,8 +63,9 @@ function buildUsage(): string[] {
     "      --project <p>     Project id or path (images build)",
     "      --check           Read-only migration inspection (migrate)",
     "      --online          Apply additive migrations while serving (migrate)",
-    "      --db <p>          Database file (migrate; default: coordinator DB)",
+    "      --db <p>          Database file (migrate/metrics export; default: coordinator DB)",
     "      --json            Machine-readable output (migrate --check)",
+    "      --window <dur>    Export window, e.g. 24h or 7d (metrics export; default 7d)",
     "      --hostname <h>    Bind host (serve/agent-supervisor/runner; default: 127.0.0.1/0.0.0.0)",
     "      --port <n>        Bind port (serve/agent-supervisor/runner; default: 8787/8789/8790)",
     "      --spec <p>        Runtime spec file (agent-host)",
@@ -162,6 +165,21 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo): Pr
       );
     case "git-op":
       return gitOpCommand(defaultContext(process.cwd(), io, args.flags));
+    case "metrics":
+      if (args.positionals[0] !== "export") {
+        io.stderr(
+          `metrics: unknown action${args.positionals[0] === undefined ? "" : `: ${args.positionals[0]}`}`,
+        );
+        io.stderr(`Run \`${PACKAGE_NAME} --help\` for usage.`);
+        return 2;
+      }
+      return metricsExportCommand(
+        {
+          window: typeof args.flags.window === "string" ? args.flags.window : undefined,
+          db: typeof args.flags.db === "string" ? args.flags.db : undefined,
+        },
+        defaultContext(process.cwd(), io, args.flags),
+      );
     default:
       io.stderr(`Unknown command: ${args.command}`);
       io.stderr(`Run \`${PACKAGE_NAME} --help\` for usage.`);
