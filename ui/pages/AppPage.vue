@@ -15,6 +15,7 @@ import AppMemoryPanel from "../components/AppMemoryPanel.vue";
 import AppRestartDialog from "../components/AppRestartDialog.vue";
 import AppSshPanel from "../components/AppSshPanel.vue";
 import AppStateStrip from "../components/AppStateStrip.vue";
+import AppStopDialog from "../components/AppStopDialog.vue";
 import SmartLink from "../components/SmartLink.vue";
 import { useAgentProcess } from "../composables/useAgentProcess.js";
 import { useAppGit } from "../composables/useAppGit.js";
@@ -362,6 +363,26 @@ const canRestart = computed(() => {
   return processState.value === "running" || processState.value === "starting";
 });
 
+const canStop = computed(() => {
+  const current = view.value;
+  if (current === undefined) return false;
+  if (current.delete.pending) return false;
+  if (processPhase.value === "stopping") return false;
+  return (
+    processState.value === "running" ||
+    processState.value === "starting" ||
+    processState.value === "error"
+  );
+});
+
+const canStart = computed(() => {
+  const current = view.value;
+  if (current === undefined) return false;
+  if (current.delete.pending) return false;
+  if (processPhase.value === "stopping") return false;
+  return processState.value === "stopped" || processState.value === "error";
+});
+
 const lastCommit = computed(() => gitSummary.value.lastCommit ?? null);
 const deletionPending = computed(() => view.value?.delete.pending === true);
 const deletionBanner = computed(() => view.value?.delete.banner ?? null);
@@ -439,11 +460,15 @@ function onDeleted(result: AppDeleteResult): void {
 }
 
 const restartDialog = ref<InstanceType<typeof AppRestartDialog> | null>(null);
+const stopDialog = ref<InstanceType<typeof AppStopDialog> | null>(null);
 const restartBusy = ref(false);
+const stopBusy = ref(false);
+const startBusy = ref(false);
+const runtimeActionsBusy = computed(() => restartBusy.value || stopBusy.value || startBusy.value);
 
 async function restartAgent(): Promise<void> {
   const current = view.value;
-  if (current === undefined || restartBusy.value) return;
+  if (current === undefined || runtimeActionsBusy.value) return;
   restartBusy.value = true;
   try {
     const result = await apiMutation<{ restarted: boolean; reason?: string }>(
@@ -464,6 +489,47 @@ async function restartAgent(): Promise<void> {
     toasts.push(message, "error");
   } finally {
     restartBusy.value = false;
+  }
+}
+
+async function stopAgent(): Promise<void> {
+  const current = view.value;
+  if (current === undefined || runtimeActionsBusy.value) return;
+  stopBusy.value = true;
+  try {
+    const result = await apiMutation<{ stopped: boolean; reason?: string }>(current.stop.action, {
+      json: {},
+    });
+    toasts.push(result.stopped ? "Agent stopped." : "Agent is not running.", "success");
+    stopDialog.value?.close();
+    await refreshApp();
+  } catch (error) {
+    const message =
+      error instanceof ApiError || error instanceof Error
+        ? error.message
+        : "Could not stop the agent.";
+    toasts.push(message, "error");
+  } finally {
+    stopBusy.value = false;
+  }
+}
+
+async function startAgent(): Promise<void> {
+  const current = view.value;
+  if (current === undefined || runtimeActionsBusy.value) return;
+  startBusy.value = true;
+  try {
+    await apiMutation<unknown>(current.start.action, { json: {} });
+    toasts.push("Agent started.", "success");
+    await refreshApp();
+  } catch (error) {
+    const message =
+      error instanceof ApiError || error instanceof Error
+        ? error.message
+        : "Could not start the agent.";
+    toasts.push(message, "error");
+  } finally {
+    startBusy.value = false;
   }
 }
 </script>
@@ -547,6 +613,9 @@ async function restartAgent(): Promise<void> {
         :runtime-state="processState"
         :settings="view.settings"
         :can-restart="canRestart"
+        :can-start="canStart"
+        :can-stop="canStop"
+        :actions-busy="runtimeActionsBusy"
         :runtime-error="runtimeError"
         :process-phase="processPhase"
         :process-elapsed="processElapsed"
@@ -556,6 +625,8 @@ async function restartAgent(): Promise<void> {
         :history-error="historyError"
         :history-has-more="historyHasMore"
         @restart="restartDialog?.open()"
+        @stop="stopDialog?.open()"
+        @start="startAgent"
         @load-history="loadProcessHistory('initial')"
         @load-older="loadProcessHistory('older')"
       />
@@ -600,6 +671,13 @@ async function restartAgent(): Promise<void> {
         :restart="view.restart"
         :busy="restartBusy"
         @confirm="restartAgent"
+      />
+      <AppStopDialog
+        v-if="canStop"
+        ref="stopDialog"
+        :stop="view.stop"
+        :busy="stopBusy"
+        @confirm="stopAgent"
       />
     </div>
   </template>
@@ -664,6 +742,9 @@ async function restartAgent(): Promise<void> {
         :runtime-state="processState"
         :settings="view.settings"
         :can-restart="canRestart"
+        :can-start="canStart"
+        :can-stop="canStop"
+        :actions-busy="runtimeActionsBusy"
         :runtime-error="runtimeError"
         :process-phase="processPhase"
         :process-elapsed="processElapsed"
@@ -673,6 +754,8 @@ async function restartAgent(): Promise<void> {
         :history-error="historyError"
         :history-has-more="historyHasMore"
         @restart="restartDialog?.open()"
+        @stop="stopDialog?.open()"
+        @start="startAgent"
         @load-history="loadProcessHistory('initial')"
         @load-older="loadProcessHistory('older')"
       />
@@ -845,6 +928,13 @@ async function restartAgent(): Promise<void> {
         :restart="view.restart"
         :busy="restartBusy"
         @confirm="restartAgent"
+      />
+      <AppStopDialog
+        v-if="canStop"
+        ref="stopDialog"
+        :stop="view.stop"
+        :busy="stopBusy"
+        @confirm="stopAgent"
       />
     </div>
   </template>

@@ -1,5 +1,20 @@
 # Plans
 
+- [0059 - On-demand shared IDE lifecycle](./0059-on-demand-ide.md) - default-off Compose IDE
+  profile/label, runner `/v1/ide/status|start|stop`, `IdeController` single-flight start/phases/idle
+  stop/activity/WebSocket tracking, `/api/ide/status`, phase-aware startup placeholder, WS/asset
+  503 gating, and docs. Status: implemented (journal 0072).
+- [0058 - Memory-pressure reaper](./0058-memory-pressure-reaper.md) - `memory_pressure` stop reason
+  plumbing, `MemoryPressureReaper` with candidate SQL/COALESCE, activity/terminal/transition/build/
+  lock/drain guards, master inclusion, one-stop-per-sample, cooldown/events, and CLI wiring.
+  Status: implemented (journal 0071).
+- [0057 - Host memory monitoring and low-memory warnings](./0057-host-memory-warning.md) - runner
+  host stats/parser/config, migration v32 `host_memory` notification kind, `HostMemoryMonitor`
+  hysteresis/events/dedupe, Telegram helper, overview props/banner, Compose/Dockerfile env/mount.
+  Status: implemented (journal 0070).
+- [0056 - Manual agent stop](./0056-manual-agent-stop.md) - `stopApp` options and under-lock
+  deletion guard, `POST /api/apps/:app/stop`, `agent_transitioning` mapping, AppProps and
+  AppPage/AppStateStrip Stop/Start controls + dialog, tests/docs. Status: implemented (journal 0069).
 - [0055 - Declarative application packages, shared artifacts, and Image block redesign](./0055-declarative-app-packages.md) - `build.packages` npm/pip/git mode with warnings/precedence, resolved locks, canonical base identity and shared `hanse-artifact-*` images, runner API 5 resolver/build endpoints, durable build history/logs, GC/rollback/deletion integration, and Variant C Image UI with centered full-log/history dialogs. Status: implemented and verified locally (journal 0068); design `oracle` PASS (round 4); plan `momus` OKAY WITH FIXES; not deployed.
 
 - [0054 - Mount layout cutover](./0054-mount-layout-cutover.md) - the mounts root becomes

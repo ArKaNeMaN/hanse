@@ -4,7 +4,7 @@
 > running `hanse` with Docker Compose, either from the published image or from source.
 
 `hanse` is a single-operator, self-hosted workbench. It runs three static containers plus one
-container per application:
+container per application (the IDE is created stopped in the `ide` profile and starts on demand):
 
 - **`hanse`** - the coordinator: web UI, HTTP API, MCP servers, and the runtime client.
 - **`hanse-ide`** - code-server with the default toolchains and the bundled Hanse Agent extension.
@@ -71,7 +71,7 @@ mkdir -p workspace state agents mounts
 ROOT=$(pwd)
 sed -i.bak "s|^# HANSE_HOST_WORKSPACE=.*|HANSE_HOST_WORKSPACE=$ROOT/workspace|; s|^# HANSE_HOST_AGENTS=.*|HANSE_HOST_AGENTS=$ROOT/agents|; s|^# HANSE_HOST_MOUNTS=.*|HANSE_HOST_MOUNTS=$ROOT/mounts|" .env && rm -f .env.bak
 sudo chown -R 1000:1000 workspace state agents mounts
-docker compose pull
+docker compose --profile ide pull
 
 # The per-app agent and shared base images are not Compose services. Source .env so the explicit
 # pulls use the same repository and tag resolution as Compose (HANSE_AGENT_TAG, then HANSE_TAG).
@@ -79,9 +79,17 @@ set -a; . ./.env; set +a
 docker pull "${HANSE_AGENT_IMAGE:-ghcr.io/arkaneman/hanse-agent-default}:${HANSE_AGENT_TAG:-${HANSE_TAG:-latest}}"
 docker pull "${HANSE_AGENT_BASE_IMAGE:-ghcr.io/arkaneman/hanse-agent-base:${HANSE_AGENT_TAG:-${HANSE_TAG:-latest}}}"
 docker compose up -d
+docker compose --profile ide create ide
 ```
 
-`docker compose pull` pulls the coordinator, IDE, and runner images. The per-app agent and shared
+The shared `ide` service is in the `ide` Compose profile: `docker compose up -d` does not start it.
+Create its container once stopped with `docker compose --profile ide create ide`; opening `/ide`
+starts it on demand and stops it after `HANSE_IDE_IDLE_STOP_MS` (default one hour) without
+HTTP/WebSocket activity. Existing deployments upgrading from an always-on IDE should run
+`docker compose --profile ide up -d ide` once to recreate it with the `hanse.ide=true` label, then
+stop it from `/ide`/idle or `docker stop` as needed.
+
+`docker compose --profile ide pull` pulls the coordinator, IDE, and runner images. The per-app agent and shared
 base images are not Compose services, so pull them explicitly as above; the runner creates app
 containers from the local agent image and builds custom images from the local base image.
 
@@ -299,6 +307,11 @@ Compose reads `.env` in the directory containing `compose.yaml`.
 | `HANSE_AGENT_AUTO_UPDATE_MS` | `10800000` | Idle auto-update threshold in milliseconds (3 hours); `0` disables auto-update. |
 | `HANSE_AGENT_MAINTENANCE_INTERVAL_MS` | `300000` | Idle scheduler tick (5 minutes), clamped to at least 30 seconds. |
 | `HANSE_AGENT_AUTO_PULL_MS` | `900000` | Default/base image pull interval (15 minutes); `0` disables auto-pull. |
+| `HANSE_HOST_MEMORY_WARN_MB` | `1536` | Host `MemAvailable` warning threshold in MiB (<= triggers warning; default 1.5 GiB). Invalid values fall back with a one-time warning; reclaim must be below it. |
+| `HANSE_HOST_MEMORY_RECLAIM_MB` | `768` | Host memory critical/reclaim threshold in MiB (<= triggers critical, used by the idle memory-pressure reaper). |
+| `HANSE_HOST_MEMORY_HYSTERESIS_MB` | `256` | Hysteresis margin in MiB before warning/critical clears. |
+| `HANSE_HOST_MEMORY_INTERVAL_MS` | `30000` | Host memory polling and memory-pressure reaper interval in milliseconds (minimum 5000). |
+| `HANSE_IDE_IDLE_STOP_MS` | `3600000` | Shared IDE idle auto-stop threshold in milliseconds (1 hour); `0` disables auto-stop. `HANSE_IDE_START_TIMEOUT_MS` (30000) and `HANSE_IDE_POLL_INTERVAL_MS` (500) tune startup. |
 | `HANSE_APP_MEMORY_MB` | `2048` | Default for the hierarchical `runtime.memory_mb` setting, in MB (integer `128..65536`). The setting overrides it at global/project/app scope; an invalid value falls back to `2048` with a one-time warning. |
 | `HANSE_APP_CPUS` | `2` | Container CPU quota for app containers. Environment-only; not a per-app setting in this stage. |
 | `HANSE_APP_PIDS` | `512` | Container PID limit for app containers. Environment-only; not a per-app setting in this stage. |
@@ -519,7 +532,7 @@ old image. A custom app that declares `build.base: base` fails its next build if
 
 The coordinator must work with the previous IDE for one release. Images carry
 `org.hanse.api.min` / `org.hanse.api.max` and `org.hanse.schema.min` / `org.hanse.schema.max` labels.
-The coordinator image currently declares API `1..1` and schema `1..31`; the IDE and agent
+The coordinator image currently declares API `1..1` and schema `1..32`; the IDE and agent
 images declare API `1..1` and schema `0..0` (they do not read the coordinator database). The
 runner image declares API `5..5` and schema `0..0`; the coordinator's runner compatibility window
 is `4..5` (coordinator API 5). Packages endpoints require an API-5 runner: a new coordinator
@@ -551,6 +564,10 @@ reports **restart required** once, even at the default 2048 MB. This is expected
 silent restart and no hash backfill. Restart an app when you want the new memory value applied;
 until then it keeps its current container. Emission of memory samples begins immediately, so the
 Memory card can show history before that restart.
+
+Schema migration v32 (`host-memory-notification-kind`) rebuilds `notification_outbox` to add the
+`host_memory` notification kind; it preserves all existing rows and indexes and is forward-only
+and exclusive (not online-applicable), so rollback requires the pre-upgrade database backup.
 
 Schema migration v29 (`app_memory_samples`) is additive and forward-only. It stores only container
 memory samples; existing projects, apps, settings, sessions, images, and handoffs are untouched. An

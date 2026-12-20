@@ -32,6 +32,7 @@ const NOTIFY_REASONS: ReadonlySet<string> = new Set([
 const SUPPRESS_REASONS: ReadonlySet<string> = new Set([
   "operator_restart",
   "operator_stop",
+  "memory_pressure",
   "deletion",
   "deployment",
   "operator_abort",

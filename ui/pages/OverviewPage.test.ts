@@ -122,6 +122,7 @@ const PROPS: OverviewProps = {
   recentSessions: [SESSION_BUSY, SESSION_WAITING, SESSION_RETRY],
   chatsActive: 2,
   attention: { pending: [PENDING], failed: [FAILED] },
+  hostMemory: null,
 };
 
 function boot(overrides: Partial<OverviewProps> = {}, routeId = "overview"): BootPayload {
@@ -180,6 +181,58 @@ describe("OverviewPage", () => {
     mocks.navigate.mockReset();
   });
 
+  it("renders a host-memory warning banner for warning and critical snapshots", async () => {
+    const warning = await mountPage(
+      boot({
+        hostMemory: {
+          level: "warning",
+          availableBytes: 1200 * 1024 * 1024,
+          totalBytes: 8192 * 1024 * 1024,
+          swapTotalBytes: 0,
+          swapFreeBytes: 0,
+          thresholdBytes: 1536 * 1024 * 1024,
+          sampledAt: NOW,
+        },
+      }),
+    );
+    const banner = warning.get("#host-memory-warning");
+    expect(banner.attributes("role")).toBe("alert");
+    expect(banner.text()).toContain("Host memory low");
+    expect(banner.text()).toContain("1.2 GiB");
+    expect(banner.text()).toContain("8.0 GiB");
+    expect(banner.text()).toContain("1.5 GiB");
+
+    const critical = await mountPage(
+      boot({
+        hostMemory: {
+          level: "critical",
+          availableBytes: 500 * 1024 * 1024,
+          totalBytes: 8192 * 1024 * 1024,
+          swapTotalBytes: 0,
+          swapFreeBytes: 0,
+          thresholdBytes: 768 * 1024 * 1024,
+          sampledAt: NOW,
+        },
+      }),
+    );
+    expect(critical.get("#host-memory-warning").text()).toContain("Host memory critical");
+
+    const ok = await mountPage(
+      boot({
+        hostMemory: {
+          level: "ok",
+          availableBytes: 4096 * 1024 * 1024,
+          totalBytes: 8192 * 1024 * 1024,
+          swapTotalBytes: 0,
+          swapFreeBytes: 0,
+          thresholdBytes: null,
+          sampledAt: NOW,
+        },
+      }),
+    );
+    expect(ok.find("#host-memory-warning").exists()).toBe(false);
+  });
+
   it("renders the header, featured chat, recent chats, attention, and projects", async () => {
     const wrapper = await mountPage(boot());
 
@@ -196,6 +249,7 @@ describe("OverviewPage", () => {
       "failed · 7 days",
       "agents running",
     ]);
+    expect(wrapper.find("#host-memory-warning").exists()).toBe(false);
 
     expect(wrapper.findAll(".chat-row")).toHaveLength(3);
     expect(wrapper.get(".chat-row--featured").text()).toContain("Ship the change");

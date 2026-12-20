@@ -98,6 +98,8 @@ export interface RunnerEnvironmentConfig {
   readonly pullMaxBytes?: number;
   /** Absolute durable directory for bounded build records. */
   readonly buildRecordsDir?: string;
+  /** Host meminfo file read for `GET /v1/host-stats`; defaults to `/proc/meminfo`. */
+  readonly hostMeminfoPath?: string;
 }
 
 export interface RunnerConfig extends RunnerEnvironmentConfig {
@@ -293,6 +295,7 @@ export function loadRunnerEnvironment(
   const appPidsMax = optionalPositiveInteger(env, "HANSE_APP_PIDS_MAX");
   const pullMaxBytes = optionalPositiveInteger(env, "HANSE_PULL_MAX_BYTES");
   const buildRecordsDir = optionalAbsolute(env, "HANSE_BUILD_RECORDS_DIR");
+  const hostMeminfoPath = optionalAbsolute(env, "HANSE_HOST_MEMINFO_PATH") ?? "/proc/meminfo";
   return {
     ...(hostMounts === undefined ? {} : { hostMounts }),
     ...(dockerDataRoot === undefined ? {} : { dockerDataRoot }),
@@ -304,6 +307,7 @@ export function loadRunnerEnvironment(
     ...(appPidsMax === undefined ? {} : { appPidsMax }),
     ...(pullMaxBytes === undefined ? {} : { pullMaxBytes }),
     ...(buildRecordsDir === undefined ? {} : { buildRecordsDir }),
+    hostMeminfoPath,
   };
 }
 

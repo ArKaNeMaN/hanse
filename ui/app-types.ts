@@ -313,6 +313,16 @@ export interface AppRestartProps {
   readonly dialogBody: string;
 }
 
+export interface AppStartProps {
+  readonly action: string;
+}
+
+export interface AppStopProps {
+  readonly action: string;
+  readonly dialogTitle: string;
+  readonly dialogBody: string;
+}
+
 export interface AppDeleteBannerProps {
   readonly title: string;
   readonly body: string;
@@ -359,6 +369,8 @@ export interface AppProps {
   readonly ssh: AppSshProps;
   readonly links: AppLinksProps;
   readonly restart: AppRestartProps;
+  readonly start: AppStartProps;
+  readonly stop: AppStopProps;
   readonly delete: AppDeleteProps;
   readonly master: boolean;
   readonly profileWarnings: readonly string[];
@@ -432,12 +444,23 @@ export interface OverviewAttentionProps {
   readonly failed: readonly OverviewAttentionRowProps[];
 }
 
+export interface OverviewHostMemoryProps {
+  readonly level: "ok" | "warning" | "critical";
+  readonly availableBytes: number;
+  readonly totalBytes: number;
+  readonly swapTotalBytes: number;
+  readonly swapFreeBytes: number;
+  readonly thresholdBytes: number | null;
+  readonly sampledAt: string;
+}
+
 export interface OverviewProps {
   readonly counts: OverviewCountsProps;
   readonly projects: readonly OverviewProjectRowProps[];
   readonly recentSessions: readonly OverviewChatSessionProps[];
   readonly chatsActive: number;
   readonly attention: OverviewAttentionProps;
+  readonly hostMemory: OverviewHostMemoryProps | null;
 }
 
 /** Live process detail from the runtime poll; `/runtime` omits `state` inside `process`. */

@@ -19,7 +19,8 @@ export type NotificationKind =
   | "handoff_waiting_operator"
   | "handoff_failed"
   | "thread_message_waiting"
-  | "agent_interrupted";
+  | "agent_interrupted"
+  | "host_memory";
 
 export interface TelegramLink {
   text: string;
@@ -249,6 +250,13 @@ export function formatNotificationBody(
         title,
         sanitized(nonEmpty(input.message) ?? "The agent stopped unexpectedly."),
       ]);
+    case "host_memory": {
+      const message = nonEmpty(input.message) ?? "Host memory alert";
+      return message
+        .split("\n")
+        .map((line) => sanitized(line))
+        .join("\n");
+    }
   }
 }
 

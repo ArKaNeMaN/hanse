@@ -6,6 +6,8 @@ import type {
   RuntimeAppStats,
   RuntimeAppStatus,
   RuntimeErrorBody,
+  RuntimeHostStats,
+  RuntimeIdeStatus,
   RuntimeLogs,
 } from "./protocol.js";
 import type { AppRuntimeSpec } from "./spec.js";
@@ -25,6 +27,14 @@ export interface AgentRuntimeClient {
   status(appId: string, options?: { since?: string }): Promise<RuntimeAppStatus | undefined>;
   /** Container memory samples; absent on runtimes that do not expose the endpoint. */
   appStats?(): Promise<RuntimeAppStats | undefined>;
+  /** Host memory snapshot; absent on runtimes that do not expose the endpoint. */
+  hostStats?(): Promise<RuntimeHostStats | undefined>;
+  /** Shared IDE container state; absent on runtimes that do not expose the endpoint. */
+  ideStatus?(): Promise<RuntimeIdeStatus | undefined>;
+  /** Start the shared IDE container (idempotent). */
+  ideStart?(): Promise<RuntimeIdeStatus>;
+  /** Stop the shared IDE container (idempotent). */
+  ideStop?(): Promise<RuntimeIdeStatus>;
   /** Bounded logs, or `undefined` when the app has never been started. */
   logs(appId: string): Promise<RuntimeLogs | undefined>;
   /** Stop every host whose app id is not in the desired list. */
@@ -150,6 +160,42 @@ export class HttpAgentRuntimeClient implements AgentRuntimeClient {
       return await this.#request<RuntimeAppStats>("GET", "/v1/app-stats", undefined, true);
     } catch (error) {
       if (error instanceof RuntimeClientError && error.status === 0) return undefined;
+      throw error;
+    }
+  }
+
+  async ideStatus(): Promise<RuntimeIdeStatus | undefined> {
+    try {
+      return await this.#request<RuntimeIdeStatus>("GET", "/v1/ide/status", undefined, true);
+    } catch (error) {
+      if (
+        error instanceof RuntimeClientError &&
+        (error.status === 0 || error.status === 404 || error.status === 503)
+      ) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  async ideStart(): Promise<RuntimeIdeStatus> {
+    return (await this.#request<RuntimeIdeStatus>("POST", "/v1/ide/start", {})) as RuntimeIdeStatus;
+  }
+
+  async ideStop(): Promise<RuntimeIdeStatus> {
+    return (await this.#request<RuntimeIdeStatus>("POST", "/v1/ide/stop", {})) as RuntimeIdeStatus;
+  }
+
+  async hostStats(): Promise<RuntimeHostStats | undefined> {
+    try {
+      return await this.#request<RuntimeHostStats>("GET", "/v1/host-stats", undefined, true);
+    } catch (error) {
+      if (
+        error instanceof RuntimeClientError &&
+        (error.status === 0 || error.status === 404 || error.status === 503)
+      ) {
+        return undefined;
+      }
       throw error;
     }
   }

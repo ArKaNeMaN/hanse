@@ -17,7 +17,9 @@ import {
   handleAttachmentUpload,
   handleChat,
   handleStart,
+  handleStop,
   isStartRoute,
+  isStopRoute,
   streamSessionEvents,
 } from "./chat.js";
 import { handleCommands, isCommandsRoute } from "./commands.js";
@@ -34,6 +36,7 @@ import {
 import { handleGit } from "./git.js";
 import { type HttpDeps, type HttpRequest, type HttpResponse, handleRequest } from "./handler.js";
 import { handleHandoffHttp } from "./handoff.js";
+import { ideStartupResponse } from "./ide-startup.js";
 import { handleImages } from "./images.js";
 import { handleInlineMediaDownload } from "./inline-media.js";
 import { handleInternalMcp } from "./internal-mcp.js";
@@ -314,12 +317,79 @@ export function createHttpServer(deps: HttpDeps): Server {
       response.once("close", endRequest);
     }
 
+    if (url.pathname === "/api/ide/status") {
+      if ((request.method ?? "GET") !== "GET") {
+        response.writeHead(405, {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          allow: "GET",
+        });
+        response.end(JSON.stringify({ error: "method not allowed" }));
+        return;
+      }
+      if (!isHumanCookie(deps, request.headers.cookie)) {
+        response.writeHead(401, {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        response.end(JSON.stringify({ error: "sign in required" }));
+        return;
+      }
+      if (deps.ide === undefined) {
+        response.writeHead(503, {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        response.end(
+          JSON.stringify({
+            error: "IDE lifecycle control is unavailable",
+            code: "ide_unavailable",
+          }),
+        );
+        return;
+      }
+      response.writeHead(200, {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      response.end(JSON.stringify(deps.ide.status()));
+      return;
+    }
+
     if (url.pathname === "/ide" || url.pathname.startsWith("/ide/")) {
       if (!isHumanCookie(deps, request.headers.cookie)) {
         const next = encodeURIComponent(`${url.pathname}${url.search}`);
         response.writeHead(302, { location: `/login?next=${next}` });
         response.end();
         return;
+      }
+      if (deps.ide !== undefined) {
+        const status = deps.ide.ensureAccess();
+        if (status.state !== "ready") {
+          const documentRequest =
+            ((request.method ?? "GET") === "GET" || request.method === "HEAD") &&
+            (url.pathname === "/ide" || url.pathname === "/ide/") &&
+            (request.headers.accept ?? "").includes("text/html");
+          if (documentRequest) {
+            writeHttpResponse(request, response, ideStartupResponse(status));
+            return;
+          }
+          response.writeHead(503, {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+            "retry-after": "1",
+          });
+          response.end(
+            JSON.stringify({
+              error: "IDE is starting",
+              code: "ide_starting",
+              state: status.state,
+              phase: status.phase,
+            }),
+          );
+          return;
+        }
+        deps.ide.touch();
       }
       proxyHttp(request, response, deps.workspaceRoot);
       return;
@@ -597,6 +667,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         const isProcess = isProcessRoute(httpRequest.method, url.pathname);
         const isMemory = isMemoryRoute(httpRequest.method, url.pathname);
         const isStart = isStartRoute(httpRequest.method, url.pathname);
+        const isStop = isStopRoute(url.pathname);
         const isChat =
           !isRuntime &&
           !isProcess &&
@@ -630,9 +701,11 @@ export function createHttpServer(deps: HttpDeps): Server {
                                   ? handleMemory(deps, httpRequest)
                                   : isStart
                                     ? await handleStart(deps, httpRequest)
-                                    : isChat
-                                      ? await handleChat(deps, httpRequest)
-                                      : handleRequest(deps, httpRequest);
+                                    : isStop
+                                      ? await handleStop(deps, httpRequest)
+                                      : isChat
+                                        ? await handleChat(deps, httpRequest)
+                                        : handleRequest(deps, httpRequest);
         writeHttpResponse(request, response, result);
       })
       .catch((error: unknown) => {
@@ -745,6 +818,16 @@ export function createHttpServer(deps: HttpDeps): Server {
     if (!url.startsWith("/ide") || !isHumanCookie(deps, request.headers.cookie)) {
       socket.destroy();
       return;
+    }
+    if (deps.ide !== undefined) {
+      const status = deps.ide.ensureAccess();
+      if (status.state !== "ready") {
+        rejectUpgrade(socket, 503, "IDE is starting");
+        return;
+      }
+      const release = deps.ide.trackWebSocket();
+      socket.once("close", release);
+      deps.ide.touch();
     }
     const connection = net.connect(IDE_PORT, IDE_HOST, () => {
       const target = url.replace(/^\/ide/, "") || "/";

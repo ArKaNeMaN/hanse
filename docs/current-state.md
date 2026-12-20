@@ -35,7 +35,10 @@ a host `opencode` auth file.
   `HANSE_IDE=0` means it does **not** spawn code-server itself.
 - **`hanse-ide`** (VS Code): runs `agent-ide` with code-server and the default toolchains. Mounts
   **only** `./workspace:/data/workspace` (no `state` or `agents`). Serves on `8080`, reachable only on
-  the `front` network.
+  the `front` network. It is in the `ide` Compose profile (`docker compose --profile ide create ide`
+  creates it stopped) and labelled `hanse.ide=true`; the runner starts/stops it on demand and the
+  coordinator shows a startup status page at `/ide` until it is ready, stopping it after one hour
+  without HTTP/WebSocket activity (`HANSE_IDE_IDLE_STOP_MS`, default `3600000`; `0` disables).
 - **`hanse-runner`**: the only Docker socket holder. It runs on the internal `control` network, has
   no `/data/state`, and mounts the host workspace, agents, and mounts roots read-only (workspace for
   build-context tar/validation, agents for per-app passwords, mounts for attachment and git bind
@@ -230,6 +233,17 @@ a host `opencode` auth file.
   `409 image_not_ready`; a default image that is absent locally returns typed
   `503 default_image_unavailable`, mapped at every `ensure` site so no raw launch error reaches the
   UI.
+- Human-only `POST /api/apps/:app/stop` stops through the shared `stopApp()` path (`source:
+  operator`, `reason: stop`): running/starting/error apps return `{state:"stopped",stopped:true}`;
+  confirmed stopped/absent apps return `stopped:false,reason:"not_running"` with no history write;
+  busy transitions return `409 agent_transitioning` (`Retry-After: 5`), deletion-pending (including
+  under-lock race) `409 deletion_pending`, deploy lock `409 deployment_in_progress`; runtime errors
+  map to `502 agent_unavailable`. The application page runtime strip renders Restart, Stop
+  (confirmation dialog; active turns interrupted, sessions kept), and Start (stopped/error), hides
+  controls while `stopping`, and disables them while a mutation is in flight (normal and master
+  variants). `stopApp` adds `rejectIfBusy`, `skipIfNotRunning`, and an under-lock deleting check
+  used by manual stop; existing auto-stop behavior is unchanged.
+
 - The chat fetches the image view before booting sessions/events: a blocked custom app shows
   **Build and start** (or **Retry build and start**) and waits on the same page, while a running
   outdated app keeps the chat and shows a **Restart** / **Rebuild & restart** warning. A successful
@@ -303,7 +317,8 @@ deployment lock and in-process drain are inactive; it skips on a live operator t
   prompt source, a pending interactive prompt, a recent pending send, and dispatching/awaiting
   handoffs count as active.
 - **Auto-stop.** After `HANSE_AGENT_AUTO_STOP_MS` (default two days) without agent work, a running
-  app is stopped with source `system` and reason `auto_stop`. A stop deletes the container, previews,
+  app is stopped with source `system` and reason `auto_stop`. The idle scheduler still skips the
+  master; the separate memory-pressure reaper below includes master. A stop deletes the container, previews,
   and the MCP token; sessions, messages, drafts, attachments, handoffs, and images remain. If
   auto-stop and auto-update are both due, stop wins.
 - **Auto-update.** After `HANSE_AGENT_AUTO_UPDATE_MS` (default three hours) the scheduler restarts a
@@ -325,6 +340,30 @@ deployment lock and in-process drain are inactive; it skips on a live operator t
 - **Rebuild-only chat action.** For `rebuild_required` the chat banner offers **Rebuild only** next
   to **Rebuild & restart**. It builds without starting or restarting and never restarts after
   `build_error`.
+
+## Host memory monitoring and pressure reaper
+
+- `GET /v1/host-stats` (runner, runtime auth) reads `MemTotal`/`MemAvailable`/`SwapTotal`/`SwapFree`
+  from `HANSE_HOST_MEMINFO_PATH` (default `/proc/meminfo`; Compose mounts host `/proc/meminfo`
+  read-only at `/host/proc/meminfo`) and returns byte totals or `503 host_stats_unavailable`.
+- The coordinator `HostMemoryMonitor` polls every `HANSE_HOST_MEMORY_INTERVAL_MS` (default 30 s,
+  minimum 5 s) with warn/reclaim/hysteresis defaults 1536/768/256 MiB (`HANSE_HOST_MEMORY_*`).
+  Levels are `ok`/`warning`/`critical` with edge-triggered `host.memory_level_changed` events and
+  durable Telegram alerts via a `host_memory` notification kind; repeated samples, stale views,
+  and coordinator restarts do not duplicate alerts. Migration v32 (`host-memory-notification-kind`,
+  forward-only, exclusive) rebuilds `notification_outbox` preserving rows and indexes.
+- The overview page shows a `#host-memory-warning` alert banner while a fresh snapshot is
+  `warning`/`critical` (available/total, threshold, sample time); stale/unavailable telemetry
+  shows no banner. No automatic stop happens in the monitor.
+- The `MemoryPressureReaper` runs on fresh `critical` samples and stops at most one eligible app
+  per sample, oldest by `MAX(COALESCE(last_agent_activity_at, created_at), COALESCE(started_at,
+  created_at), created_at)` first, including the master app. It skips active agents, operator
+  terminals, deleting apps, restarting/launching/building apps, deploy lock, and drain, re-checks
+  the same conditions plus the fresh critical view inside the per-app lock guard, and stops via
+  `InstanceManager.stopApp()` with source `system` and reason `memory_pressure` (the recovery
+  notice reason is suppressed from Telegram). Each stop records an
+  `app.memory_pressure_stopped` event with app/project identity, level, bytes/threshold, sample and
+  last activity; errors cool down the app for 5 minutes. No per-app Telegram alert is sent.
 
 ## Project and application deletion
 
@@ -1294,6 +1333,19 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   allowed; a managed search/fetch driver denies the corresponding built-in and allows
   `hanse_web_search`/`hanse_web_fetch`.
 
+## IDE lifecycle (shared code-server)
+
+- The shared `hanse-ide` service is default-off (`profiles: ["ide"]`, `hanse.ide=true`). Runner
+  `/v1/ide/status|start|stop` (runtime auth, serialized, fixed label) report/start/stop the existing
+  container without creating it; missing returns `ide_missing`. Opening `/ide` starts it, serves a
+  self-contained placeholder polling cookie-only `GET /api/ide/status` with real
+  `requested`/`starting_container`/`waiting_ready`/error phases and Retry, then proxies once ready.
+  Non-document requests and WebSocket upgrades get `503 Retry-After: 1` while starting. Activity is
+  proxied `/ide*` HTTP and open WebSockets; without activity or sockets for
+  `HANSE_IDE_IDLE_STOP_MS` (default one hour; `0` disables) the coordinator stops the container.
+  Deploy lock/drain block start/stop; an older runner without the endpoints falls back to the
+  legacy direct proxy. No new DB migration or per-app toggle.
+
 ## App previews (demo)
 
 - An app agent can expose an HTTP service running inside its own container to the operator with
@@ -1893,6 +1945,9 @@ Host `HANSE_HOST_MOUNTS` is mounted at the same absolute path read-write in `han
 | `HANSE_APP_MEMORY_MB` | serve | env-derived default for `runtime.memory_mb` (default `2048`, normalized integer `128..65536`; invalid values fall back to `2048` with a one-time warning). The setting overrides it per scope. |
 | `HANSE_APP_CPUS` | serve | container CPU quota for app containers (default `2`); environment-only in this stage |
 | `HANSE_APP_PIDS` | serve | container PID limit for app containers (default `512`); environment-only in this stage |
+| `HANSE_HOST_MEMORY_WARN_MB` / `_RECLAIM_MB` / `_HYSTERESIS_MB` / `_INTERVAL_MS` | serve | host memory warning/reclaim/hysteresis thresholds in MiB (defaults 1536/768/256) and poll/reaper interval ms (default 30000, min 5000); invalid values fall back with a warning |
+| `HANSE_HOST_MEMINFO_PATH` | runner | host meminfo file read by `/v1/host-stats` (default `/proc/meminfo`; Compose mounts host `/proc/meminfo` read-only at `/host/proc/meminfo`) |
+| `HANSE_IDE_IDLE_STOP_MS` | serve | shared IDE idle auto-stop threshold ms (default 3600000 = 1 hour; `0` disables); `HANSE_IDE_START_TIMEOUT_MS` (30000) and `HANSE_IDE_POLL_INTERVAL_MS` (500) tune startup |
 | `HANSE_APP_MEMORY_MAX_MB` | runner | optional hard ceiling for a launch request; a value above it is rejected with `400 resource_limit`, never clamped. Unset by default (no ceiling). |
 | `HANSE_HOST_WORKSPACE` / `HANSE_HOST_AGENTS` | serve, runner | absolute host paths used by the runner for app bind mounts |
 | `HANSE_HOST_RUNNER_TMP` | runner | absolute writable host path for ephemeral Test-connection credential dirs, mounted at the same path; must not overlap workspace/agents (default `/var/lib/hanse/tmp`) |
@@ -1930,9 +1985,12 @@ coordinator; operators do not set them.
 
 ## Verification
 
-The most recent full repository gate run predates the memory-limit stage. That stage has targeted
-implementation-phase evidence in [journal 0062](journal/0062-app-memory-limits-and-metrics.md); its
-final full gates and E2E are pending and are not claimed here.
+The most recent full repository gate run covers the memory lifecycle stages (journals 0069-0072,
+2026-12-20): `npm run lint`, `npm run typecheck`, `npm run typecheck:ui`, `npm run build`,
+`npm run check:ui`, `npm run check:sensitive`, full E2E (159 passed / 1 skipped), UI Vitest
+(101 files / 887 tests passed), and the server Vitest project (219 files passed / 4 skipped /
+3,801 tests passed; one known `[vitest-worker] Timeout calling "onTaskUpdate"` RPC diagnostic
+under host load, as noted in journal 0068).
 
 `npm run lint && npm run typecheck && npm run typecheck:ui && npm test && npm run build &&
 npm run check:ui && npm run check:sensitive && npm run test:e2e` (all green; 3,793 tests in

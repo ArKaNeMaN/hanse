@@ -1293,4 +1293,62 @@ CREATE INDEX image_build_records_app_created
 CREATE INDEX image_build_records_runner ON image_build_records(runner_build_id);
 `,
   },
+  {
+    version: 32,
+    name: "host-memory-notification-kind",
+    backwardCompatible: true,
+    requiresExclusive: true,
+    sql: `
+-- v32: add the host_memory notification kind to the durable Telegram outbox
+CREATE TABLE notification_outbox_v32 (
+  id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL DEFAULT 0 CHECK (chunk_index >= 0),
+  chunk_count INTEGER NOT NULL DEFAULT 1 CHECK (chunk_count >= 1),
+  dedupe_key TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN (
+    'turn_completed','question','permission','ssh_approval',
+    'handoff_approval','handoff_waiting_operator','handoff_failed',
+    'thread_message_waiting','agent_interrupted','host_memory'
+  )),
+  format TEXT NOT NULL DEFAULT 'rich' CHECK (format IN ('rich','plain')),
+  scope TEXT NOT NULL CHECK (scope IN ('global','project','app')),
+  project_id TEXT,
+  app_key TEXT,
+  app_id TEXT,
+  session_id TEXT,
+  payload_json TEXT NOT NULL
+    CHECK (json_valid(payload_json) AND length(CAST(payload_json AS BLOB)) <= 1048576),
+  state TEXT NOT NULL DEFAULT 'pending'
+    CHECK (state IN ('pending','sending','sent','dead')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT NOT NULL,
+  error_code TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  sent_at TEXT,
+  FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE,
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+
+INSERT INTO notification_outbox_v32 (
+  id, group_id, chunk_index, chunk_count, dedupe_key, kind, format, scope,
+  project_id, app_key, app_id, session_id, payload_json, state, attempts,
+  next_attempt_at, error_code, last_error, created_at, updated_at, sent_at
+)
+SELECT
+  id, group_id, chunk_index, chunk_count, dedupe_key, kind, format, scope,
+  project_id, app_key, app_id, session_id, payload_json, state, attempts,
+  next_attempt_at, error_code, last_error, created_at, updated_at, sent_at
+FROM notification_outbox;
+
+DROP TABLE notification_outbox;
+ALTER TABLE notification_outbox_v32 RENAME TO notification_outbox;
+CREATE UNIQUE INDEX notification_outbox_group_chunk ON notification_outbox(group_id, chunk_index);
+CREATE INDEX notification_outbox_due ON notification_outbox(state, next_attempt_at);
+CREATE INDEX notification_outbox_app ON notification_outbox(app_id, created_at);
+CREATE INDEX notification_outbox_session ON notification_outbox(session_id, created_at);
+`,
+  },
 ];

@@ -37,6 +37,7 @@ const EMPTY: OverviewProps = {
   recentSessions: [],
   chatsActive: 0,
   attention: { pending: [], failed: [] },
+  hostMemory: null,
 };
 
 const props = defineProps<{ boot: BootPayload }>();
@@ -180,6 +181,17 @@ function openNewProject(): void {
 function projectHref(project: { readonly id: string }): string {
   return `/projects/${encodeURIComponent(project.id)}`;
 }
+
+function memoryBytes(bytes: number): string {
+  const mib = bytes / (1024 * 1024);
+  if (mib >= 1024) return `${(mib / 1024).toFixed(1)} GiB`;
+  return `${Math.round(mib)} MiB`;
+}
+
+const hostWarning = computed(() => {
+  const memory = view.value.hostMemory;
+  return memory !== null && memory.level !== "ok" ? memory : null;
+});
 </script>
 
 <template>
@@ -225,6 +237,37 @@ function projectHref(project: { readonly id: string }): string {
   </header>
 
   <div class="page__body">
+    <section
+      v-if="hostWarning !== null"
+      class="card section"
+      id="host-memory-warning"
+      role="alert"
+      aria-labelledby="host-memory-warning-title"
+    >
+      <div class="card__head">
+        <h2 class="card__title" id="host-memory-warning-title">
+          <AppIcon name="alert-triangle" />
+          Host memory {{ hostWarning.level === "critical" ? "critical" : "low" }}
+        </h2>
+        <span class="badge badge-warning">{{ hostWarning.level }}</span>
+      </div>
+      <div class="card__body stack--tight">
+        <p class="small">
+          Available <span class="mono">{{ memoryBytes(hostWarning.availableBytes) }}</span> of
+          <span class="mono">{{ memoryBytes(hostWarning.totalBytes) }}</span>
+          <template v-if="hostWarning.thresholdBytes !== null">
+            · threshold
+            <span class="mono">{{ memoryBytes(hostWarning.thresholdBytes) }}</span></template
+          >
+        </p>
+        <p class="hint">
+          Sampled
+          <time :datetime="hostWarning.sampledAt" :title="absoluteTime(hostWarning.sampledAt)">
+            {{ timeAgo(hostWarning.sampledAt) }}
+          </time>
+        </p>
+      </div>
+    </section>
     <p
       v-if="loading && hasData && !visibilityRefreshing"
       class="hint"

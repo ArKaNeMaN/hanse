@@ -70,9 +70,10 @@ and requirements) to each other through the coordinator - like independent teams
   back into the source session, parks replies whose source session is gone for an operator relaunch,
   and enforces directed project policy with `auto`/`approve`/`deny` dispatch and reply approval.
 - A single operator login for the UI and the web IDE (no separate IDE password).
-- Embedded web IDE (code-server) at `/ide/`: opened in the selected project/application, GitHub Dark
-  Dimmed theme, a bundled "Hanse Agent" chat extension with tabs per app, and a terminal rooted in the
-  opened folder.
+- Embedded web IDE (code-server) at `/ide/`: the shared IDE container is created stopped and starts
+  on demand, shows a startup status page while booting, and stops after an idle timeout; opened in the
+  selected project/application with GitHub Dark Dimmed theme, a bundled "Hanse Agent" chat extension
+  with tabs per app, and a terminal rooted in the opened folder.
 - Human-only operator terminal per application: a coordinator-proxied WebSocket/TTY exec in the
   managed app container, with no operator or runtime token exposed to the app.
 - Docker Compose deployment from coordinator, IDE, runner, agent-base, and agent-default images,
@@ -81,7 +82,8 @@ and requirements) to each other through the coordinator - like independent teams
 
 ## System requirements
 
-Hanse runs as a Docker Compose stack. The coordinator, IDE, and runner are always up; each
+Hanse runs as a Docker Compose stack. The coordinator and runner are always up; the shared IDE
+is created stopped and starts on demand via `/ide` (then stops after an idle timeout); each
 application adds one agent container when it is used.
 
 | Requirement | Minimum | Recommended |
@@ -101,7 +103,7 @@ application adds one agent container when it is used.
 **Sizing.** The minimum in the table assumes the default 2 GB app cap and covers the idle
 coordinator/IDE/runner plus one small app. Each app container is capped at 2 GB of RAM and 2 CPUs by
 default (`HANSE_APP_MEMORY_MB`, `HANSE_APP_CPUS`); raise the host budget by the same amount if you
-raise the cap. Apps often idle below the cap, but plan for it when several are active. For 1-3 apps
+raise the cap. The shared IDE is stopped by default and after an idle timeout. Apps often idle below the cap, but plan for it when several are active. For 1-3 apps
 at the default cap, use 4 cores / 8 GB / 40 GB free. For 5+ apps or frequent builds, use 8 cores /
 16 GB / 80 GB free. The five images take roughly 7-8 GB, and
 the `agents` volume grows by roughly 1-2 GB per app as toolchains and caches are installed (the
@@ -150,11 +152,15 @@ mkdir -p workspace state agents mounts
 ROOT=$(pwd)
 sed -i.bak "s|^# HANSE_HOST_WORKSPACE=.*|HANSE_HOST_WORKSPACE=$ROOT/workspace|; s|^# HANSE_HOST_AGENTS=.*|HANSE_HOST_AGENTS=$ROOT/agents|; s|^# HANSE_HOST_MOUNTS=.*|HANSE_HOST_MOUNTS=$ROOT/mounts|" .env && rm -f .env.bak
 sudo chown -R 1000:1000 workspace state agents mounts
-docker compose pull
+docker compose --profile ide pull
 set -a; . ./.env; set +a
 docker pull "${HANSE_AGENT_IMAGE:-ghcr.io/arkaneman/hanse-agent-default}:${HANSE_AGENT_TAG:-${HANSE_TAG:-latest}}"
 docker compose up -d
+docker compose --profile ide create ide
 ```
+
+The shared IDE container is created stopped and is not started by default; opening `/ide` starts
+it on demand and it stops again after one hour without activity (`HANSE_IDE_IDLE_STOP_MS`).
 
 Open <http://127.0.0.1:8787> and sign in with the token. The coordinator binds loopback by default;
 set `HANSE_BIND=0.0.0.0` to expose it on the LAN.

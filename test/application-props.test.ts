@@ -292,6 +292,13 @@ describe("buildAppProps", () => {
       returnTo: "/projects/p/apps/web",
       dialogTitle: "Restart web?",
     });
+    expect(restart?.start).toEqual({ action: "/api/apps/web/start?project=p" });
+    expect(restart?.stop).toEqual({
+      action: "/api/apps/web/stop?project=p",
+      dialogTitle: "Stop web?",
+      dialogBody:
+        "The agent container will be stopped to free memory. An active turn will be interrupted; sessions are kept.",
+    });
 
     const unknown = props(
       makeApp(),

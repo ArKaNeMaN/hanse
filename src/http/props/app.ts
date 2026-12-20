@@ -300,6 +300,16 @@ export interface AppRestartProps {
   readonly dialogBody: string;
 }
 
+export interface AppStartProps {
+  readonly action: string;
+}
+
+export interface AppStopProps {
+  readonly action: string;
+  readonly dialogTitle: string;
+  readonly dialogBody: string;
+}
+
 export interface AppDeleteBannerProps {
   readonly title: string;
   readonly body: string;
@@ -339,6 +349,8 @@ export interface AppProps {
   readonly ssh: AppSshProps;
   readonly links: AppLinksProps;
   readonly restart: AppRestartProps;
+  readonly start: AppStartProps;
+  readonly stop: AppStopProps;
   readonly delete: AppDeleteProps;
   readonly master: boolean;
   readonly profileWarnings: readonly string[];
@@ -925,6 +937,15 @@ export function buildAppProps(input: BuildAppPropsInput): AppProps | undefined {
       label: "Restart agent",
       dialogTitle: `Restart ${app.appKey}?`,
       dialogBody: "An active turn will be interrupted. Sessions are kept.",
+    },
+    start: {
+      action: `/api/apps/${encoded(app.appKey)}/start?project=${encoded(project.id)}`,
+    },
+    stop: {
+      action: `/api/apps/${encoded(app.appKey)}/stop?project=${encoded(project.id)}`,
+      dialogTitle: `Stop ${app.appKey}?`,
+      dialogBody:
+        "The agent container will be stopped to free memory. An active turn will be interrupted; sessions are kept.",
     },
     delete: deleteProps(project, app, appHref),
     master,

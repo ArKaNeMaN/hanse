@@ -1,5 +1,9 @@
 # Journal
 
+- `0072-on-demand-ide.md` - default-off shared IDE Compose profile/label, runner IDE start/stop/status endpoints, coordinator `IdeController` with phase-aware startup placeholder, cookie-only status API, WebSocket-aware one-hour idle stop, and docs.
+- `0071-memory-pressure-reaper.md` - fresh-critical `MemoryPressureReaper` stopping one idle eligible app (master included) oldest-first through `stopApp` with `memory_pressure` reason, full guards/cooldown/events, and Telegram notice suppression.
+- `0070-host-memory-warning.md` - runner `/v1/host-stats`, coordinator 30 s host monitor with hysteresis/events/durable Telegram alert (migration v32 `host_memory` kind), and overview low-memory banner.
+- `0069-manual-agent-stop.md` - human-only `POST /api/apps/:app/stop` via shared `stopApp` with under-lock deletion guard/busy/skip options, Stop/Start/Restart app-page controls and confirmation dialog.
 - `0068-declarative-app-packages.md` - declarative `build.packages` npm/pip+HTTPS-git mode with resolved locks, canonical base identity, shared `hanse-artifact-*` artifacts and GC/deletion/rollback integration, runner API 5 (coordinator window 4..5) and record version 2 dual-read, durable build history/log APIs, migration v31, and Variant C Image UI with centered full-log/build-history dialogs; implemented and verified locally, not deployed.
 
 Stage records and decision log. One entry per completed stage; link artifacts by path, do not restate

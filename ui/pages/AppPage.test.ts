@@ -316,6 +316,15 @@ function props(overrides: Partial<AppProps> = {}): AppProps {
       dialogTitle: "Restart alpha?",
       dialogBody: "An active turn will be interrupted. Sessions are kept.",
     },
+    start: {
+      action: "/api/apps/alpha/start?project=p",
+    },
+    stop: {
+      action: "/api/apps/alpha/stop?project=p",
+      dialogTitle: "Stop alpha?",
+      dialogBody:
+        "The agent container will be stopped to free memory. An active turn will be interrupted; sessions are kept.",
+    },
     delete: {
       deleting: false,
       projectDeleting: false,
@@ -1343,6 +1352,7 @@ describe("AppPage", () => {
     expect(wrapper.find("#image-panel").exists()).toBe(false);
     expect(wrapper.find("#ssh-panel").exists()).toBe(false);
     expect(wrapper.get("#runtime-state").text()).toContain("Ready");
+    expect(wrapper.find("#app-stop").exists()).toBe(true);
     expect(wrapper.text()).toContain("Application settings");
   });
 
@@ -1379,6 +1389,122 @@ describe("AppPage", () => {
 
     expect(toasts().map((toast) => toast.message)).toContain("restart unavailable");
     expect(wrapper.get("h1").text()).toBe("alpha");
+  });
+
+  it("confirms and stops the agent, then closes the dialog and refreshes", async () => {
+    const appProps = props();
+    installQueries(appProps);
+    mocks.apiMutation.mockResolvedValue({ appId: "p:alpha", state: "stopped", stopped: true });
+    const wrapper = await mountPage(boot(appProps));
+
+    await wrapper.get("#app-stop").trigger("click");
+    expect(wrapper.get("#app-stop-dialog").attributes("open")).toBeDefined();
+    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
+    await flushPromises();
+
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/stop?project=p", {
+      json: {},
+    });
+    expect(wrapper.get("#app-stop-dialog").attributes("open")).toBeUndefined();
+    expect(toasts().map((toast) => toast.message)).toContain("Agent stopped.");
+  });
+
+  it("reports a no-op stop without an error and keeps the dialog open on failure", async () => {
+    const appProps = props();
+    installQueries(appProps);
+    mocks.apiMutation.mockResolvedValueOnce({
+      appId: "p:alpha",
+      state: "stopped",
+      stopped: false,
+      reason: "not_running",
+    });
+    const wrapper = await mountPage(boot(appProps));
+
+    await wrapper.get("#app-stop").trigger("click");
+    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
+    await flushPromises();
+    expect(toasts().map((toast) => toast.message)).toContain("Agent is not running.");
+
+    mocks.apiMutation.mockRejectedValueOnce(new ApiError("agent is transitioning", 409));
+    await wrapper.get("#app-stop").trigger("click");
+    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#app-stop-dialog").attributes("open")).toBeDefined();
+    expect(toasts().map((toast) => toast.message)).toContain("agent is transitioning");
+  });
+
+  it("starts a stopped agent from the application page", async () => {
+    const appProps = props({
+      runtime: {
+        ...props().runtime,
+        state: "stopped",
+        process: processFor("stopped"),
+        canRestart: false,
+      },
+    });
+    installQueries(appProps);
+    mocks.apiMutation.mockResolvedValue({ appId: "p:alpha", state: "running" });
+    const wrapper = await mountPage(boot(appProps));
+
+    expect(wrapper.find("#app-start").exists()).toBe(true);
+    expect(wrapper.find("#app-stop").exists()).toBe(false);
+    await wrapper.get("#app-start").trigger("click");
+    await flushPromises();
+
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/start?project=p", {
+      json: {},
+    });
+    expect(toasts().map((toast) => toast.message)).toContain("Agent started.");
+  });
+
+  it("offers Stop and Start in error state and hides controls while stopping", async () => {
+    const errorProps = props({
+      runtime: {
+        ...props().runtime,
+        state: "error",
+        process: processFor("error"),
+        canRestart: false,
+      },
+    });
+    installQueries(errorProps);
+    const errorPage = await mountPage(boot(errorProps));
+    expect(errorPage.find("#app-stop").exists()).toBe(true);
+    expect(errorPage.find("#app-start").exists()).toBe(true);
+    errorPage.unmount();
+
+    const stoppingProps = props({
+      runtime: {
+        ...props().runtime,
+        state: "starting",
+        process: processFor("starting", { phase: "stopping" }),
+        canRestart: false,
+      },
+    });
+    installQueries(stoppingProps);
+    const stoppingPage = await mountPage(boot(stoppingProps));
+    expect(stoppingPage.find("#app-restart").exists()).toBe(false);
+    expect(stoppingPage.find("#app-stop").exists()).toBe(false);
+    expect(stoppingPage.find("#app-start").exists()).toBe(false);
+  });
+
+  it("disables runtime actions while a mutation is in flight", async () => {
+    const appProps = props();
+    installQueries(appProps);
+    const pending = deferred<unknown>();
+    mocks.apiMutation.mockReturnValue(pending.promise);
+    const wrapper = await mountPage(boot(appProps));
+
+    await wrapper.get("#app-stop").trigger("click");
+    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
+    await nextTick();
+
+    expect(wrapper.get("#app-stop").attributes("disabled")).toBeDefined();
+    expect(wrapper.get("#app-restart").attributes("disabled")).toBeDefined();
+    expect(wrapper.get("#app-stop-dialog .btn-primary").attributes("disabled")).toBeDefined();
+
+    pending.resolve({ appId: "p:alpha", state: "stopped", stopped: true });
+    await flushPromises();
+    expect(mocks.apiMutation).toHaveBeenCalledTimes(1);
   });
 
   it("shows a 404 state with retry", async () => {

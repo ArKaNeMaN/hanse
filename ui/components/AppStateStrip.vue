@@ -12,6 +12,9 @@ const props = withDefaults(
     runtimeState: RuntimeState;
     settings: AppSettingsProps;
     canRestart: boolean;
+    canStart?: boolean;
+    canStop?: boolean;
+    actionsBusy?: boolean;
     runtimeError: string | null;
     processPhase?: ProcessPhase | null;
     processElapsed?: string;
@@ -22,6 +25,9 @@ const props = withDefaults(
     historyHasMore?: boolean;
   }>(),
   {
+    canStart: false,
+    canStop: false,
+    actionsBusy: false,
     processPhase: null,
     processElapsed: "",
     processError: null,
@@ -32,7 +38,13 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{ restart: []; "load-history": []; "load-older": [] }>();
+const emit = defineEmits<{
+  restart: [];
+  stop: [];
+  start: [];
+  "load-history": [];
+  "load-older": [];
+}>();
 
 const runtime = computed<PillSpec>(() =>
   processPill(props.runtimeState, props.processPhase, props.processError?.code ?? null, null),
@@ -125,9 +137,30 @@ function onHistoryToggle(event: Event): void {
           class="btn btn-secondary btn-sm"
           id="app-restart"
           type="button"
+          :disabled="actionsBusy"
           @click="emit('restart')"
         >
           <AppIcon name="refresh" />Restart agent
+        </button>
+        <button
+          v-if="canStop"
+          class="btn btn-secondary btn-sm"
+          id="app-stop"
+          type="button"
+          :disabled="actionsBusy"
+          @click="emit('stop')"
+        >
+          <AppIcon name="stop" />Stop agent
+        </button>
+        <button
+          v-if="canStart"
+          class="btn btn-secondary btn-sm"
+          id="app-start"
+          type="button"
+          :disabled="actionsBusy"
+          @click="emit('start')"
+        >
+          <AppIcon name="activity" />Start agent
         </button>
       </div>
       <p v-if="runtimeError !== null" class="hint">{{ runtimeError }}</p>

@@ -28,6 +28,8 @@ import { CoordinatorService } from "../src/coordinator/service.js";
 import { GitService } from "../src/git/service.js";
 import {
   handleChat,
+  handleStop,
+  isStopRoute,
   resetTurnSnapshotCacheForTests,
   streamSessionEvents,
 } from "../src/http/chat.js";
@@ -38,6 +40,7 @@ import { DefaultImageUnavailableError, ImageNotReadyError } from "../src/images/
 import {
   AgentStartingError,
   AgentTokenReconcileError,
+  AgentTransitioningError,
   DeletionPendingError,
   type InstanceManager,
 } from "../src/opencode/manager.js";
@@ -2858,5 +2861,140 @@ describe("start route", () => {
     expect(response.status).toBe(200);
     expect(beginRestart).not.toHaveBeenCalled();
     expect(restartIfRunning).not.toHaveBeenCalled();
+  });
+});
+
+describe("stop route", () => {
+  function stopRequest(overrides: Partial<HttpRequest> = {}): HttpRequest {
+    return {
+      method: "POST",
+      path: "/api/apps/storefront/stop",
+      query: { project: "p1" },
+      headers: {},
+      ...overrides,
+    };
+  }
+
+  it("is path-based and human-only", async () => {
+    expect(isStopRoute("/api/apps/a/stop")).toBe(true);
+    expect(isStopRoute("/api/apps/a/stop/extra")).toBe(false);
+    const f = fixture();
+
+    const anonymous = await handleStop(f.deps, stopRequest());
+    expect(anonymous.status).toBe(401);
+
+    const agent = createPrincipal(f.db, { kind: "agent", name: "bot" });
+    const forbidden = await handleStop(f.deps, stopRequest({ headers: auth(agent.token) }));
+    expect(forbidden.status).toBe(403);
+
+    const method = await handleStop(f.deps, stopRequest({ method: "GET", headers: auth(f.token) }));
+    expect(method.status).toBe(405);
+  });
+
+  it("stops through stopApp with manual options and reports a skip", async () => {
+    const f = fixture();
+    const stopApp = vi.fn(async () => true);
+    f.deps.manager = { stopApp } as unknown as InstanceManager;
+
+    const stopped = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(stopped.status).toBe(200);
+    expect(JSON.parse(stopped.body)).toEqual({
+      appId: "p1:storefront",
+      state: "stopped",
+      stopped: true,
+    });
+    expect(stopApp).toHaveBeenCalledWith("p1:storefront", {
+      source: "operator",
+      reason: "stop",
+      rejectIfBusy: true,
+      skipIfNotRunning: true,
+    });
+
+    stopApp.mockResolvedValueOnce(false);
+    const skipped = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(skipped.status).toBe(200);
+    expect(JSON.parse(skipped.body)).toEqual({
+      appId: "p1:storefront",
+      state: "stopped",
+      stopped: false,
+      reason: "not_running",
+    });
+  });
+
+  it("rejects cross-site, unknown, deleting, and manager-less stops", async () => {
+    const f = fixture();
+    const stopApp = vi.fn(async () => true);
+    f.deps.manager = { stopApp } as unknown as InstanceManager;
+
+    const crossSite = await handleStop(
+      f.deps,
+      stopRequest({
+        headers: auth(f.token),
+        origin: "https://evil.example",
+        host: "localhost",
+      }),
+    );
+    expect(crossSite.status).toBe(403);
+    expect(JSON.parse(crossSite.body).code).toBe("cross_site_request");
+
+    const unknown = await handleStop(
+      f.deps,
+      stopRequest({ path: "/api/apps/missing/stop", headers: auth(f.token) }),
+    );
+    expect(unknown.status).toBe(404);
+    expect(JSON.parse(unknown.body).code).toBe("unknown_app");
+
+    f.db.prepare("UPDATE apps SET deleting = 1 WHERE id = ?").run("p1:storefront");
+    const deleting = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(deleting.status).toBe(409);
+    expect(JSON.parse(deleting.body)).toEqual({
+      error: "application is pending deletion",
+      code: "deletion_pending",
+    });
+    expect(stopApp).not.toHaveBeenCalled();
+
+    f.db.prepare("UPDATE apps SET deleting = 0 WHERE id = ?").run("p1:storefront");
+    f.deps.manager = undefined;
+    const unavailable = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(unavailable.status).toBe(503);
+    expect(JSON.parse(unavailable.body).code).toBe("agent_unavailable");
+  });
+
+  it("maps locked, deleting, transitioning, and runtime stop failures", async () => {
+    const f = fixture();
+    f.db.prepare("UPDATE projects SET deleting = 0 WHERE id = 'p1'").run();
+
+    const stopApp = vi.fn(async () => {
+      throw new DeletionPendingError("p1:storefront");
+    });
+    f.deps.manager = { stopApp } as unknown as InstanceManager;
+    const deleting = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(deleting.status).toBe(409);
+    expect(JSON.parse(deleting.body)).toEqual({
+      error: "application is pending deletion",
+      code: "deletion_pending",
+    });
+
+    stopApp.mockRejectedValueOnce(new AgentTransitioningError("p1:storefront"));
+    const transitioning = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(transitioning.status).toBe(409);
+    expect(transitioning.headers?.["retry-after"]).toBe("5");
+    expect(JSON.parse(transitioning.body)).toEqual({
+      error: "agent is transitioning; retry shortly",
+      code: "agent_transitioning",
+    });
+
+    stopApp.mockRejectedValueOnce(new DeploymentInProgressError("stop", { phase: "switching" }));
+    const locked = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(locked.status).toBe(409);
+    expect(JSON.parse(locked.body).error).toBe("deployment_in_progress");
+
+    stopApp.mockRejectedValueOnce(new Error("runtime unavailable"));
+    const failed = await handleStop(f.deps, stopRequest({ headers: auth(f.token) }));
+    expect(failed.status).toBe(502);
+    expect(JSON.parse(failed.body)).toEqual({
+      error: "agent failed to stop",
+      code: "agent_unavailable",
+    });
   });
 });

@@ -89,6 +89,7 @@ export const SESSION_NOTICE_REASONS: ReadonlySet<string> = new Set([
   "operator_restart",
   "operator_stop",
   "auto_stop",
+  "memory_pressure",
   "auto_update",
   "deletion",
   "deployment",
@@ -302,7 +303,13 @@ export interface ProcessRecoveryDeps {
   terminalConfirmationMs?: number;
 }
 
-export type StopIntentReason = "restart" | "stop" | "delete" | "auto_stop" | "auto_update";
+export type StopIntentReason =
+  | "restart"
+  | "stop"
+  | "delete"
+  | "auto_stop"
+  | "memory_pressure"
+  | "auto_update";
 
 interface PendingTerminal {
   appId: string;
@@ -317,6 +324,7 @@ const STOP_INTENT_REASON: Record<StopIntentReason, string> = {
   stop: "operator_stop",
   delete: "deletion",
   auto_stop: "auto_stop",
+  memory_pressure: "memory_pressure",
   auto_update: "auto_update",
 };
 
@@ -2537,6 +2545,7 @@ export class ProcessRecovery {
       intent !== "stop" &&
       intent !== "delete" &&
       intent !== "auto_stop" &&
+      intent !== "memory_pressure" &&
       intent !== "auto_update"
     ) {
       return null;

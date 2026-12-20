@@ -91,4 +91,49 @@ describe("AppStateStrip", () => {
     expect(wrapper.get("#runtime-state .status").text()).toBe("Failed");
     expect(wrapper.get("#process-error").text()).not.toContain("Agent ran out of memory");
   });
+
+  it("shows runtime lifecycle controls by availability and disables them while busy", async () => {
+    const running = mount(AppStateStrip, {
+      props: {
+        runtimeState: "running",
+        settings: SETTINGS,
+        canRestart: true,
+        canStop: true,
+        canStart: false,
+        runtimeError: null,
+      },
+    });
+    expect(running.find("#app-restart").exists()).toBe(true);
+    expect(running.find("#app-stop").exists()).toBe(true);
+    expect(running.find("#app-start").exists()).toBe(false);
+    await running.get("#app-stop").trigger("click");
+
+    const stopped = mount(AppStateStrip, {
+      props: {
+        runtimeState: "stopped",
+        settings: SETTINGS,
+        canRestart: false,
+        canStop: false,
+        canStart: true,
+        runtimeError: null,
+      },
+    });
+    expect(stopped.find("#app-start").exists()).toBe(true);
+    expect(stopped.find("#app-stop").exists()).toBe(false);
+    await stopped.get("#app-start").trigger("click");
+
+    const busy = mount(AppStateStrip, {
+      props: {
+        runtimeState: "running",
+        settings: SETTINGS,
+        canRestart: true,
+        canStop: true,
+        canStart: false,
+        actionsBusy: true,
+        runtimeError: null,
+      },
+    });
+    expect(busy.get("#app-restart").attributes("disabled")).toBeDefined();
+    expect(busy.get("#app-stop").attributes("disabled")).toBeDefined();
+  });
 });

@@ -422,10 +422,16 @@ export function crossSiteMutation(request: HttpRequest): boolean {
 }
 
 const START_PATH = /^\/api\/apps\/([^/]+)\/start$/;
+const STOP_PATH = /^\/api\/apps\/([^/]+)\/stop$/;
 
 /** Explicit start-route matcher so the server can dispatch it before the `/api/apps/` catch-all. */
 export function isStartRoute(method: string, pathname: string): boolean {
   return method === "POST" && START_PATH.test(pathname);
+}
+
+/** Path-based stop-route matcher so non-POST requests reach the handler and receive 405. */
+export function isStopRoute(pathname: string): boolean {
+  return STOP_PATH.test(pathname);
 }
 
 /** Human-only, project-scoped cold start. A running app is reconnected, never restarted. */
@@ -477,6 +483,70 @@ export async function handleStart(deps: HttpDeps, request: HttpRequest): Promise
     return json(502, { error: "agent failed to start", code: "agent_unavailable" });
   }
   return json(200, { appId: found.app.id, state: "running" });
+}
+
+/** Human-only stop through the shared `stopApp()` path; a stopped app is a no-op. */
+export async function handleStop(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const match = STOP_PATH.exec(request.path);
+  if (match === null) {
+    return json(404, { error: "not found" });
+  }
+  const principal = principalFrom(deps, request);
+  if (principal === undefined) {
+    return json(401, { error: "sign in required" });
+  }
+  if (principal.kind !== "human") {
+    return json(403, { error: "only a human principal may stop an agent" });
+  }
+  if (request.method !== "POST") {
+    return json(405, { error: "method not allowed" });
+  }
+  if (crossSiteMutation(request)) {
+    return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+  }
+  const found = findApp(deps, projectParam(request), safeDecode(match[1] ?? ""));
+  if (found === undefined) {
+    return json(404, {
+      error: `unknown application: ${safeDecode(match[1] ?? "")}`,
+      code: "unknown_app",
+    });
+  }
+  if (found.app.deleting || found.project.deleting) {
+    return json(409, {
+      error: "application is pending deletion",
+      code: "deletion_pending",
+    });
+  }
+  const manager = deps.manager;
+  if (manager === undefined) {
+    return json(503, { error: "agent runtime is not configured", code: "agent_unavailable" });
+  }
+  let stopped: boolean;
+  try {
+    stopped = await manager.stopApp(found.app.id, {
+      source: "operator",
+      reason: "stop",
+      rejectIfBusy: true,
+      skipIfNotRunning: true,
+    });
+  } catch (error) {
+    if (error instanceof DeletionPendingError) {
+      return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+    }
+    const mapped = lifecycleErrorResponse(error);
+    if (mapped !== undefined) {
+      return mapped;
+    }
+    return json(502, { error: "agent failed to stop", code: "agent_unavailable" });
+  }
+  return stopped
+    ? json(200, { appId: found.app.id, state: "stopped", stopped: true })
+    : json(200, {
+        appId: found.app.id,
+        state: "stopped",
+        stopped: false,
+        reason: "not_running",
+      });
 }
 
 function attachmentPathMode(deps: HttpDeps): AttachmentPathMode {

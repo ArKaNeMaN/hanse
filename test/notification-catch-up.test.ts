@@ -73,6 +73,7 @@ describe("notice reason matrix", () => {
     for (const reason of [
       "operator_restart",
       "operator_stop",
+      "memory_pressure",
       "deletion",
       "deployment",
       "operator_abort",

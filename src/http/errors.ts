@@ -3,6 +3,7 @@ import { DefaultImageUnavailableError, ImageNotReadyError } from "../images/serv
 import {
   AgentStartingError,
   AgentTokenReconcileError,
+  AgentTransitioningError,
   RestartInProgressError,
 } from "../opencode/manager.js";
 import type { HttpResponse } from "./handler.js";
@@ -30,6 +31,16 @@ export function mapLifecycleHttpError(error: unknown): MappedHttpError | undefin
         retryAfter: 30,
       },
       headers: { "retry-after": "30" },
+    };
+  }
+  if (error instanceof AgentTransitioningError) {
+    return {
+      status: 409,
+      body: {
+        error: "agent is transitioning; retry shortly",
+        code: "agent_transitioning",
+      },
+      headers: { "retry-after": "5" },
     };
   }
   if (error instanceof RestartInProgressError) {

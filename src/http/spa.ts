@@ -809,6 +809,7 @@ function pagePropsFor(
     return buildOverviewProps(site, {
       recentSessions: overviewChats?.recentSessions,
       chatsActive: overviewChats?.chatsActive,
+      hostMemory: deps.hostMemory?.view() ?? null,
     });
   }
   if (match.id === "project") {
@@ -1359,6 +1360,7 @@ export function handleUiApi(
         ...buildOverviewProps(site, {
           recentSessions: input.overviewChats?.recentSessions,
           chatsActive: input.overviewChats?.chatsActive,
+          hostMemory: deps.hostMemory?.view() ?? null,
         }),
         chrome: chromeFor(site, match),
       },

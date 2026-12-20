@@ -1,5 +1,22 @@
 # Design docs
 
+- [Manual agent stop](./0052-manual-agent-stop.md) - human-only `POST /api/apps/:app/stop` through
+  the shared `stopApp()` path, app-page Stop/Start/Restart controls with confirmation and live
+  state, master support, under-lock deletion guard, and opt-in busy/not-running stop options.
+  Status: implemented and verified (journal 0069); design `oracle` PASS WITH FIXES; plan `momus` PASS.
+- [Host memory monitoring and low-memory warnings](./0053-host-memory-warning.md) - runner host
+  `/proc/meminfo` telemetry, 30 s coordinator monitor with configurable thresholds/hysteresis,
+  transition events, durable Telegram `host_memory` alerts (migration v32), and the overview
+  warning banner. Status: implemented and verified (journal 0070); design `oracle` PASS WITH FIXES;
+  plan `momus` PASS.
+- [Memory-pressure reaper](./0054-memory-pressure-reaper.md) - fresh-critical host memory triggers
+  stopping one idle eligible app (master included) oldest-activity-first through `stopApp()` with
+  reason `memory_pressure`, full activity/terminal/transition/lock/drain guards and event audit.
+  Status: implemented and verified (journal 0071); design/plan review blockers folded.
+- [On-demand shared IDE lifecycle](./0055-on-demand-ide.md) - default-off Compose IDE profile,
+  runner start/stop/status endpoints, `/ide` auto-start with phase-aware polling placeholder,
+  WebSocket-aware one-hour idle stop, cookie-only status API, and legacy fallback.
+  Status: implemented and verified (journal 0072); owner-approved design.
 - [Declarative application packages and shared image artifacts](./app-packages.md) - a `build.packages`
   mode for npm and pip (including HTTPS git sources resolved to commits), Dockerfile precedence with
   warnings, resolved build locks without a repo lock file, content-addressed package-layer artifacts

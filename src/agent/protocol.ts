@@ -31,6 +31,22 @@ export interface RuntimeAppStats {
   apps: RuntimeAppMemoryStat[];
 }
 
+/** Host memory snapshot from `GET /v1/host-stats` (Linux `/proc/meminfo` fields). */
+export interface RuntimeHostStats {
+  totalBytes: number;
+  availableBytes: number;
+  swapTotalBytes: number;
+  swapFreeBytes: number;
+}
+
+/** Effective state of the shared IDE container. */
+export type RuntimeIdeState = "running" | "stopped" | "missing";
+
+/** Response body for `/v1/ide/status`, `/v1/ide/start`, and `/v1/ide/stop`. */
+export interface RuntimeIdeStatus {
+  state: RuntimeIdeState;
+}
+
 /** Effective status of one application, returned by every mutating runtime endpoint. */
 export interface RuntimeAppStatus {
   appId: string;

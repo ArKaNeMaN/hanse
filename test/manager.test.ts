@@ -39,6 +39,7 @@ import { resolveInstanceEnv } from "../src/opencode/instance.js";
 import {
   AgentStartingError,
   AgentTokenReconcileError,
+  AgentTransitioningError,
   DeletionPendingError,
   ImageRollbackIncompleteError,
   ImageRollbackRestoreError,
@@ -5980,5 +5981,105 @@ describe("maintenance stop and restart source/reason plumbing", () => {
 
     expect(stopped).toBe(false);
     expect(f.runtime.deleted).toEqual([]);
+  });
+});
+
+describe("manual stop options", () => {
+  it("rejects a busy stop with AgentTransitioningError when requested", async () => {
+    class GatedEnsureRuntime extends FakeAgentRuntime {
+      readonly entered = deferred<void>();
+      readonly gate = deferred<void>();
+      override async ensure(
+        spec: Parameters<FakeAgentRuntime["ensure"]>[0],
+      ): ReturnType<FakeAgentRuntime["ensure"]> {
+        this.entered.resolve();
+        await this.gate.promise;
+        return super.ensure(spec);
+      }
+    }
+    const runtime = new GatedEnsureRuntime();
+    const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+    const pending = f.manager.ensure(APP);
+    await runtime.entered.promise;
+    const stopping = f.manager.stopApp(APP.id, { rejectIfBusy: true });
+    runtime.gate.resolve(undefined);
+    await pending;
+
+    await expect(stopping).rejects.toBeInstanceOf(AgentTransitioningError);
+    expect(runtime.deleted).toEqual([]);
+  });
+
+  it("skips a confirmed stopped app without rewriting history", async () => {
+    const runtime = new FakeAgentRuntime();
+    const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+    runtime.statuses.set(APP.id, stoppedStatus(APP.id));
+    const before = maxProcessEventId(f.db);
+
+    const stopped = await f.manager.stopApp(APP.id, { skipIfNotRunning: true });
+
+    expect(stopped).toBe(false);
+    expect(runtime.deleted).toEqual([]);
+    expect(maxProcessEventId(f.db)).toBe(before);
+    const row = f.db
+      .prepare("SELECT last_stop_reason AS reason FROM instances WHERE app_id = ?")
+      .get(APP.id) as { reason: string | null } | undefined;
+    expect(row?.reason ?? null).toBeNull();
+  });
+
+  it("still stops an error-state app with no running status when skipping", async () => {
+    const runtime = new FakeAgentRuntime();
+    const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+    runtime.statuses.set(APP.id, { ...stoppedStatus(APP.id), state: "error" });
+
+    const stopped = await f.manager.stopApp(APP.id, { skipIfNotRunning: true });
+
+    expect(stopped).toBe(true);
+    expect(runtime.deleted).toEqual([APP.id]);
+  });
+
+  it("still attempts delete when the status probe fails under skipIfNotRunning", async () => {
+    class ProbeFailsRuntime extends FakeAgentRuntime {
+      override async status(): Promise<undefined> {
+        throw new Error("probe failed");
+      }
+    }
+    const runtime = new ProbeFailsRuntime();
+    const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+
+    const stopped = await f.manager.stopApp(APP.id, { skipIfNotRunning: true });
+
+    expect(stopped).toBe(true);
+    expect(runtime.deleted).toEqual([APP.id]);
+  });
+
+  it("rejects stopApp while a deletion marker is committed", async () => {
+    const runtime = new FakeAgentRuntime();
+    const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+    await f.manager.ensure(APP);
+    f.db.prepare("UPDATE apps SET deleting = 1 WHERE id = ?").run(APP.id);
+
+    await expect(f.manager.stopApp(APP.id)).rejects.toBeInstanceOf(DeletionPendingError);
+    expect(runtime.deleted).toEqual([]);
+  });
+});
+
+describe("memory pressure stop reason", () => {
+  it("records memory_pressure through the shared stop path", async () => {
+    const runtime = new FakeAgentRuntime();
+    const f = fixture(runtime, fakeSettings(), fakeProfiles().source);
+    await f.manager.ensure(APP);
+    await expect(
+      f.manager.stopApp(APP.id, { source: "system", reason: "memory_pressure" }),
+    ).resolves.toBe(true);
+    const row = f.db
+      .prepare("SELECT last_stop_reason AS reason FROM instances WHERE app_id = ?")
+      .get(APP.id) as { reason: string | null };
+    expect(row.reason).toBe("memory_pressure");
+    const events = readProcessEvents(f.db, APP.id, { limit: 100 }).events;
+    expect(events[0]).toMatchObject({
+      state: "stopped",
+      source: "system",
+      reason: "memory_pressure",
+    });
   });
 });

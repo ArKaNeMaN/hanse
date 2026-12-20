@@ -302,3 +302,23 @@ describe("telegram chunking", () => {
     expect(message.truncated).toBe(false);
   });
 });
+
+describe("telegram host memory formatting", () => {
+  it("uses the explicit message without a project or app heading and sanitizes it", () => {
+    expect(
+      formatNotificationBody({
+        kind: "host_memory",
+        projectName: "Ignored",
+        appName: "Ignored",
+        message: "**Host memory low**\nAvailable: 1.0 GiB of 8.0 GiB",
+      }),
+    ).toBe("**Host memory low**\nAvailable: 1.0 GiB of 8.0 GiB");
+    expect(
+      formatNotificationBody({
+        kind: "host_memory",
+        projectName: "Hanse",
+        message: "token=abc1234567890\u0007",
+      }),
+    ).not.toContain("\u0007");
+  });
+});

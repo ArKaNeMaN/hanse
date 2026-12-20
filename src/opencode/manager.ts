@@ -197,6 +197,19 @@ export class AgentTokenReconcileError extends Error {
   }
 }
 
+/** Thrown when a stop is rejected because the agent is launching, restarting, or building. */
+export class AgentTransitioningError extends Error {
+  readonly code = "agent_transitioning";
+  readonly status = 409;
+  readonly appId: string;
+
+  constructor(appId: string) {
+    super(`agent ${appId} is transitioning; retry shortly`);
+    this.name = "AgentTransitioningError";
+    this.appId = appId;
+  }
+}
+
 /** Thrown when an app already has an in-flight restart claim. HTTP callers map it to 409. */
 export class RestartInProgressError extends Error {
   readonly code = "restart_in_progress";
@@ -337,6 +350,13 @@ export interface StopOptions {
   reason?: string;
   /** Caller guard evaluated after the maintenance gate closes, before any side effect. */
   guard?: () => boolean | Promise<boolean>;
+  /** Reject with {@link AgentTransitioningError} instead of returning `false` while busy. */
+  rejectIfBusy?: boolean;
+  /**
+   * Skip a confirmed stopped/absent app without writing stop history. When the stop path runs,
+   * `stopApp` returns `true` rather than the legacy `wasRunning` value.
+   */
+  skipIfNotRunning?: boolean;
 }
 
 /** Options for another attempt called through {@link InstanceManager.restartIfRunning}. */
@@ -1954,22 +1974,45 @@ export class InstanceManager {
       const releaseMaintenance = this.#options.terminalSessions?.beginMaintenance(appId);
       try {
         this.#assertDeploymentUnlocked("stop");
+        this.#assertNotDeleting(appId);
         if (this.isRestarting(appId) || this.isLaunching(appId) || (await this.isBuilding(appId))) {
+          if (options.rejectIfBusy === true) {
+            throw new AgentTransitioningError(appId);
+          }
           return false;
         }
         if (options.guard !== undefined && !(await options.guard())) {
           return false;
         }
-        const intent: StopIntentReason = options.reason === "auto_stop" ? "auto_stop" : "stop";
+        const intent: StopIntentReason =
+          options.reason === "auto_stop"
+            ? "auto_stop"
+            : options.reason === "memory_pressure"
+              ? "memory_pressure"
+              : "stop";
         return await this.#stopLocked(appId, intent, {
           source: options.source,
           attemptReason: options.reason ?? intent,
+          skipIfNotRunning: options.skipIfNotRunning === true,
         });
       } finally {
         releaseMaintenance?.();
         end();
       }
     });
+  }
+
+  #assertNotDeleting(appId: string): void {
+    const marker = this.#db
+      .prepare(
+        `SELECT a.deleting AS appDeleting, p.deleting AS projectDeleting
+         FROM apps a JOIN projects p ON p.id = a.project_id
+         WHERE a.id = ?`,
+      )
+      .get(appId) as { appDeleting: number; projectDeleting: number } | undefined;
+    if (marker !== undefined && (marker.appDeleting === 1 || marker.projectDeleting === 1)) {
+      throw new DeletionPendingError(appId);
+    }
   }
 
   /**
@@ -2009,19 +2052,30 @@ export class InstanceManager {
       attemptId?: string;
       source?: ProcessSource;
       attemptReason?: string;
+      skipIfNotRunning?: boolean;
     } = {},
   ): Promise<boolean> {
     const terminal = options.terminal ?? true;
     const entry = this.#running.get(appId);
     let status: Awaited<ReturnType<AgentRuntimeClient["status"]>>;
+    let probeFailed = false;
     try {
       status = await this.#options.runtime.status(appId);
     } catch {
+      probeFailed = true;
       status = undefined;
     }
     const wasRunning =
       entry !== undefined ||
       (status !== undefined && (status.state === "running" || status.state === "starting"));
+    if (
+      options.skipIfNotRunning === true &&
+      entry === undefined &&
+      !probeFailed &&
+      (status === undefined || status.state === "stopped")
+    ) {
+      return false;
+    }
     const endpoint = entry?.endpoint ?? status?.endpoint ?? undefined;
     const persisted = readProcess(this.#db, appId);
     const attemptId = options.attemptId ?? persisted.attemptId ?? this.#syntheticAttemptId(appId);
@@ -2087,7 +2141,7 @@ export class InstanceManager {
       });
     }
     this.#revokeAgentToken(appId, entry);
-    return wasRunning;
+    return options.skipIfNotRunning === true ? true : wasRunning;
   }
 
   /**

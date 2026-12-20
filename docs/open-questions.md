@@ -1,5 +1,59 @@
 # Open questions
 
+> Stage: `0055-on-demand-ide`. Owner decisions were collected on 2026-12-19. There are no open
+> items for this stage.
+
+## Stage `0055-on-demand-ide` - resolved owner decisions
+
+1. **Shared IDE behavior** - the single shared `hanse-ide` container may be stopped by default;
+   opening `/ide` automatically starts it and shows a placeholder with the real start status.
+2. **Idle stop** - stop after one hour without IDE activity (no open WebSocket/HTTP), default
+   `HANSE_IDE_IDLE_STOP_MS=3600000`; no CRIU/pause approach.
+3. **Container creation** - the container is created once by deployment (Compose profile
+   `ide`); the coordinator starts/stops the existing container and never creates it.
+4. **Delivery cycle** - full cycle authorized per feature (design, design review, owner
+   questions, plan, plan review, implementation, record, commit).
+
+> Stage: `0054-memory-pressure-reaper`. Owner decisions were collected on 2026-12-19. There are no
+> open items for this stage.
+
+## Stage `0054-memory-pressure-reaper` - resolved owner decisions
+
+1. **Master inclusion** - the master application may also be stopped by the memory-pressure reaper
+   under the same activity/terminal/transition/lock conditions.
+2. **Other conditions** - approve the proposed idle-only reaping policy (no active-agent kills,
+   oldest last activity first, graceful `stopApp()` path); no Telegram alert per reap.
+3. **Delivery cycle** - full cycle authorized per feature (design, design review, owner questions,
+   plan, plan review, implementation, record, commit).
+
+> Stage: `0053-host-memory-warning`. Owner decisions were collected on 2026-12-19. There are no
+> open items for this stage.
+
+## Stage `0053-host-memory-warning` - resolved owner decisions
+
+1. **Delivery** - show a host low-memory warning in the UI and deliver it through Telegram using
+   the existing notifications settings/outbox.
+2. **Thresholds** - the implementer chooses defaults; the owner considers roughly 1-2 GiB of
+   available host RAM already low. Use 1536 MiB warning, 768 MiB critical/reclaim, 256 MiB
+   hysteresis, all overridable by environment.
+3. **Scope** - observation/warnings only in this stage; no automatic stops and no new settings UI.
+4. **Delivery cycle** - the owner authorized the full cycle for each memory-optimization feature
+   separately (design, design review, owner questions, plan, plan review, implementation, record,
+   commit).
+
+> Stage: `0052-manual-agent-stop`. Owner decisions were collected on 2026-12-19. There are no open
+> items for this stage.
+
+## Stage `0052-manual-agent-stop` - resolved owner decisions
+
+1. **Manual stop** - implement a human-only stop action for applications; the owner approved the
+   manual stop design.
+2. **Unified stop path** - all agent stops, including manual stops and the later memory-pressure
+   reaper, must go through the existing `stopApp()` path; hibernation is accepted on that basis.
+3. **Delivery cycle** - the owner authorized the full cycle for each memory-optimization feature
+   separately (design, design review, owner questions, plan, plan review, implementation, record,
+   commit).
+
 > Stage: `0054-mount-layout-cutover`. Owner decisions were collected on 2026-12-10 after the design
 > review. There are no open items for this stage.
 

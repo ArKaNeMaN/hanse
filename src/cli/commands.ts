@@ -16,7 +16,10 @@ import { DeletionService } from "../coordinator/deletion.js";
 import { DeploymentLock, deploymentLockPath } from "../coordinator/deployment-lock.js";
 import { HandoffDispatcher } from "../coordinator/dispatcher.js";
 import { DrainController } from "../coordinator/drain.js";
+import { HostMemoryMonitor, resolveHostMemoryConfig } from "../coordinator/host-memory.js";
+import { checkIdeReady, IdeController, resolveIdeConfig } from "../coordinator/ide-controller.js";
 import { LifecycleActivity } from "../coordinator/lifecycle-activity.js";
+import { MemoryPressureReaper } from "../coordinator/memory-pressure-reaper.js";
 import { runRunnerLayoutMigration } from "../coordinator/runner-layout-migration.js";
 import { CoordinatorService } from "../coordinator/service.js";
 import { runGracefulShutdown, shutdownGraceMs, startDrainedFlag } from "../coordinator/shutdown.js";
@@ -1069,6 +1072,27 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
   manager.startStatusReconciler();
   const memorySampler = new AppMemorySampler({ db, runtime, logger });
   memorySampler.start();
+  const hostMemoryConfig = resolveHostMemoryConfig(process.env, (message, fields) => {
+    logger.warn(message, fields);
+  });
+  const hostMemory = new HostMemoryMonitor({
+    db,
+    runtime,
+    settings,
+    logger,
+    config: hostMemoryConfig,
+  });
+  const memoryReaper = new MemoryPressureReaper({
+    db,
+    manager,
+    activity,
+    terminalSessions,
+    deploymentLock,
+    drain,
+    hostMemory,
+    logger,
+    intervalMs: hostMemoryConfig.intervalMs,
+  });
   handoffDispatcher = new HandoffDispatcher({
     db,
     manager,
@@ -1097,6 +1121,23 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
       if (result.kind !== "sent") throw new Error("telegram test failed");
     },
   });
+  const idePort = Number(process.env.HANSE_IDE_PORT ?? 8080);
+  const ideController = runnerMode
+    ? new IdeController({
+        runtime,
+        probeReady: () =>
+          checkIdeReady(
+            process.env.HANSE_IDE_HOST ?? "127.0.0.1",
+            Number.isInteger(idePort) && idePort > 0 ? idePort : 8080,
+          ),
+        deploymentLock,
+        drain,
+        logger,
+        config: resolveIdeConfig(process.env, (message, fields) => {
+          logger.warn(message, fields);
+        }),
+      })
+    : undefined;
   const server = createHttpServer({
     db,
     workspaceRoot: workspace,
@@ -1123,6 +1164,8 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
     lifecycleActivity,
     terminalSessions,
     drain,
+    hostMemory,
+    ...(ideController === undefined ? {} : { ide: ideController }),
     logger,
   });
 
@@ -1164,6 +1207,9 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
     });
   }
   maintenance.start();
+  hostMemory.start();
+  memoryReaper.start();
+  ideController?.start();
   handoffDispatcher.start();
   notifierRouter.start();
   sender.start();
@@ -1198,6 +1244,9 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
             handoffDispatcher?.stop();
             skillSources.stop();
             manager.stopStatusReconciler();
+            await memoryReaper.stop();
+            await ideController?.stop();
+            await hostMemory.stop();
             await memorySampler.stop();
           }
         },

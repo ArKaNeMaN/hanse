@@ -16,6 +16,7 @@ import {
   type RuntimeAppStats,
   type RuntimeAppStatus,
   type RuntimeErrorBody,
+  type RuntimeIdeStatus,
   type RuntimeLogs,
   stoppedStatus,
 } from "../agent/protocol.js";
@@ -64,6 +65,7 @@ import {
   type DockerImageInspect,
   type DockerRuntime,
 } from "./docker.js";
+import { readHostMeminfo } from "./host-memory.js";
 import { ImageGcError, ImageGcService } from "./image-gc.js";
 import {
   ImageGate,
@@ -1304,6 +1306,63 @@ export class RunnerService {
     return statusFromInspect(appId, containerName, inspect);
   }
 
+  #ideWork: Promise<void> = Promise.resolve();
+
+  async #withIdeLock<T>(work: () => Promise<T>): Promise<T> {
+    const previous = this.#ideWork;
+    let release!: () => void;
+    this.#ideWork = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  async #findIdeContainer(): Promise<DockerContainerSummary | undefined> {
+    const containers = await this.#docker.listContainers("hanse.ide=true");
+    const matches = containers
+      .filter(
+        (container) =>
+          container.Labels?.["hanse.ide"] === "true" &&
+          container.Labels?.["hanse.app.id"] === undefined,
+      )
+      .sort((left, right) => (right.Created ?? 0) - (left.Created ?? 0));
+    return matches[0];
+  }
+
+  async ideStatus(): Promise<RuntimeIdeStatus> {
+    const container = await this.#findIdeContainer();
+    if (container === undefined) return { state: "missing" };
+    return { state: container.State === "running" ? "running" : "stopped" };
+  }
+
+  async ideStart(): Promise<RuntimeIdeStatus> {
+    return this.#withIdeLock(async () => {
+      const container = await this.#findIdeContainer();
+      if (container === undefined) {
+        throw new RunnerError(409, "IDE container is missing", "ide_missing");
+      }
+      if (container.State === "running") return { state: "running" };
+      await this.#docker.startContainer(container.Id);
+      return { state: "running" };
+    });
+  }
+
+  async ideStop(): Promise<RuntimeIdeStatus> {
+    return this.#withIdeLock(async () => {
+      const container = await this.#findIdeContainer();
+      if (container === undefined) return { state: "missing" };
+      if (container.State === "running") {
+        await this.#docker.stopContainer(container.Id, 10);
+      }
+      return { state: "stopped" };
+    });
+  }
+
   async appStats(): Promise<RuntimeAppStats> {
     const containers = await this.#docker.listContainers("hanse.managed=true");
     const newestByApp = new Map<string, DockerContainerSummary>();
@@ -1730,6 +1789,50 @@ export class RunnerService {
         return;
       }
       writeJson(response, 200, await this.appStats());
+      return;
+    }
+
+    if (url.pathname === "/v1/ide/status") {
+      if (method !== "GET") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "GET" });
+        return;
+      }
+      writeJson(response, 200, await this.ideStatus());
+      return;
+    }
+
+    if (url.pathname === "/v1/ide/start") {
+      if (method !== "POST") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "POST" });
+        return;
+      }
+      writeJson(response, 200, await this.ideStart());
+      return;
+    }
+
+    if (url.pathname === "/v1/ide/stop") {
+      if (method !== "POST") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "POST" });
+        return;
+      }
+      writeJson(response, 200, await this.ideStop());
+      return;
+    }
+
+    if (url.pathname === "/v1/host-stats") {
+      if (method !== "GET") {
+        writeJson(response, 405, { error: "method not allowed" }, { Allow: "GET" });
+        return;
+      }
+      const stats = readHostMeminfo(this.#config.hostMeminfoPath ?? "/proc/meminfo");
+      if (stats === undefined) {
+        throw new RunnerError(
+          503,
+          "host memory statistics are unavailable",
+          "host_stats_unavailable",
+        );
+      }
+      writeJson(response, 200, stats);
       return;
     }
 

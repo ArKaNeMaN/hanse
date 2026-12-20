@@ -6,6 +6,8 @@ import type { DeploymentLock } from "../coordinator/deployment-lock.js";
 import type { HandoffDispatcher } from "../coordinator/dispatcher.js";
 import type { DrainController } from "../coordinator/drain.js";
 import { getHandoff, type Handoff } from "../coordinator/handoff.js";
+import type { HostMemoryView } from "../coordinator/host-memory.js";
+import type { IdeController } from "../coordinator/ide-controller.js";
 import type { LifecycleActivity } from "../coordinator/lifecycle-activity.js";
 import {
   addApplication,
@@ -81,6 +83,10 @@ export interface HttpDeps {
   terminalSessions?: TerminalSessionRegistry;
   /** Persisted drain/resume state, in-flight HTTP count, and graceful-shutdown view. */
   drain?: DrainController;
+  /** Latest fresh host-memory snapshot for the overview warning; absent/unavailable is null. */
+  hostMemory?: { view(): HostMemoryView | null };
+  /** Shared IDE lifecycle controller (runner mode); absent keeps the legacy always-on proxy. */
+  ide?: Pick<IdeController, "status" | "ensureAccess" | "touch" | "trackWebSocket">;
   /** Structured operator log; optional so tests and embeds may omit it. */
   logger?: Logger;
 }

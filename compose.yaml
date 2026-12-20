@@ -32,8 +32,15 @@ services:
       HANSE_AGENT_MAINTENANCE_INTERVAL_MS: ${HANSE_AGENT_MAINTENANCE_INTERVAL_MS:-300000}
       HANSE_AGENT_AUTO_PULL_MS: ${HANSE_AGENT_AUTO_PULL_MS:-900000}
       HANSE_APP_MEMORY_MB: ${HANSE_APP_MEMORY_MB:-2048}
+      HANSE_HOST_MEMORY_WARN_MB: ${HANSE_HOST_MEMORY_WARN_MB:-1536}
+      HANSE_HOST_MEMORY_RECLAIM_MB: ${HANSE_HOST_MEMORY_RECLAIM_MB:-768}
+      HANSE_HOST_MEMORY_HYSTERESIS_MB: ${HANSE_HOST_MEMORY_HYSTERESIS_MB:-256}
+      HANSE_HOST_MEMORY_INTERVAL_MS: ${HANSE_HOST_MEMORY_INTERVAL_MS:-30000}
       HANSE_IDE_URL: /ide/
       HANSE_IDE: "0"
+      HANSE_IDE_IDLE_STOP_MS: ${HANSE_IDE_IDLE_STOP_MS:-3600000}
+      HANSE_IDE_START_TIMEOUT_MS: ${HANSE_IDE_START_TIMEOUT_MS:-30000}
+      HANSE_IDE_POLL_INTERVAL_MS: ${HANSE_IDE_POLL_INTERVAL_MS:-500}
       HANSE_IDE_HOST: ide
       HANSE_IDE_PORT: "8080"
     ports:
@@ -67,6 +74,9 @@ services:
   ide:
     image: ${HANSE_IDE_IMAGE:-ghcr.io/arkaneman/hanse-agent-ide}:${HANSE_IDE_TAG:-${HANSE_AGENT_TAG:-${HANSE_TAG:-latest}}}
     container_name: hanse-ide
+    profiles: ["ide"]
+    labels:
+      hanse.ide: "true"
     restart: unless-stopped
     user: "1000:1000"
     security_opt:
@@ -139,8 +149,10 @@ services:
       HANSE_APP_MEMORY_MAX_MB: ${HANSE_APP_MEMORY_MAX_MB:-}
       HANSE_APP_CPUS_MAX: ${HANSE_APP_CPUS_MAX:-}
       HANSE_APP_PIDS_MAX: ${HANSE_APP_PIDS_MAX:-}
+      HANSE_HOST_MEMINFO_PATH: /host/proc/meminfo
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - /proc/meminfo:/host/proc/meminfo:ro
       - ${HANSE_HOST_WORKSPACE:?set HANSE_HOST_WORKSPACE to the absolute host workspace path}:${HANSE_HOST_WORKSPACE:?set HANSE_HOST_WORKSPACE to the absolute host workspace path}:ro
       - ${HANSE_HOST_AGENTS:?set HANSE_HOST_AGENTS to the absolute host agents path}:${HANSE_HOST_AGENTS:?set HANSE_HOST_AGENTS to the absolute host agents path}:ro
       - ${HANSE_HOST_MOUNTS:?set HANSE_HOST_MOUNTS to the absolute host mounts path}:${HANSE_HOST_MOUNTS:?set HANSE_HOST_MOUNTS to the absolute host mounts path}:ro

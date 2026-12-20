@@ -1,4 +1,5 @@
 import type { Handoff, HandoffReplyState, HandoffState } from "../../coordinator/handoff.js";
+import type { HostMemoryView } from "../../coordinator/host-memory.js";
 import { operatorProjects, type SiteModel } from "../dashboard.js";
 import type { OverviewChatSessionProps } from "../recent-sessions.js";
 import { appKeyFor, handoffCounts, projectLastActivity, reviewHref } from "./shared.js";
@@ -62,11 +63,13 @@ export interface OverviewProps {
   readonly recentSessions: readonly OverviewChatSessionProps[];
   readonly chatsActive: number;
   readonly attention: OverviewAttentionProps;
+  readonly hostMemory: HostMemoryView | null;
 }
 
 export interface OverviewPropsOptions {
   readonly recentSessions?: readonly OverviewChatSessionProps[];
   readonly chatsActive?: number;
+  readonly hostMemory?: HostMemoryView | null;
   readonly now?: Date;
 }
 
@@ -186,5 +189,6 @@ export function buildOverviewProps(
     recentSessions: options.recentSessions ?? [],
     chatsActive: options.chatsActive ?? 0,
     attention,
+    hostMemory: options.hostMemory ?? null,
   };
 }

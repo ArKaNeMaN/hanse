@@ -87,7 +87,7 @@ LABEL org.opencontainers.image.title="hanse" \
       org.hanse.api.min="1" \
       org.hanse.api.max="1" \
       org.hanse.schema.min="1" \
-      org.hanse.schema.max="31"
+      org.hanse.schema.max="32"
 
 USER root
 ENV NODE_ENV=production \
@@ -383,6 +383,7 @@ COPY licenses ./licenses
 
 RUN printf '%s\n' '#!/bin/sh' 'exec node /app/dist/index.js "$@"' > /usr/local/bin/hanse \
  && chmod 0755 /usr/local/bin/hanse \
+ && mkdir -p /host/proc \
  && node --version \
  && hanse --help >/dev/null
 

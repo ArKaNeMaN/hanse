@@ -10,7 +10,8 @@ export type NotificationKind =
   | "handoff_waiting_operator"
   | "handoff_failed"
   | "thread_message_waiting"
-  | "agent_interrupted";
+  | "agent_interrupted"
+  | "host_memory";
 
 export type NotificationFormat = "rich" | "plain";
 export type NotificationScope = "global" | "project" | "app";

@@ -9,7 +9,7 @@ import { getHandoff, type HandoffState } from "../src/coordinator/handoff.js";
 import { LifecycleActivity } from "../src/coordinator/lifecycle-activity.js";
 import { CoordinatorService } from "../src/coordinator/service.js";
 import { GitService } from "../src/git/service.js";
-import { isStartRoute } from "../src/http/chat.js";
+import { isStartRoute, isStopRoute } from "../src/http/chat.js";
 import { type HttpDeps, handleRequest, provisioningDeps } from "../src/http/handler.js";
 import { createHttpServer } from "../src/http/server.js";
 import { safeLocalPath } from "../src/http/ui.js";
@@ -722,7 +722,7 @@ describe("http API and assets", () => {
         status: "ok",
         version: expect.any(String),
         revision: "unknown",
-        schemaVersion: 31,
+        schemaVersion: 32,
         deploying: false,
         inFlightLifecycle: 0,
         draining: false,
@@ -1135,6 +1135,45 @@ describe("http API and assets", () => {
     }
   });
 
+  it("dispatches the stop route for every method and returns 405 for non-POST", async () => {
+    const f = fixture();
+    const token = humanToken(f.db);
+    expect(isStopRoute("/api/apps/a/stop")).toBe(true);
+    expect(isStopRoute("/api/apps/a/start")).toBe(false);
+
+    const calls: string[] = [];
+    const depsWithManager = {
+      ...deps(f),
+      manager: {
+        stopApp: async (appId: string) => {
+          calls.push(appId);
+          return true;
+        },
+      } as unknown as HttpDeps["manager"],
+    };
+    const server = createHttpServer(depsWithManager);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    try {
+      const stopped = await fetch(`http://127.0.0.1:${port}/api/apps/a/stop?project=p`, {
+        method: "POST",
+        headers: auth(token),
+      });
+      expect(stopped.status).toBe(200);
+      expect(await stopped.json()).toEqual({ appId: "p:a", state: "stopped", stopped: true });
+      expect(calls).toEqual(["p:a"]);
+
+      const method = await fetch(`http://127.0.0.1:${port}/api/apps/a/stop?project=p`, {
+        headers: auth(token),
+      });
+      expect(method.status).toBe(405);
+      expect(calls).toEqual(["p:a"]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it("returns a styled 404 for an unknown HTML route", () => {
     const f = fixture();
     const token = humanToken(f.db);
@@ -1170,5 +1209,64 @@ describe("safeLocalPath", () => {
     expect(safeLocalPath("/\t/evil.example")).toBe("/");
     expect(safeLocalPath("//evil.example")).toBe("/");
     expect(safeLocalPath("/\\evil.example")).toBe("/");
+  });
+});
+
+describe("IDE lifecycle HTTP gating", () => {
+  it("serves the cookie-only status and startup placeholder, and reject non-documents while starting", async () => {
+    const f = fixture();
+    const token = humanToken(f.db);
+    const status = {
+      state: "starting" as const,
+      phase: "waiting_ready" as const,
+      startedAt: new Date().toISOString(),
+      error: null,
+    };
+    const ide = {
+      status: vi.fn(() => status),
+      ensureAccess: vi.fn(() => status),
+      touch: vi.fn(),
+      trackWebSocket: vi.fn(() => () => undefined),
+    };
+    const server = createHttpServer({ ...deps(f), ide });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    try {
+      const anonymous = await fetch(`http://127.0.0.1:${port}/api/ide/status`);
+      expect(anonymous.status).toBe(401);
+
+      const statusResponse = await fetch(`http://127.0.0.1:${port}/api/ide/status`, {
+        headers: { cookie: `hanse_token=${token}` },
+      });
+      expect(statusResponse.status).toBe(200);
+      expect(statusResponse.headers.get("cache-control")).toBe("no-store");
+      expect(await statusResponse.json()).toEqual(status);
+
+      const placeholder = await fetch(
+        `http://127.0.0.1:${port}/ide/?folder=${encodeURIComponent("/tmp/p")}`,
+        {
+          headers: { accept: "text/html", cookie: `hanse_token=${token}` },
+        },
+      );
+      expect(placeholder.status).toBe(200);
+      expect(placeholder.headers.get("content-type")).toContain("text/html");
+      expect(await placeholder.text()).toContain("/api/ide/status");
+      expect(ide.ensureAccess).toHaveBeenCalledTimes(1);
+
+      const asset = await fetch(`http://127.0.0.1:${port}/ide/static/app.js`, {
+        headers: { accept: "*/*", cookie: `hanse_token=${token}` },
+      });
+      expect(asset.status).toBe(503);
+      expect(asset.headers.get("retry-after")).toBe("1");
+
+      const method = await fetch(`http://127.0.0.1:${port}/api/ide/status`, {
+        method: "POST",
+        headers: { cookie: `hanse_token=${token}` },
+      });
+      expect(method.status).toBe(405);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
