@@ -48,4 +48,19 @@ host, then commit, push, and hand off deployment. No open questions.
   only on the stale `skills-store` migration-count expectation (21 -> 22 for v33), 4 skipped; the
   failed file was then rerun and passed 39/39. The run also recorded the known non-fatal
   `[vitest-worker] Timeout calling "onTaskUpdate"` diagnostic under load (journal 0068 note).
-- Commit/push/publish/deploy handoff: see the deployment record after publication.
+## Deployment record (journals 0069-0073)
+
+- Published images at `sha-4a993abd369c396ac30f51865196b1d53d870001`; `Publish container` run
+  `50620676754` completed successfully (all five image jobs and `verify-images`).
+- Deployment agent completed the cumulative deploy from
+  `d79478f5eca08bb7e5be64d6d5478f07be867d9f` to
+  `4a993abd369c396ac30f51865196b1d53d870001`. Normal startup migration applied 31 -> 33
+  (exclusive v32 `host-memory-notification-kind` and additive v33 diagnostics); live `/readyz`
+  reported target revision, `schemaVersion: 33`, `dbReady: true`, `migrationPending: false`, and
+  no deploy lock.
+- Deployment verification contract passed; runner `/v1/app-processes`, `/v1/service-stats`,
+  `/v1/host-stats`, and `/v1/app-stats` returned `200`; `hanse metrics export --window 1h` emitted
+  `meta` plus app/sample/host/service records; IDE was recreated with the `ide` profile and
+  `hanse.ide=true` and verified on demand; existing managed apps stayed running with sessions
+  `200`. Existing custom app images must be rebuilt on the new base image to expose `procps`
+  process snapshots; the default agent/base images at the new tag include it.
