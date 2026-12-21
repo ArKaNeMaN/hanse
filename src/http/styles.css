@@ -126,6 +126,7 @@
     /* Frame */
     --sidebar-w: 14.5rem;
     --sidebar-w-mid: 13.25rem;
+    --sidebar-w-compact: 4rem;
     --topbar-h: 3.5rem;
     --content-max: 90rem;
     --gutter: 2rem;
@@ -137,7 +138,13 @@
     --chat-feed-max: 96rem;
     --chat-sessions: 17rem;
     --chat-sessions-wide: 25.5rem;
+    --chat-sessions-min: 14rem;
+    --chat-sessions-max: 26rem;
+    --chat-sessions-max-wide: 30rem;
     --chat-context: 20rem;
+    --chat-context-min: 16rem;
+    --chat-context-max: 22rem;
+    --chat-context-max-wide: 24rem;
     --pane-drawer-w: 20rem;
 
     /* Radius */
@@ -722,6 +729,19 @@
     inset-block-start: var(--space-3);
     inset-inline-end: var(--space-2);
     display: none;
+  }
+
+  .btn.sidebar__collapse {
+    display: none;
+  }
+
+  @media (min-width: 1024px) {
+    .btn.sidebar__collapse {
+      position: absolute;
+      inset-block-start: var(--space-3);
+      inset-inline-end: var(--space-2);
+      display: inline-flex;
+    }
   }
 
   .sidebar__kicker {
@@ -2091,6 +2111,20 @@
     visibility: visible;
   }
 
+  .tooltip--right {
+    position: fixed;
+    inset-block-end: auto;
+    inset-inline-start: auto;
+    max-inline-size: 15rem;
+    translate: 0 -50%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: none;
+    z-index: var(--z-sticky);
+  }
+
   /* ------------------------------------------------------------------ */
   /* Kbd, avatar                                                        */
   /* ------------------------------------------------------------------ */
@@ -2265,8 +2299,21 @@
   /* ------------------------------------------------------------------ */
 
   .chat-shell {
+    position: relative;
+    --chat-sessions-max-active: var(--chat-sessions-max);
+    --chat-context-max-active: var(--chat-context-max);
+    --chat-sessions-actual: clamp(
+      var(--chat-sessions-min),
+      var(--chat-sessions-w, var(--chat-sessions)),
+      var(--chat-sessions-max-active)
+    );
+    --chat-context-actual: clamp(
+      var(--chat-context-min),
+      var(--chat-context-w, var(--chat-context)),
+      var(--chat-context-max-active)
+    );
     display: grid;
-    grid-template-columns: var(--chat-sessions) minmax(0, 1fr) var(--chat-context);
+    grid-template-columns: var(--chat-sessions-actual) minmax(0, 1fr) var(--chat-context-actual);
     block-size: 100%;
     min-block-size: 0;
   }
@@ -2274,6 +2321,8 @@
   @media (min-width: 1536px) {
     .chat-shell {
       --chat-sessions: var(--chat-sessions-wide);
+      --chat-sessions-max-active: var(--chat-sessions-max-wide);
+      --chat-context-max-active: var(--chat-context-max-wide);
     }
   }
 
@@ -4074,6 +4123,94 @@
 
     .chat-context {
       display: none;
+    }
+  }
+
+  /* Compact global sidebar (>= 1024px). Scoped to the root attribute so login content and
+     narrow drawers keep the expanded styling. */
+  @media (min-width: 1024px) {
+    html[data-sidebar="compact"] .app-shell {
+      grid-template-columns: var(--sidebar-w-compact) minmax(0, 1fr);
+    }
+
+    html[data-sidebar="compact"] .sidebar .sidebar__head {
+      align-items: center;
+      padding: var(--space-3) var(--space-2);
+    }
+
+    html[data-sidebar="compact"] .sidebar .wordmark,
+    html[data-sidebar="compact"] .sidebar .sidebar__kicker {
+      display: none;
+    }
+
+    html[data-sidebar="compact"] .sidebar .btn.sidebar__collapse {
+      position: static;
+      inset: auto;
+    }
+
+    html[data-sidebar="compact"] .sidebar .sidebar__nav {
+      padding: var(--space-2) var(--space-1) var(--space-4);
+    }
+
+    html[data-sidebar="compact"] .sidebar .nav-label,
+    html[data-sidebar="compact"] .sidebar .nav-item__label,
+    html[data-sidebar="compact"] .sidebar .nav-item__count {
+      display: none;
+    }
+
+    html[data-sidebar="compact"] .sidebar .nav-item {
+      justify-content: center;
+      gap: var(--space-1);
+      padding: 0 var(--space-1);
+    }
+
+    html[data-sidebar="compact"] .sidebar .nav-item .nav-item__mark {
+      margin-inline-start: 0;
+    }
+
+    html[data-sidebar="compact"] .sidebar .nav-item.is-active .nav-item__mark,
+    html[data-sidebar="compact"] .sidebar .nav-item[aria-current="page"] .nav-item__mark {
+      display: inline-flex;
+    }
+
+    html[data-sidebar="compact"] .sidebar .nav-item__initials {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      inline-size: var(--space-6);
+      block-size: var(--space-6);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius-sm);
+      background: var(--inset);
+      color: var(--text-1);
+      font-family: var(--font-mono);
+      font-size: var(--text-micro);
+      font-weight: 600;
+      line-height: 1;
+    }
+
+    html[data-sidebar="compact"] .sidebar .sidebar__foot {
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-1);
+      min-block-size: 0;
+      padding: var(--space-2) var(--space-1);
+    }
+
+    html[data-sidebar="compact"] .sidebar .sidebar__operator,
+    html[data-sidebar="compact"] .sidebar [data-theme-label] {
+      display: none;
+    }
+
+    html[data-sidebar="compact"] .sidebar .sidebar__foot .btn:first-of-type {
+      margin-inline-start: 0;
+    }
+
+    html[data-sidebar="compact"] .sidebar .theme-toggle {
+      inline-size: var(--btn-h);
+      padding-inline: 0;
+      justify-content: center;
     }
   }
 
@@ -8309,7 +8446,15 @@
   .chat-context-close,
   .chat-sessions-toggle,
   .chat-sessions-close,
+  .chat-sessions-collapse,
+  .chat-context-collapse,
+  .chat-sessions-expand,
+  .chat-context-expand,
   .chat-pane-head__new {
+    display: none;
+  }
+
+  .chat-rail-resize {
     display: none;
   }
 
@@ -8424,6 +8569,108 @@
 
     .composer {
       padding: var(--space-2) var(--space-4);
+    }
+  }
+
+  @media (min-width: 1360px) {
+    .chat-shell--workspace .chat-sessions {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .chat-shell--workspace .chat-main {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .chat-shell--workspace .chat-context {
+      grid-column: 3;
+      grid-row: 1;
+    }
+
+    .chat-shell--workspace[data-chat-sessions-collapsed="true"] {
+      --chat-sessions-actual: 0px;
+    }
+
+    .chat-shell--workspace[data-chat-sessions-collapsed="true"] .chat-sessions {
+      display: none;
+    }
+
+    .chat-shell--workspace[data-chat-context-collapsed="true"] {
+      --chat-context-actual: 0px;
+    }
+
+    .chat-shell--workspace[data-chat-context-collapsed="true"] .chat-context {
+      display: none;
+    }
+
+    .chat-sessions-collapse,
+    .chat-context-collapse {
+      display: inline-flex;
+    }
+
+    .chat-shell--workspace[data-chat-sessions-collapsed="true"] .chat-sessions-expand {
+      display: inline-flex;
+    }
+
+    .chat-context-expand {
+      display: inline-flex;
+    }
+
+    .chat-rail-resize {
+      display: block;
+      position: absolute;
+      inset-block: 0;
+      inline-size: var(--space-2);
+      cursor: col-resize;
+      touch-action: none;
+      z-index: var(--z-sticky);
+    }
+
+    .chat-rail-resize--sessions {
+      inset-inline-start: var(--chat-sessions-actual);
+    }
+
+    .chat-rail-resize--context {
+      inset-inline-end: var(--chat-context-actual);
+    }
+
+    .chat-rail-resize::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inline-size: 1px;
+      background: transparent;
+    }
+
+    .chat-rail-resize--sessions::after {
+      inset-inline-start: 0;
+    }
+
+    .chat-rail-resize--context::after {
+      inset-inline-end: 0;
+    }
+
+    .chat-rail-resize:hover::after {
+      background: var(--line-strong);
+    }
+
+    .chat-rail-resize:focus-visible::after {
+      background: var(--brass);
+    }
+
+    .chat-shell--workspace[data-resizing="sessions"] .chat-rail-resize--sessions::after,
+    .chat-shell--workspace[data-resizing="context"] .chat-rail-resize--context::after {
+      background: var(--brass);
+    }
+
+    .chat-shell--workspace[data-chat-sessions-collapsed="true"] .chat-rail-resize--sessions,
+    .chat-shell--workspace[data-chat-context-collapsed="true"] .chat-rail-resize--context {
+      display: none;
+    }
+
+    .chat-shell[data-resizing] {
+      user-select: none;
     }
   }
 

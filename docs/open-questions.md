@@ -1,5 +1,22 @@
 # Open questions
 
+> Stage: `0057-sidebar-controls`. Owner request received 2026-12-21. There are no open items.
+
+## Stage `0057-sidebar-controls` - resolved owner decisions
+
+1. **Desktop chat rails** - at `>= 1360px` resize and hide both chat sidebars (sessions and
+   context); bounds widen at `>= 1536px` (sessions up to 480px, context up to 384px).
+2. **Compact global sidebar** - at `>= 1024px` an icon-only compact mode with right-side
+   hover/focus tooltips; below `1024px` the mobile drawer stays unchanged.
+3. **Project initials** - first and last words of the project name (`skills-hub` -> `SH`,
+   `ExtendedStats` -> `ES`); single-token names use the first two letters (`hanse` -> `HA`).
+4. **Persistence** - browser-wide `localStorage` (`hanse:ui:sidebar-compact`,
+   `hanse:ui:chat-rails`), not per project/app.
+5. **No reset gesture** - rail widths stay within bounds and are adjustable by pointer or
+   keyboard; no pointer-only double-click reset.
+6. **Scope** - no server/API/DB/schema changes and no new dependencies.
+7. **Delivery** - no commit or push authorized for this stage.
+
 > Stage: `0056-memory-consumption-diagnostics`. Owner requested diagnostics for a later
 > memory-consumption analysis on 2026-12-20. There are no open items.
 

@@ -36,6 +36,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  collapse: [];
   compact: [];
   restart: [];
   "close-preview": [key: string];
@@ -127,15 +128,29 @@ function requestRevoke(id: string): void {
   <aside class="chat-context" id="chat-context" data-chat-context-rail aria-label="Context">
     <div class="chat-pane-head">
       <span class="overline">Context</span>
-      <button
-        class="btn btn-ghost btn-icon btn-sm chat-context-close"
-        type="button"
-        data-chat-context-close
-        aria-label="Close context"
-        @click="emit('close')"
-      >
-        <AppIcon name="x" />
-      </button>
+      <div class="cluster">
+        <button
+          class="btn btn-ghost btn-icon btn-sm chat-context-collapse"
+          type="button"
+          data-chat-context-collapse
+          aria-label="Hide context"
+          title="Hide context"
+          aria-controls="chat-context"
+          aria-expanded="true"
+          @click="emit('collapse')"
+        >
+          <AppIcon name="panel-left" />
+        </button>
+        <button
+          class="btn btn-ghost btn-icon btn-sm chat-context-close"
+          type="button"
+          data-chat-context-close
+          aria-label="Close context"
+          @click="emit('close')"
+        >
+          <AppIcon name="x" />
+        </button>
+      </div>
     </div>
 
     <div class="chat-context__body">

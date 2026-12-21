@@ -254,6 +254,7 @@ insets for text baselines, not layout rhythm; all layout gaps use the 4px scale 
 |---|---|---|
 | `--sidebar-w` | `14.5rem` (232px) | Full sidebar at >= 1200px |
 | `--sidebar-w-mid` | `13.25rem` (212px) | 1024-1199px |
+| `--sidebar-w-compact` | `4rem` (64px) | Compact sidebar at >= 1024px |
 | `--topbar-h` | `3.5rem` (56px) | Top bar |
 | `--content-max` | `90rem` (1440px) | Page content limiter |
 | `--gutter` | `2rem` (32px) | Page inline padding >= 1024px |
@@ -262,10 +263,25 @@ insets for text baselines, not layout rhythm; all layout gaps use the 4px scale 
 | `--reading-measure` | `68ch` | Prose and handoff spec |
 | `--chat-sessions` | `17rem` (272px) | Chat session rail below 1536px |
 | `--chat-sessions-wide` | `25.5rem` (408px) | Chat session rail at >= 1536px |
+| `--chat-sessions-min` | `14rem` (224px) | Sessions rail minimum |
+| `--chat-sessions-max` | `26rem` (416px) | Sessions rail maximum below 1536px |
+| `--chat-sessions-max-wide` | `30rem` (480px) | Sessions rail maximum at >= 1536px |
 | `--chat-context` | `20rem` (320px) | Chat handoff panel |
+| `--chat-context-min` | `16rem` (256px) | Context rail minimum |
+| `--chat-context-max` | `22rem` (352px) | Context rail maximum below 1536px |
+| `--chat-context-max-wide` | `24rem` (384px) | Context rail maximum at >= 1536px |
 | `--pane-drawer-w` | `20rem` (320px) | Mobile drawer / context sheet |
 
 Breakpoints: `sm 640`, `md 768`, `lg 1024`, `xl 1280`, `2xl 1536`.
+
+The compact sidebar token applies at >= 1024px. Chat rail bounds are breakpoint-aware:
+`--chat-sessions-max`/`--chat-context-max` apply below 1536px and `--chat-sessions-max-wide`/
+`--chat-context-max-wide` at >= 1536px. Active bounds and worst-case thread geometry:
+
+| Viewport | Sessions range | Context range | Worst-case thread |
+|---|---|---|---|
+| 1360-1535px | 224-416px | 256-352px | `1360 - 232 - 416 - 352 = 360px` |
+| >= 1536px | 224-480px | 256-384px | `1536 - 232 - 480 - 384 = 440px` |
 
 ### 4.3 App shell
 
@@ -335,6 +351,36 @@ hidden because the page header already names the route.
 `--wash-1`; active `--wash-2` + `--text-1` + trailing check glyph 12px in `--brass`;
   pressed `--wash-3`. No side stripes.
 - Foot: 48px, hairline top, operator avatar + name in caption, settings icon button.
+- Compact sidebar (`>= 1024px`, `html[data-sidebar="compact"]`): the shell column narrows to
+  `--sidebar-w-compact` (64px) and stays expanded below 1024px. Rules are scoped under
+  `html[data-sidebar="compact"]` inside `@media (min-width: 1024px)` so the `--sidebar-w-mid`
+  rule at 1024-1199px does not win. Head: `.sidebar__head` uses
+  `padding: var(--space-3) var(--space-2)` with `align-items: center`; the compact toggle
+  `.sidebar__collapse` (`.btn.btn-ghost.btn-icon.btn-sm`, `data-sidebar-collapse`,
+  `aria-controls="sidebar-nav"`, `aria-expanded` `"false"` compact / `"true"` expanded,
+  `aria-label` `Expand sidebar`/`Collapse sidebar`) sits in the right slot and the
+  wordmark/kicker hide. Nav: `.sidebar__nav` uses `padding: var(--space-2) var(--space-1)
+  var(--space-4)`; `.nav-item` uses `padding-inline: var(--space-1)`, `gap: var(--space-1)`,
+  and centered content, leaving 48px of row content width. Hide `.nav-label`,
+  `.nav-item__label`, and `.nav-item__count`. The widest active row is 24px monogram + 4px gap
+  + 12px check = 40px, so the tile does not shrink; reset inherited `margin-inline-start: auto`
+  to `0` on `.nav-item__mark` and keep the active check glyph visible next to the icon. Foot:
+  `.sidebar__foot` uses `padding: var(--space-2) var(--space-1)`, `gap: var(--space-1)`,
+  `min-block-size: 0`, stacked and centered; hide `.sidebar__operator` and `[data-theme-label]`;
+  reset `.sidebar__foot .btn:first-of-type { margin-inline-start: 0 }`; the theme toggle uses
+  `inline-size: var(--btn-h); padding-inline: 0` and centered content without changing its
+  `[data-theme-icon]` light/dark glyph. Sign-out remains accessible.
+- Compact monogram tile: `.nav-item__initials` uses `inline-size`/`block-size: var(--space-6)`,
+  `flex: none`, `border: 1px solid var(--line-strong)`, `border-radius: var(--radius-sm)`,
+  `background: var(--inset)`, `color: var(--text-1)`, `font-family: var(--font-mono)`,
+  `font-size: var(--text-micro)`, `font-weight: 600`, `line-height: 1`. Project rows replace
+  the folder glyph with this `aria-hidden="true"` tile carrying `projectInitials(name)`. Compact
+  links carry explicit `aria-label` names with full label and pending/app counts (singular
+  `1 app`); icons/tiles remain `aria-hidden`. Compact controls omit native `title` and show one
+  teleported `role="tooltip"` `.tooltip.tooltip--right` (`id="sidebar-compact-tooltip"`,
+  `data-sidebar-tooltip`) to the right on hover or keyboard focus, transferring/clearing
+  `aria-describedby`; it hides on leave/blur, nav scroll, window resize, compact-off, and unmount,
+  and never shows when expanded.
 - Mobile drawer: `.btn.sidebar__close` (icon X) sits at the head's inline-end; scrim click and
 Escape also close it. Focus opens on the first nav item and returns to the menu toggle on close.
 
@@ -391,7 +437,14 @@ right-side drawer opened from the top bar, with scrim, Escape, and focus return.
 layout is one column; sessions and context are full-height drawers, opened from the thread pane
 head and the top-bar context toggle. The top bar holds the app selector, new-session action,
 runtime pill, and the context/IDE actions. No chart ground sits under the chat. The global sidebar
-follows its normal shell behavior.
+follows its normal shell behavior. At >= 1360px both chat rails are resizable and hideable
+(sessions 224-416px, context 256-352px; maxima widen to 480px/384px at >= 1536px). A collapsed
+rail sets its grid column to 0 and hides while remaining mounted, with explicit column placement
+keeping `.chat-main` in column 2. Reuse the unchanged narrow drawer behavior below 1360px. The
+grid consumes `.chat-shell`-scoped variables `--chat-sessions-w`/`--chat-context-w` (inline
+persisted widths only) and `--chat-sessions-max-active`/`--chat-context-max-active` in
+`--chat-sessions-actual`/`--chat-context-actual` clamp formulas; no actual widths are defined on
+`:root`. Controls, handles, keyboard/pointer behavior, and persistence are in Section 5.16.
 7. **Embedded IDE.** Opens in a new tab at `/ide/`; no hanse chrome is injected. GitHub Dark Dimmed
 is the reference; hanse's ink/brass does not clash because it shares the same luminance band and
 avoids bright chrome.
@@ -634,7 +687,10 @@ the label. Hover: `--wash-1`. Focus-visible ring on the item.
 
 `.nav-item` is defined in Section 4.3. States: default, hover, active (`is-active` or
 `aria-current="page"`), focus-visible. Active mark: trailing check glyph 12px brass; count badge
-(`.nav-item__count`) is mono 11px in `--text-3`. No left accent bar.
+(`.nav-item__count`) is mono 11px in `--text-3`. No left accent bar. In compact sidebar mode the
+active `.nav-item__mark` check glyph stays visible next to the icon (with
+`margin-inline-start: 0`), preserving a non-color active cue alongside the wash and
+`aria-current="page"`; no side stripe is added.
 
 ### 5.10 Breadcrumb
 
@@ -698,6 +754,12 @@ Auto-dismiss after 6s; errors persist until dismissed. `aria-live` region is pol
 - Surface 3, 1px `--line-strong`, 4px radius, 6px 8px padding, 12px sans, shadow, max 240px.
 Appears on hover and `:focus-within`, above the trigger, 8px offset. No arrow required.
 Tooltips are an enhancement: every icon-only control also has `aria-label`.
+- `.tooltip--right` is the right-side teleported compact-sidebar variant: inherit the `.tooltip`
+  palette/typography with `position: fixed`, `translate: 0 -50%`, `opacity: 1`,
+  `visibility: visible`, `inset-block-end: auto`, `inset-inline-start: auto`,
+  `white-space: normal`, `overflow-wrap: anywhere`, `max-inline-size: 15rem`,
+  `pointer-events: none`, `z-index: var(--z-sticky)`. It sits 8px (`--space-2`) to the right of
+  the item with its vertical center clamped inside the viewport by `--space-2`/`--space-6`.
 
 ### 5.14 Kbd, avatar, mono, rule
 
@@ -815,6 +877,42 @@ composer only when the reader is away from the bottom.
 - `.page--chat` / `.page__body--chat`: a non-scrolling page shell for the workspace; no chart ground.
 `.chat-shell--workspace` is the three-pane grid. `.chat-scrim` is the drawer scrim; drawer state is
 `data-chat-sessions="open"` and `data-chat-context="open"` on the chat shell.
+- **Desktop chat rails (`>= 1360px`).** `#chat-shell` additionally carries
+  `data-chat-sessions-collapsed="true|false"` and `data-chat-context-collapsed="true|false"`
+  alongside the narrow drawer `data-chat-sessions`/`data-chat-context`; widths and collapsed
+  booleans persist under `localStorage` key `hanse:ui:chat-rails` (validated, malformed storage
+  ignored). Desktop CSS is scoped to `@media (min-width: 1360px)`: `.chat-shell` is
+  `position: relative` and defines `--chat-sessions-max-active: var(--chat-sessions-max)`,
+  `--chat-context-max-active: var(--chat-context-max)`,
+  `--chat-sessions-actual: clamp(var(--chat-sessions-min), var(--chat-sessions-w,
+  var(--chat-sessions)), var(--chat-sessions-max-active))`, and the context equivalent, switching
+  `--chat-sessions-max-active`/`--chat-context-max-active` to their `-wide` tokens at >= 1536px.
+  Inline styles set `--chat-sessions-w`/`--chat-context-w` only for persisted non-null widths;
+  `--chat-sessions-actual`/`--chat-context-actual` are defined on `.chat-shell`, never `:root`.
+  Explicit placement at >= 1360px: `.chat-sessions { grid-column: 1; grid-row: 1 }`,
+  `.chat-main { grid-column: 2; grid-row: 1 }`, `.chat-context { grid-column: 3; grid-row: 1 }`.
+  A collapsed rail sets its `--chat-*-actual` to `0px` and hides the rail (`display: none`) while
+  keeping it mounted to preserve state, so the thread takes the space. Desktop collapse controls:
+  `.chat-sessions-collapse` (`aria-controls="chat-sessions"`, `aria-expanded="true"`) and
+  `.chat-context-collapse` (`aria-controls="chat-context"`, `aria-expanded="true"`); restore
+  controls `.chat-sessions-expand` in the pane head and `.chat-context-expand` in topbar actions
+  (`aria-expanded="false"`), with focus transferred to the counterpart on collapse/expand.
+  Existing `.chat-sessions-toggle`/`.chat-context-toggle` and close controls remain narrow-only.
+  Two focusable sibling resize handles (`.chat-rail-resize--sessions`/`--context`,
+  `role="separator"`, `aria-orientation="vertical"`, distinct `aria-label`,
+  `aria-valuemin`/`aria-valuemax` from active `railBounds`, `aria-valuenow` actual/clamped px,
+  `aria-valuetext` `"N pixels"`) are 8px (`--space-2`) wide thread-side hit strips
+  (`inset-block: 0`, `z-index: var(--z-sticky)`, `cursor: col-resize`, `touch-action: none`),
+  hidden below 1360px and when their rail is collapsed. A 1px boundary hairline uses
+  `--line-strong` at rest and `--brass` on hover/focus/drag. Keyboard: ArrowLeft/ArrowRight move
+  the boundary in the arrow direction (sessions Left decreases / Right increases; context Left
+  increases / Right decreases), normal step 16px (`CHAT_RAIL_STEP_PX`, `--space-4`), Shift step
+  64px (`CHAT_RAIL_STEP_LARGE_PX`, `--space-16`); Home = active minimum, End = active maximum;
+  handled keys call `preventDefault()`. Pointer drag: primary button only, `preventDefault`,
+  starts from the actual rendered rail width (`getBoundingClientRect()`), updates live clamped
+  with no persistence, sets `#chat-shell[data-resizing="sessions|context"]`, and persists on both
+  `pointerup` and `pointercancel`, clearing listeners/attribute on end and unmount. No reset
+  gesture.
 - `.message__body` renders a safe markdown subset: paragraphs, headings (`h3`-`h5`, serif display),
 lists, blockquotes, fenced code, inline code, links, strong/em, and rules. A ` ```mermaid ` fence is
 rendered by a hidden sandboxed iframe into an inert `data:image/svg+xml` image (`.message__diagram`):

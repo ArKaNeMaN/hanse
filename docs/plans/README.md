@@ -1,5 +1,10 @@
 # Plans
 
+- [0061 - Sidebar controls](./0061-sidebar-controls.md) - resizable and hideable desktop chat
+  rails (`>= 1360px`, bounds up to 480/384 at `>= 1536px`, persisted in `hanse:ui:chat-rails`)
+  and the compact icon-only global sidebar (`>= 1024px`, `hanse:ui:sidebar-compact`, monogram
+  initials, right-side hover/focus tooltip). Status: implemented and verified (journal 0074);
+  plan `momus` OKAY WITH FIXES (findings folded).
 - [0060 - Memory consumption diagnostics](./0060-memory-consumption-diagnostics.md) - migration v33
   observation tables and columns, extended runner stats and process/service endpoints, host
   persistence, process/service samplers, retained 7-day defaults, and `hanse metrics export`.

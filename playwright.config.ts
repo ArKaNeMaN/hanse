@@ -58,6 +58,7 @@ export default defineConfig({
         "**/spa-terminal.spec.ts",
         "**/chat.spec.ts",
         "**/spa-chat.spec.ts",
+        "**/spa-sidebar-controls.spec.ts",
         "**/auth.spec.ts",
         "**/error.spec.ts",
       ],

@@ -25,6 +25,7 @@ const emit = defineEmits<{
   delete: [sessionID: string];
   new: [];
   close: [];
+  collapse: [];
 }>();
 
 const search = ref("");
@@ -124,10 +125,22 @@ function requestDelete(sessionID: string): void {
 </script>
 
 <template>
-  <aside class="chat-sessions" aria-label="Sessions" data-chat-sessions-rail>
+  <aside class="chat-sessions" id="chat-sessions" aria-label="Sessions" data-chat-sessions-rail>
     <div class="chat-pane-head">
       <p class="overline">Sessions</p>
       <div class="cluster">
+        <button
+          class="btn btn-ghost btn-icon btn-sm chat-sessions-collapse"
+          type="button"
+          data-chat-sessions-collapse
+          aria-label="Hide sessions"
+          title="Hide sessions"
+          aria-controls="chat-sessions"
+          aria-expanded="true"
+          @click="emit('collapse')"
+        >
+          <AppIcon name="panel-left" />
+        </button>
         <button
           class="btn btn-ghost btn-icon btn-sm"
           type="button"

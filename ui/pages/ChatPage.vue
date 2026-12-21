@@ -83,6 +83,7 @@ import ChatImageLightbox from "../components/chat/ChatImageLightbox.vue";
 import ChatImageWarning from "../components/chat/ChatImageWarning.vue";
 import ChatPromptDock from "../components/chat/ChatPromptDock.vue";
 import ChatQueueDialog from "../components/chat/ChatQueueDialog.vue";
+import ChatRailResizeHandle from "../components/chat/ChatRailResizeHandle.vue";
 import ChatScrim from "../components/chat/ChatScrim.vue";
 import ChatSessionsRail from "../components/chat/ChatSessionsRail.vue";
 import ChatSshApprovals from "../components/chat/ChatSshApprovals.vue";
@@ -96,6 +97,7 @@ import { useWorkspaceShell } from "../composables/useWorkspaceShell.js";
 import type { ProcessError, ProcessPhase, ProcessState } from "../process/types.js";
 import { useChatContextStore } from "../stores/chat-context.js";
 import { useChatFeedStore } from "../stores/chat-feed.js";
+import { useChatLayoutStore } from "../stores/chat-layout.js";
 import { type PromptEntry, useChatPromptsStore } from "../stores/chat-prompts.js";
 import { chatSessionLabel, useChatSessionStore } from "../stores/chat-session.js";
 import { useChatUiStore } from "../stores/chat-ui.js";
@@ -132,6 +134,7 @@ const sessionStore = useChatSessionStore();
 const contextStore = useChatContextStore();
 const promptsStore = useChatPromptsStore();
 const chatUi = useChatUiStore();
+const chatLayout = useChatLayoutStore();
 const toasts = useToastStore();
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null);
 const previewsView = ref<readonly PreviewView[]>([]);
@@ -149,6 +152,38 @@ sessionStore.setActive(routeState.session.value);
 
 function encoded(value: string): string {
   return encodeURIComponent(value);
+}
+
+const chatShellStyle = computed<Record<string, string>>(() => {
+  const style: Record<string, string> = {};
+  if (chatLayout.sessionsWidth !== null) {
+    style["--chat-sessions-w"] = `${chatLayout.sessionsWidth}px`;
+  }
+  if (chatLayout.contextWidth !== null) {
+    style["--chat-context-w"] = `${chatLayout.contextWidth}px`;
+  }
+  return style;
+});
+
+function collapseSessions(): void {
+  chatLayout.setCollapsed("sessions", true);
+  void nextTick().then(() => {
+    document.querySelector<HTMLElement>("[data-chat-sessions-expand]")?.focus();
+  });
+}
+
+function expandSessions(): void {
+  chatLayout.setCollapsed("sessions", false);
+  void nextTick().then(() => {
+    document.querySelector<HTMLElement>("[data-chat-sessions-collapse]")?.focus();
+  });
+}
+
+function collapseContext(): void {
+  chatLayout.setCollapsed("context", true);
+  void nextTick().then(() => {
+    document.querySelector<HTMLElement>("[data-chat-context-expand]")?.focus();
+  });
 }
 
 const noApps = computed(() => {
@@ -2465,10 +2500,13 @@ onBeforeUnmount(() => {
       v-else
       class="chat-shell chat-shell--workspace"
       id="chat-shell"
+      :style="chatShellStyle"
       :data-app-key="routeState.app.value"
       :data-project-id="routeState.project.value"
       :data-chat-sessions="chatUi.sessionsOpen ? 'open' : 'closed'"
       :data-chat-context="chatUi.contextOpen ? 'open' : 'closed'"
+      :data-chat-sessions-collapsed="chatLayout.sessionsCollapsed ? 'true' : 'false'"
+      :data-chat-context-collapsed="chatLayout.contextCollapsed ? 'true' : 'false'"
       :data-chat-stream="chatStream.status.value"
       :aria-label="title"
     >
@@ -2488,6 +2526,7 @@ onBeforeUnmount(() => {
         @delete="deleteSession"
         @new="createSession"
         @close="chatUi.setSessionsOpen(false)"
+        @collapse="collapseSessions"
       />
 
       <div class="chat-main">
@@ -2499,6 +2538,18 @@ onBeforeUnmount(() => {
             @click="chatUi.setSessionsOpen(true)"
           >
             <AppIcon name="menu" />
+          </button>
+          <button
+            class="btn btn-ghost btn-icon btn-sm chat-sessions-expand"
+            type="button"
+            data-chat-sessions-expand
+            aria-label="Show sessions"
+            title="Show sessions"
+            aria-controls="chat-sessions"
+            aria-expanded="false"
+            @click="expandSessions"
+          >
+            <AppIcon name="panel-left" />
           </button>
           <label class="sr-only" for="chat-app-select">Application</label>
           <div v-if="view !== undefined && view.appOptions.length > 0" class="chat-app-select">
@@ -2706,12 +2757,16 @@ onBeforeUnmount(() => {
         :compact-error="compactError"
         :deletion-pending="deletionPending"
         @close="chatUi.setContextOpen(false)"
+        @collapse="collapseContext"
         @compact="compactSession"
         @restart="restartAgent"
         @close-preview="closePreview"
         @revoke-saved="revokeSavedPermission"
         @dismiss-policy="chatUi.dismissPolicyWarning"
       />
+
+      <ChatRailResizeHandle rail="sessions" />
+      <ChatRailResizeHandle rail="context" />
 
       <ChatQueueDialog
         :open="chatUi.queueOpen"

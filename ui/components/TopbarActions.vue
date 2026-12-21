@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick } from "vue";
 import type { BootTopbar } from "../boot.js";
+import { useChatLayoutStore } from "../stores/chat-layout.js";
 import { useChatUiStore } from "../stores/chat-ui.js";
 import AppIcon from "./AppIcon.vue";
 
@@ -15,6 +16,7 @@ const props = defineProps<{
 }>();
 
 const chatUi = useChatUiStore();
+const layout = useChatLayoutStore();
 
 const chat = computed(() => props.workspace === "chat" || chatUi.active);
 const policyVisible = computed(() =>
@@ -27,6 +29,13 @@ function openPolicy(): void {
 
 function toggleContext(): void {
   chatUi.setContextOpen(!chatUi.contextOpen);
+}
+
+function expandContext(): void {
+  layout.setCollapsed("context", false);
+  void nextTick().then(() => {
+    document.querySelector<HTMLElement>("[data-chat-context-collapse]")?.focus();
+  });
 }
 </script>
 
@@ -44,6 +53,19 @@ function toggleContext(): void {
       >
         <AppIcon name="alert-triangle" />
         <span id="chat-policy-chip-label">Policy warning</span>
+      </button>
+      <button
+        v-if="layout.contextCollapsed"
+        class="btn btn-ghost btn-icon chat-context-expand"
+        type="button"
+        data-chat-context-expand
+        aria-label="Show context"
+        title="Show context"
+        aria-controls="chat-context"
+        aria-expanded="false"
+        @click="expandContext"
+      >
+        <AppIcon name="panel-right" />
       </button>
       <button
         class="btn btn-ghost btn-icon chat-context-toggle"

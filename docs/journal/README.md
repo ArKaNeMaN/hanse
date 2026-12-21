@@ -1,5 +1,6 @@
 # Journal
 
+- `0074-sidebar-controls.md` - desktop (>=1360px) resizable/hideable chat rails with persisted bounds/collapse and keyboard-accessible separators, plus the desktop (>=1024px) compact global sidebar with project-initial monograms and a right-side hover/focus tooltip; full UI/server/E2E gates green except plain `npm test` timing out in-container (explicit-worker runs passed).
 - `0073-memory-consumption-diagnostics.md` - migration v33 richer app/host/service samples and process snapshots, additive runner endpoints, 7-day configurable retention, and read-only NDJSON `hanse metrics export`.
 - `0072-on-demand-ide.md - default-off shared IDE Compose profile/label, runner IDE start/stop/status endpoints, coordinator `IdeController` with phase-aware startup placeholder, cookie-only status API, WebSocket-aware one-hour idle stop, and docs.
 - `0071-memory-pressure-reaper.md` - fresh-critical `MemoryPressureReaper` stopping one idle eligible app (master included) oldest-first through `stopApp` with `memory_pressure` reason, full guards/cooldown/events, and Telegram notice suppression.

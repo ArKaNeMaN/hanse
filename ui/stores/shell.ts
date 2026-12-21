@@ -2,6 +2,24 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import type { NavActive } from "../boot.js";
 
+export const SIDEBAR_COMPACT_STORAGE_KEY = "hanse:ui:sidebar-compact";
+
+function readCompact(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_COMPACT_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function persistCompact(next: boolean): void {
+  try {
+    localStorage.setItem(SIDEBAR_COMPACT_STORAGE_KEY, next ? "1" : "0");
+  } catch {
+    // Storage may be unavailable in hardened browser modes; the in-memory state still applies.
+  }
+}
+
 function shellElement(): HTMLElement | null {
   return typeof document === "undefined" ? null : document.getElementById("shell");
 }
@@ -17,6 +35,32 @@ function navToggle(): HTMLElement | null {
  */
 export const useShellStore = defineStore("shell", () => {
   const open = ref(false);
+  const compact = ref(readCompact());
+
+  function applyCompact(next: boolean): void {
+    compact.value = next;
+    if (typeof document === "undefined") {
+      return;
+    }
+    if (next) {
+      document.documentElement.dataset.sidebar = "compact";
+    } else {
+      delete document.documentElement.dataset.sidebar;
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    applyCompact(compact.value);
+  }
+
+  function setCompact(next: boolean): void {
+    applyCompact(next);
+    persistCompact(next);
+  }
+
+  function toggleCompact(): void {
+    setCompact(!compact.value);
+  }
 
   function applyNav(next: boolean): void {
     open.value = next;
@@ -70,6 +114,7 @@ export const useShellStore = defineStore("shell", () => {
     if (typeof document === "undefined") {
       return () => {};
     }
+    applyCompact(compact.value);
     const shell = shellElement();
     const toggleControl = navToggle();
 
@@ -124,5 +169,15 @@ export const useShellStore = defineStore("shell", () => {
     };
   }
 
-  return { open, openDrawer, close, toggle, setActive, install };
+  return {
+    open,
+    compact,
+    openDrawer,
+    close,
+    toggle,
+    setActive,
+    setCompact,
+    toggleCompact,
+    install,
+  };
 });

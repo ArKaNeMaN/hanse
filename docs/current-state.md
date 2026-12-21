@@ -474,6 +474,26 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `project` query disambiguates duplicate app keys across projects. SSE, drafts, send/queue/abort,
   prompts/permissions, SSH approvals, context/previews, attachments, slash commands, diffs/
   highlighting, and long-thread scrolling use the existing app-scoped APIs.
+- Global sidebar compact mode (`>= 1024px`): `useShellStore` persists `hanse:ui:sidebar-compact`
+  and applies `html[data-sidebar="compact"]`, pre-painted by the inline script in
+  `documentPage()`. The sidebar narrows to `--sidebar-w-compact` (4rem), hides labels, nav
+  labels, counts, operator name, and theme text, and shows project monogram tiles via
+  `projectInitials()` (e.g. `skills-hub` -> `SH`, `ExtendedStats` -> `ES`; single tokens use the
+  first two letters). The active `.nav-item__mark` check glyph stays visible next to the icon,
+  compact nav/project links get explicit `aria-label`s including pending/app counts, and compact
+  controls omit native titles. A single teleported `.tooltip.tooltip--right` (role tooltip,
+  `aria-describedby`) shows the full name on hover and focus, wraps/clamps to the viewport, and
+  hides on leave/blur, nav scroll, resize, compact-off, and unmount. Below 1024px the drawer is
+  unchanged.
+- Desktop chat rails (`>= 1360px`): `ui/stores/chat-layout.ts` persists widths and collapsed
+  state in `hanse:ui:chat-rails`. Sessions bounds are 224-416px (up to 480px at `>= 1536px`);
+  context bounds are 256-352px (up to 384px at `>= 1536px`); `.chat-shell`-scoped clamp
+  variables drive the grid with explicit placement. Rails can be hidden and restored through
+  desktop controls with focus transfer (sessions hide in the rail head, restore in the pane
+  head; context hide in the rail head, restore owned by `TopbarActions`) while staying mounted
+  as `display: none`/`0px`. Thread-side 8px separator handles resize with primary-button
+  pointer drag and keyboard steps (16/64px, Home/End); `chatUi.reset()` does not clear layout.
+  Below 1360px the existing drawers and toggles are unchanged.
 - The operator terminal (`/terminal?app=<key>&project=<id>`) is SPA-rendered by
   `ui/pages/TerminalPage.vue` with `TerminalToolbar`, `TerminalBanner`, `TerminalView`, and
   `TerminalStoppedState`. `TerminalView` is the sole owner of the vendored xterm scripts and the one

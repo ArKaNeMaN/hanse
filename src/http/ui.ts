@@ -305,6 +305,12 @@ export function documentPage(options: {
             document.documentElement.dataset.theme = saved;
           }
         } catch (error) {}
+        try {
+          var compact = localStorage.getItem("hanse:ui:sidebar-compact");
+          if (compact === "1") {
+            document.documentElement.dataset.sidebar = "compact";
+          }
+        } catch (error) {}
       })();
     </script>
     <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />

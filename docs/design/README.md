@@ -1,5 +1,11 @@
 # Design docs
 
+- [Sidebar controls](./0057-sidebar-controls.md) - resizable/hideable desktop chat rails
+  (`>= 1360px`, persisted bounds/collapse, keyboard-accessible thread-side separators) and the
+  compact icon-only global sidebar (`>= 1024px`, persisted pre-paint state, project-initial
+  monograms with `projectInitials`, right-side hover/focus tooltip). Status: implemented and
+  verified (journal 0074); design `oracle` PASS WITH FIXES (rounds 1-2, findings folded); plan
+  `momus` OKAY WITH FIXES (findings folded).
 - [Memory consumption diagnostics](./0056-memory-consumption-diagnostics.md) - richer per-app
   container samples (CPU, PIDs, cgroup memory breakdown), five-minute process-group snapshots
   (top 12 + `(other)`), persisted host memory snapshots, coordinator/runner/IDE service-container

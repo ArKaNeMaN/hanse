@@ -26,6 +26,17 @@ describe("static document shell", () => {
     expect(html).toContain('class="page__body page__body--chat"');
   });
 
+  it("pre-paints the saved theme and compact sidebar state before first paint", () => {
+    const html = documentPage({ title: "Static", body: '<main id="main"></main>' });
+    expect(html).toContain('localStorage.getItem("hanse-theme")');
+    expect(html).toContain("document.documentElement.dataset.theme = saved");
+    expect(html).toContain('localStorage.getItem("hanse:ui:sidebar-compact")');
+    expect(html).toContain('document.documentElement.dataset.sidebar = "compact"');
+    expect(html).toContain('if (compact === "1")');
+    expect(html).toContain("try {");
+    expect(html).toContain("catch (error) {}");
+  });
+
   it("does not render an undefined class for absent page/body options", () => {
     const html = spaShell();
     expect(html).toContain('class="page"');
