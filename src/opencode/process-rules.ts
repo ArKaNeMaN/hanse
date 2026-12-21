@@ -1,18 +1,22 @@
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { GLOBAL_GUIDELINES_TEXT } from "./global-guidelines.js";
 import type { IsolatedEnv } from "./instance.js";
 
-/** Version of the persistent agent process-safety instruction. */
-export const PROCESS_RULES_VERSION = 3;
+/** Version of the persistent coordinator-owned agent rules. */
+export const PROCESS_RULES_VERSION = 4;
 
 /**
  * Persistent English instruction injected into every managed instance.
  *
- * It is a guardrail, not a sandbox: wrappers, scripts, and app-owned config can bypass it. The
- * content is deliberately constant so its hash can participate in the launch/settings hash.
+ * It carries the global coding guidelines followed by the coordinator process-safety and chat
+ * rendering rules. It is a guardrail, not a sandbox: wrappers, scripts, and app-owned config can
+ * bypass it. The content is deliberately constant so its hash can participate in the launch and
+ * settings hash.
  */
-export const PROCESS_RULE_TEXT = `# Hanse agent rules
+export const PROCESS_RULE_TEXT = `${GLOBAL_GUIDELINES_TEXT}
+# Hanse agent rules
 
 ## Process safety
 
@@ -31,10 +35,10 @@ export const PROCESS_RULE_TEXT = `# Hanse agent rules
 /** Stable lowercase hex SHA-256 of {@link PROCESS_RULE_TEXT}. */
 export const PROCESS_RULE_HASH = hashFileContent(PROCESS_RULE_TEXT);
 
-/** Instance environment needed to locate the process-rule files. */
+/** Instance environment needed to locate the coordinator-owned agent-rule files. */
 export type ProcessRuleEnv = Pick<IsolatedEnv, "XDG_STATE_HOME">;
 
-/** Absolute path of the active process-rule file for one instance. */
+/** Absolute path of the active agent-rule file for one instance. */
 export function processRulePath(env: ProcessRuleEnv): string {
   return path.join(env.XDG_STATE_HOME, "hanse", "agent-process-rules.md");
 }

@@ -952,18 +952,19 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   (`@colbymchenry/codegraph@1.6.2`, `/opt/hanse/codegraph`) through `HANSE_CODEGRAPH_BIN`. The
   application must be indexed with `codegraph init` (creates `.codegraph/`) before graph queries
   return data.
-- Every managed instance gets a coordinator-owned process-safety instruction at
+- Every managed instance gets a coordinator-owned rules file at
   `<app state>/hanse/agent-process-rules.md`, appended to `OPENCODE_CONFIG_CONTENT.instructions`.
-  The file tells the agent never to signal/kill the opencode server or its process group, and to
-  inspect it only through a disposable separate instance. A sidecar
-  `agent-process-rules.applied.md` plus `instances.applied_rule_hash` preserve the content actually
-  applied by the last explicit start; a missing/mismatched sidecar restores the current rule and
-  keeps the app `Restart required`. The file is agent-writable and the instruction is a guardrail,
-  not a sandbox.
+  It carries the global coding guidelines (skill/MCP selection, task planning, simplicity, surgical
+  edits, verification) followed by process-safety rules (never signal/kill the opencode server or
+  its process group; inspect it only through a disposable separate instance) and chat rendering. A
+  sidecar `agent-process-rules.applied.md` plus `instances.applied_rule_hash` preserve the content
+  actually applied by the last explicit start; a missing/mismatched sidecar restores the current
+  rules and keeps the app `Restart required`. The file is agent-writable and the instruction is a
+  guardrail, not a sandbox.
 - Every managed instance gets the project manifest's `shared` docs (resolved relative to the project
   root, or absolute inside the workspace, and copied into `<app state>/hanse/instructions/`), then
   the application contract (`app.yaml.contract`, default `AGENTS.md`, resolved inside the app
-  directory), then the process-safety rule, in `OPENCODE_CONFIG_CONTENT.instructions`. Missing or
+  directory), then the coordinator-owned rules, in `OPENCODE_CONFIG_CONTENT.instructions`. Missing or
   escaping paths are skipped. opencode deduplicates these paths, so an explicitly injected
   `AGENTS.md` is not loaded twice by native discovery.
 - The permission overlay adds deny-only `bash` patterns for `pkill *opencode*`,

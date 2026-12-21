@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { GLOBAL_GUIDELINES_TEXT } from "../src/opencode/global-guidelines.js";
 import { resolveInstanceEnv } from "../src/opencode/instance.js";
 import {
   hashFileContent,
@@ -35,8 +36,18 @@ function envFor(root: string) {
 }
 
 describe("process rule content", () => {
-  it("keeps the safety instruction and its hash stable", () => {
-    expect(PROCESS_RULES_VERSION).toBe(3);
+  it("keeps the global guidelines, safety instruction, and hash stable", () => {
+    expect(PROCESS_RULES_VERSION).toBe(4);
+    expect(PROCESS_RULE_TEXT.startsWith(GLOBAL_GUIDELINES_TEXT)).toBe(true);
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("# Global Coding Guidelines");
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("## Start Every Task");
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("## Skills and MCP Tools");
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("## 1. Think Before Coding");
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("## 2. Simplicity First");
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("## 3. Surgical Changes");
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("## 4. Goal-Driven Execution");
+    expect(GLOBAL_GUIDELINES_TEXT).toContain("## Before Finishing");
+    expect(PROCESS_RULE_TEXT).toContain("# Hanse agent rules");
     expect(PROCESS_RULE_TEXT).toContain("Never signal or kill the opencode server/PID 1");
     expect(PROCESS_RULE_TEXT).toContain("Do not use `pkill`/`killall`/`kill`/`kill -9`");
     expect(PROCESS_RULE_TEXT).toContain("temporary `HOME`/`XDG_*` and a free port");
