@@ -52,6 +52,7 @@ import { ensureMasterAgent } from "../master/bootstrap.js";
 import { isMasterProject, MASTER_DIR_NAME } from "../master/constants.js";
 import { runRemoteMcpServer } from "../mcp/remote.js";
 import { runMcpServer } from "../mcp/server.js";
+import { ModelCatalogService, resolveModelCatalogConfig } from "../model-catalog/index.js";
 import { ModelProviderService } from "../model-providers/index.js";
 import { NotificationRouter } from "../notifications/router.js";
 import { TelegramSender } from "../notifications/sender.js";
@@ -857,6 +858,14 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
     throw error;
   }
   const logger = createLogger();
+  const modelCatalogConfig = resolveModelCatalogConfig(process.env, (message, fields) => {
+    logger.warn(message, fields);
+  });
+  const modelCatalog = new ModelCatalogService({
+    cacheFile: path.join(coordinatorStateDir(ctx.stateHome), "model-catalog.json"),
+    url: modelCatalogConfig.url,
+    logger,
+  });
   const drain = new DrainController({
     db,
     lifecycle: lifecycleActivity,
@@ -1173,6 +1182,7 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
     manager,
     settings,
     modelProviders,
+    modelCatalog,
     ssh,
     skills,
     effectiveSkills,
@@ -1270,6 +1280,7 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
           } finally {
             handoffDispatcher?.stop();
             skillSources.stop();
+            modelCatalog.stop();
             manager.stopStatusReconciler();
             await memoryReaper.stop();
             await ideController?.stop();

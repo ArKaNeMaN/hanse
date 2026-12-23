@@ -1,5 +1,6 @@
 # Journal
 
+- `0075-model-catalog-and-pickers.md` - coordinator-cached `models.dev` catalog merged with global custom model providers, three cookie-only `/api/ui/*` read endpoints, credential-aware model picker and provider-key suggestions with manual fallback, Compose catalog URL pass-through, and no migration; full UI/E2E and targeted/total server tests passed (known in-container parallel/`onTaskUpdate` timeout caveat documented), implemented and verified (journal 0075).
 - `0074-sidebar-controls.md` - desktop (>=1360px) resizable/hideable chat rails with persisted bounds/collapse and keyboard-accessible separators, plus the desktop (>=1024px) compact global sidebar with project-initial monograms and a right-side hover/focus tooltip; full UI/server/E2E gates green except plain `npm test` timing out in-container (explicit-worker runs passed).
 - `0073-memory-consumption-diagnostics.md` - migration v33 richer app/host/service samples and process snapshots, additive runner endpoints, 7-day configurable retention, and read-only NDJSON `hanse metrics export`.
 - `0072-on-demand-ide.md - default-off shared IDE Compose profile/label, runner IDE start/stop/status endpoints, coordinator `IdeController` with phase-aware startup placeholder, cookie-only status API, WebSocket-aware one-hour idle stop, and docs.

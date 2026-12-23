@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import type { SettingsProps, SettingsRowActionProps, SettingsRowProps } from "../settings-types.js";
 import { rowTrace as buildRowTrace, showsRestartMarker } from "../settings-view.js";
 import AppIcon from "./AppIcon.vue";
+import SettingsModelPicker from "./SettingsModelPicker.vue";
 
 const props = defineProps<{
   row: SettingsRowProps;
@@ -27,7 +28,11 @@ const driverValue = ref("");
 const driverValues = reactive<Record<string, string>>({});
 const driverChecks = reactive<Record<string, boolean>>({});
 const error = ref<string | null>(null);
+const modelPickerOpen = ref(false);
+const manualMode = ref(false);
+const textInputEl = ref<HTMLInputElement | null>(null);
 
+const isModelRow = computed(() => props.row.kind === "model" && props.row.text !== null);
 const trace = computed(() => buildRowTrace(props.row, props.settings.scope.scope));
 const restartMarker = computed(() => showsRestartMarker(props.settings, props.row));
 
@@ -71,6 +76,30 @@ watch(
   resync,
   { immediate: true },
 );
+
+function openModelPicker(): void {
+  modelPickerOpen.value = true;
+}
+
+function onModelSelected(value: string): void {
+  textValue.value = value;
+  modelPickerOpen.value = false;
+  emit("dirty", props.row);
+}
+
+function showManualEntry(): void {
+  modelPickerOpen.value = false;
+  manualMode.value = true;
+  void nextTick().then(() => textInputEl.value?.focus());
+}
+
+function toggleManualEntry(): void {
+  if (manualMode.value) {
+    manualMode.value = false;
+    return;
+  }
+  showManualEntry();
+}
 
 function actionHint(action: SettingsRowActionProps | null): string | null {
   if (action === null) {
@@ -212,7 +241,43 @@ const showInherit = computed(
         @change="emit('dirty', row)"
       >
         <template v-if="row.text !== null">
-          <div class="field">
+          <div v-if="isModelRow" class="field">
+            <label class="label" :for="`${row.id}-value`">{{ row.title }}</label>
+            <div class="cluster">
+              <button class="btn btn-secondary btn-sm" type="button" @click="openModelPicker">
+                {{ settings.labels.pickers.chooseModel }}
+              </button>
+              <button
+                class="btn btn-ghost btn-sm"
+                type="button"
+                :aria-expanded="manualMode ? 'true' : 'false'"
+                @click="toggleManualEntry"
+              >
+                {{ settings.labels.pickers.manualEntry }}
+              </button>
+            </div>
+            <p v-if="!manualMode" class="hint">
+              <span class="mono">{{ textValue.length > 0 ? textValue : row.effectiveText }}</span>
+            </p>
+            <template v-if="manualMode">
+              <input
+                :id="`${row.id}-value`"
+                ref="textInputEl"
+                v-model="textValue"
+                class="input"
+                name="value"
+                type="text"
+                :list="row.text.listId ?? undefined"
+                :placeholder="row.text.placeholder"
+                :required="row.text.required"
+                :autocomplete="row.text.autocomplete ?? 'off'"
+              >
+              <datalist v-if="row.text.listId !== null" :id="row.text.listId">
+                <option v-for="option in row.text.options" :key="option" :value="option"></option>
+              </datalist>
+            </template>
+          </div>
+          <div v-else class="field">
             <label class="label" :for="`${row.id}-value`">{{ row.title }}</label>
             <input
               :id="`${row.id}-value`"
@@ -385,6 +450,16 @@ const showInherit = computed(
           {{ actionHint(row.actions.clear) }}
         </p>
       </form>
+      <SettingsModelPicker
+        v-if="modelPickerOpen"
+        :open="true"
+        :target="settings.scope"
+        :labels="settings.labels.pickers"
+        :current-value="textValue"
+        @select="onModelSelected"
+        @manual="showManualEntry"
+        @close="modelPickerOpen = false"
+      />
     </div>
   </details>
 </template>

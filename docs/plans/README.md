@@ -1,5 +1,10 @@
 # Plans
 
+- [0062 - Model catalog and credential-aware provider/model pickers](./0062-model-catalog-and-pickers.md) -
+  coordinator-cached `models.dev` catalog merged with global custom model providers, three lazy
+  cookie-only `/api/ui/*` read endpoints, credential-aware model dialog, provider-key suggestions,
+  manual fallback, and no DB migration. Status: implemented and verified (journal 0075); plan
+  `momus` OKAY WITH FIXES (findings folded).
 - [0061 - Sidebar controls](./0061-sidebar-controls.md) - resizable and hideable desktop chat
   rails (`>= 1360px`, bounds up to 480/384 at `>= 1536px`, persisted in `hanse:ui:chat-rails`)
   and the compact icon-only global sidebar (`>= 1024px`, `hanse:ui:sidebar-compact`, monogram

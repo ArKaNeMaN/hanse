@@ -81,6 +81,12 @@ describe("compose image tags", () => {
       "${HANSE_DEPLOY_LOCK_FILE:-/data/state/hanse/deploy.lock}",
     );
   });
+
+  it("passes the model catalog URL through to the coordinator with the models.dev default", () => {
+    expect((services.hanse.environment as Record<string, string>).HANSE_MODEL_CATALOG_URL).toBe(
+      "${HANSE_MODEL_CATALOG_URL:-https://models.dev/api.json}",
+    );
+  });
 });
 
 describe("compose source-build overlay", () => {

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { ApiError, apiMutation } from "../api.js";
 import type { SettingsProps, SettingsProviderRowProps } from "../settings-types.js";
 import type { PillSpec } from "../status.js";
 import { useToastStore } from "../stores/toasts.js";
 import AppIcon from "./AppIcon.vue";
 import SettingsConfirmDialog from "./SettingsConfirmDialog.vue";
+import SettingsProviderPicker from "./SettingsProviderPicker.vue";
 import StatusPill from "./StatusPill.vue";
 
 const props = defineProps<{ settings: SettingsProps }>();
@@ -14,6 +15,10 @@ const toasts = useToastStore();
 
 const busy = ref<string | null>(null);
 const pendingClear = ref<{ provider: string } | null>(null);
+const providerPickerOpen = ref(false);
+const addProviderInput = ref<HTMLInputElement | null>(null);
+const addKeyInput = ref<HTMLInputElement | null>(null);
+const existingProviderIds = computed(() => props.settings.providers.map((row) => row.provider));
 
 function providerPill(row: SettingsProviderRowProps): PillSpec {
   switch (row.status.state) {
@@ -124,6 +129,18 @@ async function addProvider(event: Event): Promise<void> {
   } finally {
     busy.value = null;
   }
+}
+
+function openProviderPicker(): void {
+  providerPickerOpen.value = true;
+}
+
+function applyProviderPick(providerId: string): void {
+  providerPickerOpen.value = false;
+  if (addProviderInput.value !== null) {
+    addProviderInput.value.value = providerId;
+  }
+  void nextTick().then(() => addKeyInput.value?.focus());
 }
 
 function requestClear(row: SettingsProviderRowProps): void {
@@ -244,15 +261,28 @@ async function confirmClear(): Promise<void> {
           <label class="label" for="provider-new">
             {{ settings.labels.providers.providerLabel }}
           </label>
-          <input
-            id="provider-new"
-            class="input"
-            name="provider"
-            type="text"
-            :placeholder="settings.labels.providers.providerPlaceholder"
-            required
-            autocomplete="off"
-          >
+          <div class="provider-add__provider">
+            <input
+              id="provider-new"
+              ref="addProviderInput"
+              class="input"
+              name="provider"
+              type="text"
+              :placeholder="settings.labels.providers.providerPlaceholder"
+              required
+              autocomplete="off"
+            >
+            <button
+              class="btn btn-secondary btn-sm"
+              type="button"
+              aria-haspopup="dialog"
+              :aria-expanded="providerPickerOpen ? 'true' : 'false'"
+              @click="openProviderPicker"
+            >
+              <AppIcon name="search" />
+              {{ settings.labels.pickers.browseProviders }}
+            </button>
+          </div>
         </div>
         <div class="field">
           <label class="label" for="provider-new-key">
@@ -260,6 +290,7 @@ async function confirmClear(): Promise<void> {
           </label>
           <input
             id="provider-new-key"
+            ref="addKeyInput"
             class="input"
             name="key"
             type="password"
@@ -275,6 +306,15 @@ async function confirmClear(): Promise<void> {
       </form>
     </details>
   </section>
+
+  <SettingsProviderPicker
+    v-if="providerPickerOpen"
+    :open="true"
+    :labels="settings.labels.pickers"
+    :existing-provider-ids="existingProviderIds"
+    @select="applyProviderPick"
+    @close="providerPickerOpen = false"
+  />
 
   <SettingsConfirmDialog
     :open="pendingClear !== null"

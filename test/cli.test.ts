@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CliIo, runCli } from "../src/cli/cli.js";
 import { serveCommand } from "../src/cli/commands.js";
 import type { ImageServiceOptions } from "../src/images/service.js";
+import { ModelCatalogService } from "../src/model-catalog/index.js";
 import { coordinatorDbPath, coordinatorStateDir } from "../src/runtime/paths.js";
 import { claimPersistedRestart, openCoordinatorDatabase } from "../src/store/index.js";
 
@@ -12,6 +13,9 @@ const cliEvents = vi.hoisted(() => ({
   events: [] as string[],
   images: undefined as { warmCache(): Promise<void> } | undefined,
   managerImages: undefined as unknown,
+  httpDeps: undefined as
+    | { modelCatalog?: { snapshot(): Promise<unknown>; stop(): void } }
+    | undefined,
 }));
 
 vi.mock("../src/images/service.js", async (importOriginal) => {
@@ -89,8 +93,11 @@ vi.mock("../src/http/server.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/http/server.js")>();
   return {
     ...actual,
-    createHttpServer: (): ReturnType<typeof actual.createHttpServer> => {
+    createHttpServer: (
+      deps: Parameters<typeof actual.createHttpServer>[0],
+    ): ReturnType<typeof actual.createHttpServer> => {
       cliEvents.events.push("http");
+      cliEvents.httpDeps = deps;
       return {
         listen: (_port: number, _host: string, callback: () => void) => {
           callback();
@@ -112,6 +119,7 @@ afterEach(() => {
   cliEvents.events.length = 0;
   cliEvents.images = undefined;
   cliEvents.managerImages = undefined;
+  cliEvents.httpDeps = undefined;
 });
 
 function collector(): { lines: string[]; io: CliIo } {
@@ -420,5 +428,66 @@ describe("serve startup order", () => {
       readFileSync(path.join(coordinatorStateDir(stateHome), "runner-layout.json"), "utf8"),
     ) as { apps: Array<{ projectId: string; appKey: string }> };
     expect(marker.apps).toContainEqual(expect.objectContaining({ projectId: "p", appKey: "a" }));
+  });
+
+  it("passes a lazy model catalog to HTTP and stops it during shutdown", async () => {
+    const workspace = tempDir("hanse-cli-workspace-");
+    const stateHome = tempDir("hanse-cli-state-");
+    const hostWorkspace = tempDir("hanse-cli-host-workspace-");
+    const hostAgents = tempDir("hanse-cli-host-agents-");
+    const hostMounts = tempDir("hanse-cli-host-mounts-");
+    const { lines, io } = collector();
+    const variables = {
+      HANSE_RUNNER_URL: process.env.HANSE_RUNNER_URL,
+      HANSE_RUNTIME_TOKEN: process.env.HANSE_RUNTIME_TOKEN,
+      HANSE_HOST_WORKSPACE: process.env.HANSE_HOST_WORKSPACE,
+      HANSE_HOST_AGENTS: process.env.HANSE_HOST_AGENTS,
+      HANSE_HOST_MOUNTS: process.env.HANSE_HOST_MOUNTS,
+      HANSE_MODEL_CATALOG_URL: process.env.HANSE_MODEL_CATALOG_URL,
+      HANSE_IDE: process.env.HANSE_IDE,
+    };
+    process.env.HANSE_RUNNER_URL = "http://127.0.0.1:9";
+    process.env.HANSE_RUNTIME_TOKEN = "test-runtime-token";
+    process.env.HANSE_HOST_WORKSPACE = hostWorkspace;
+    process.env.HANSE_HOST_AGENTS = hostAgents;
+    process.env.HANSE_HOST_MOUNTS = hostMounts;
+    process.env.HANSE_MODEL_CATALOG_URL = "https://catalog.example/api.json";
+    process.env.HANSE_IDE = "0";
+    const priorListeners = process.listeners("SIGTERM");
+    const stopSpy = vi.spyOn(ModelCatalogService.prototype, "stop");
+    const snapshotSpy = vi.spyOn(ModelCatalogService.prototype, "snapshot");
+    try {
+      const pending = serveCommand(
+        { workspace, hostname: "127.0.0.1", port: 0 },
+        { cwd: workspace, stateHome, io },
+      );
+      while (!lines.some((line) => line.includes("serving"))) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        if (lines.some((line) => line.includes("serve:"))) break;
+      }
+      const modelCatalog = cliEvents.httpDeps?.modelCatalog;
+      expect(modelCatalog).toBeInstanceOf(ModelCatalogService);
+      expect(snapshotSpy).not.toHaveBeenCalled();
+      expect(stopSpy).not.toHaveBeenCalled();
+      expect(existsSync(path.join(coordinatorStateDir(stateHome), "model-catalog.json"))).toBe(
+        false,
+      );
+
+      process.emit("SIGTERM");
+      await expect(pending).resolves.toBe(0);
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const listener of process.listeners("SIGTERM")) {
+        if (!priorListeners.includes(listener)) {
+          process.removeListener("SIGTERM", listener);
+        }
+      }
+      for (const [key, value] of Object.entries(variables)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      stopSpy.mockRestore();
+      snapshotSpy.mockRestore();
+    }
   });
 });

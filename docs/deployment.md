@@ -45,6 +45,10 @@ no extra published port.
   workspace/state volumes, and room for custom images, rollbacks, and build cache. Allow 20 GB free
   minimum and 40+ GB on SSD recommended. The images bundle code-server, the toolchains, `opencode`,
   the OMO baseline, and CodeGraph.
+- Outbound HTTPS from the coordinator to `models.dev` (or the configured
+  `HANSE_MODEL_CATALOG_URL`) for the settings model catalog. The source is public and needs no
+  credentials; if egress is blocked, previously cached data remains usable while available and
+  settings fall back to keyed custom providers and manual entry.
 - A model credential for `opencode`: enter a provider key in the settings UI, or reuse a host
   `opencode` login (see [Model credentials](#model-credentials)).
 
@@ -264,13 +268,20 @@ If the provider is not in `opencode`'s bundled catalog, register it once for all
    token limits, optional separate input limit, and optional cost per million input/output tokens.
    Enable **Attachments** for models that accept images, PDFs, or video, and set **Reasoning**,
    **Tool calls**, and **Temperature** to match the model. Use **Add model** for more entries.
-4. Save, add the API key under **Settings -> Providers** for the same id, set `llm.model` to
-   `<provider-id>/<model-id>`, and restart the application.
+4. Save, add the API key under **Settings -> Providers** for the same id, choose the model in the
+   settings model picker (or enter `<provider-id>/<model-id>` manually), and restart the application.
 
 The provider definition is global and non-secret; API keys remain encrypted and scoped. A provider
 referenced by any `llm.model` row cannot be deleted until those models change. The registry is
 capped at 32 providers and the launch overlay at 64 KiB; a definition change applies on the next
-restart. Model listing is manual in this stage.
+restart. Custom-provider models are still entered manually in the provider definition; the settings
+model picker merges the coordinator's cached `models.dev` catalog with these custom providers and
+filters to providers that have a configured credential at the target scope. Selecting a model only
+fills the pending `llm.model` field; saving and restarting remain explicit. When the catalog is
+unavailable, keyed custom providers and manual entry remain available. The picker reflects the
+merged static catalog plus custom definitions filtered by Hanse credential presence; it does not
+reproduce opencode's per-instance runtime model availability, plan/auth-derived hiding, or dynamic
+discovery, and the existing host-auth non-API warning remains.
 
 ## Configuration
 
@@ -290,6 +301,7 @@ Compose reads `.env` in the directory containing `compose.yaml`.
 | `HANSE_RUNNER_IMAGE` | `ghcr.io/arkaneman/hanse-runner` | Runner image repository. |
 | `HANSE_RUNNER_TAG` | `HANSE_AGENT_TAG`, then `HANSE_TAG` | Runner image tag. Overrides only the runner. |
 | `HANSE_DEPLOY_LOCK_FILE` | `/data/state/hanse/deploy.lock` in Compose | Absolute path of the external deployment lock read by the coordinator. The orchestrator writes and removes it; the coordinator only reads. |
+| `HANSE_MODEL_CATALOG_URL` | `https://models.dev/api.json` | Upstream model catalog URL for the settings model picker. Absolute `http`/`https` without credentials only; invalid values warn and fall back to the default. Compose passes it through to the coordinator, which caches the normalized snapshot at `state/hanse/model-catalog.json` (derived; safe to delete). |
 | `HANSE_SHUTDOWN_GRACE_MS` | `25000` | Graceful-shutdown budget in milliseconds, clamped to `1000..28000`. Keep it below the Compose `stop_grace_period` (`30s`). |
 | `HANSE_START_DRAINED` | `0` | `1` starts the coordinator already drained (mutations return `503`). Otherwise startup resumes a draining instance. |
 | `HANSE_REVISION` | image-provided | Full commit revision baked into the image and reported by `GET /readyz`. Not an operator setting; a source build without `REVISION` reports `unknown`. |
@@ -366,8 +378,9 @@ deleted. Rollback is image-only with a UI-build check.
   mounted read-only into the runner at the absolute host path so it can tar build contexts and run
   image validation without touching coordinator state. Per-app containers receive only their own app
   directory as a bind mount.
-- `./state` -> `/data/state`: the coordinator database (`coordinator.db` with WAL/SHM) and the secret
-  key. Mounted into the coordinator only, never into the IDE, runner, or app containers.
+- `./state` -> `/data/state`: the coordinator database (`coordinator.db` with WAL/SHM), the secret
+  key, and derived caches such as `hanse/model-catalog.json` (safe to delete). Mounted into the
+  coordinator only, never into the IDE, runner, or app containers.
 - `./agents` -> `/data/agents`: per-app agent HOME/XDG state, mise data, opencode auth/password, and
   MCP tokens. Mounted read-write into the coordinator and read-only into the runner; each app
   container gets only its own `/data/agents/<project>/<app>` root. **Back it up and keep it private**
@@ -957,7 +970,8 @@ containers. The backup contains:
 - `workspace/` - the projects and applications (git repositories).
 - `state/` - the coordinator DB and `secret.key`. **Keep it private.** Losing `secret.key` makes
   encrypted provider keys and git credentials undecryptable; restoring an older DB can restore
-  revoked keys.
+  revoked keys. The derived `hanse/model-catalog.json` cache is safe to omit or delete; it is
+  refetched lazily.
 - `agents/` - per-app HOME/XDG/mise state, opencode auth/password, and MCP tokens. **Keep it
   private**; it contains model credentials and MCP tokens. The runner reads this volume read-only for
   each app's password; app containers see only their own app root.

@@ -79,6 +79,28 @@ const LABELS: SettingsLabelsProps = {
     changeKey: "Change key",
     masked: "Not shown",
   },
+  pickers: {
+    chooseModel: "Choose model",
+    modelDialogTitle: "Choose a model",
+    providerLabel: "Provider",
+    searchProviders: "Search providers",
+    searchModels: "Search models",
+    manualEntry: "Enter manually",
+    noProviders:
+      "No providers have a configured credential at this scope. Add a provider key below or enter the model manually.",
+    noModels: "No models found for this provider.",
+    unavailable: "The model catalog is unavailable. Only custom providers are shown.",
+    loading: "Loading...",
+    retry: "Retry",
+    browseProviders: "Browse providers",
+    providerDialogTitle: "Choose a provider",
+    customBadge: "Custom",
+    contextWindow: "Context",
+    attachments: "Attachments",
+    tools: "Tools",
+    reasoning: "Reasoning",
+    close: "Close",
+  },
   modelProviders: {
     title: "Custom model providers",
     hint: "Global OpenAI-compatible endpoints.",
@@ -905,6 +927,7 @@ async function mountPage(
   payload: BootPayload,
   path = "/settings",
   router = testRouter(),
+  attachTo?: HTMLElement,
 ): Promise<VueWrapper> {
   await router.push(path);
   await router.isReady();
@@ -918,7 +941,15 @@ async function mountPage(
   return mount(SettingsPage, {
     props: { boot: payload },
     global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient }]] },
+    ...(attachTo === undefined ? {} : { attachTo }),
   });
+}
+
+async function flushPickers(): Promise<void> {
+  await flushPromises();
+  await flushPromises();
+  await flushPromises();
+  await flushPromises();
 }
 
 function toasts() {
@@ -1160,6 +1191,8 @@ describe("SettingsPage", () => {
     mocks.apiQuery.mockResolvedValue(refreshed);
 
     await wrapper.get("#setting-llm-model > summary").trigger("click");
+    await button(wrapper, "#setting-llm-model", LABELS.pickers.manualEntry)?.trigger("click");
+    await flushPromises();
     await wrapper.get("#setting-llm-model input[name='value']").setValue("next/model");
     await wrapper.get("#setting-llm-model form").trigger("submit");
     await flushPromises();
@@ -1184,6 +1217,8 @@ describe("SettingsPage", () => {
     mocks.apiMutation.mockRejectedValue(new ApiError("Model is not allowed.", 400));
 
     await wrapper.get("#setting-llm-model > summary").trigger("click");
+    await button(wrapper, "#setting-llm-model", LABELS.pickers.manualEntry)?.trigger("click");
+    await flushPromises();
     await wrapper.get("#setting-llm-model input[name='value']").setValue("bad/model");
     await wrapper.get("#setting-llm-model form").trigger("submit");
     await flushPromises();
@@ -1505,5 +1540,311 @@ describe("SettingsPage", () => {
     await flushPromises();
     await flushPromises();
     expect(second.get("h1").text()).toBe("Alpha settings");
+  });
+
+  it("picks a keyed model at project scope, marks the row dirty, and saves the exact llm.model value", async () => {
+    const wrapper = await mountPage(
+      boot(props("project"), "settings-project", { id: "p" }),
+      "/projects/p/settings",
+    );
+    mocks.apiMutation.mockResolvedValue({ ok: true });
+    mocks.apiQuery.mockImplementation((path: string) => {
+      if (path === "/api/ui/model-picker?scope=project&project=p") {
+        return Promise.resolve({
+          status: "fresh",
+          updatedAt: null,
+          providers: [{ id: "deepseek", name: "DeepSeek", source: "catalog" }],
+        });
+      }
+      if (path === "/api/ui/model-picker/models?scope=project&project=p&provider=deepseek") {
+        return Promise.resolve({
+          status: "fresh",
+          updatedAt: null,
+          provider: { id: "deepseek", name: "DeepSeek", source: "catalog" },
+          models: [
+            {
+              id: "deepseek-chat",
+              name: "DeepSeek Chat",
+              context: 128000,
+              output: 8192,
+              attachment: false,
+              reasoning: true,
+              toolCall: true,
+            },
+          ],
+        });
+      }
+      if (path === "/api/ui/settings?scope=project&project=p") {
+        return Promise.resolve(props("project"));
+      }
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+
+    await wrapper.get("#setting-llm-model > summary").trigger("click");
+    await button(wrapper, "#setting-llm-model", LABELS.pickers.chooseModel)?.trigger("click");
+    await flushPickers();
+
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ui/model-picker?scope=project&project=p");
+    expect(mocks.apiQuery).toHaveBeenCalledWith(
+      "/api/ui/model-picker/models?scope=project&project=p&provider=deepseek",
+    );
+    expect(wrapper.get("#setting-llm-model").text()).not.toContain("Unsaved changes");
+
+    const dialog = openDialog(wrapper);
+    expect(dialog.text()).toContain("DeepSeek Chat");
+    await dialog.get('[role="option"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("#setting-llm-model dialog").exists()).toBe(false);
+    expect(wrapper.get("#setting-llm-model").text()).toContain("deepseek/deepseek-chat");
+    expect(wrapper.text()).toContain("Unsaved changes");
+
+    await wrapper.get("#setting-llm-model form").trigger("submit");
+    await flushPromises();
+    await flushPromises();
+
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/settings", {
+      json: expect.objectContaining({
+        scope: "project",
+        projectId: "p",
+        key: "llm.model",
+        action: "set",
+        value: "deepseek/deepseek-chat",
+      }),
+    });
+  });
+
+  it("preserves a current unknown value without selection and supports picker and manual entry", async () => {
+    const wrapper = await mountPage(
+      boot(props("global")),
+      "/settings",
+      testRouter(),
+      document.body,
+    );
+    mocks.apiMutation.mockResolvedValue({ ok: true });
+    mocks.apiQuery.mockImplementation((path: string) => {
+      if (path === "/api/ui/model-picker?scope=global") {
+        return Promise.resolve({
+          status: "fresh",
+          updatedAt: null,
+          providers: [{ id: "deepseek", name: "DeepSeek", source: "catalog" }],
+        });
+      }
+      if (path === "/api/ui/model-picker/models?scope=global&provider=deepseek") {
+        return Promise.resolve({
+          status: "fresh",
+          updatedAt: null,
+          provider: { id: "deepseek", name: "DeepSeek", source: "catalog" },
+          models: [
+            {
+              id: "deepseek-chat",
+              name: "DeepSeek Chat",
+              context: 128000,
+              output: 8192,
+              attachment: false,
+              reasoning: false,
+              toolCall: true,
+            },
+          ],
+        });
+      }
+      if (path === "/api/ui/settings?scope=global") {
+        return Promise.resolve(props("global"));
+      }
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+
+    await wrapper.get("#setting-llm-model > summary").trigger("click");
+    await button(wrapper, "#setting-llm-model", LABELS.pickers.chooseModel)?.trigger("click");
+    await flushPickers();
+
+    const firstDialog = openDialog(wrapper);
+    expect(firstDialog.text()).toContain("test-provider/test-model");
+    expect((firstDialog.get("select[name='provider']").element as HTMLSelectElement).value).toBe(
+      "deepseek",
+    );
+    await firstDialog.get('[role="combobox"]').trigger("keydown", { key: "Escape" });
+    await flushPromises();
+
+    expect(wrapper.find("#setting-llm-model dialog").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Unsaved changes");
+    expect(wrapper.get("#setting-llm-model").text()).toContain("test-provider/test-model");
+
+    await button(wrapper, "#setting-llm-model", LABELS.pickers.chooseModel)?.trigger("click");
+    await flushPickers();
+    const secondDialog = openDialog(wrapper);
+    await secondDialog
+      .findAll("button")
+      .find((entry) => entry.text().includes(LABELS.pickers.manualEntry))
+      ?.trigger("click");
+    await flushPromises();
+
+    const input = wrapper.get("#setting-llm-model input[name='value']");
+    expect((input.element as HTMLInputElement).value).toBe("test-provider/test-model");
+    expect(document.activeElement).toBe(input.element);
+    await input.setValue("manual/custom-model");
+    await wrapper.get("#setting-llm-model form").trigger("submit");
+    await flushPromises();
+    await flushPromises();
+
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/settings", {
+      json: expect.objectContaining({
+        scope: "global",
+        key: "llm.model",
+        action: "set",
+        value: "manual/custom-model",
+      }),
+    });
+    wrapper.unmount();
+  });
+
+  it("shows model picker error, retry, unavailable notice, and empty manual fallback", async () => {
+    let providerAttempt = 0;
+    mocks.apiQuery.mockImplementation((path: string) => {
+      if (path === "/api/ui/model-picker?scope=global") {
+        providerAttempt += 1;
+        if (providerAttempt === 1) {
+          return Promise.reject(new ApiError("Catalog unavailable", 503));
+        }
+        return Promise.resolve({
+          status: "unavailable",
+          updatedAt: null,
+          providers: [{ id: "e2e-llm", name: "E2E LLM", source: "custom" }],
+        });
+      }
+      if (path === "/api/ui/model-picker/models?scope=global&provider=e2e-llm") {
+        return Promise.resolve({
+          status: "unavailable",
+          updatedAt: null,
+          provider: { id: "e2e-llm", name: "E2E LLM", source: "custom" },
+          models: [
+            {
+              id: "e2e-model",
+              name: "E2E Model",
+              context: 1000,
+              output: 256,
+              attachment: true,
+              reasoning: false,
+              toolCall: true,
+            },
+          ],
+        });
+      }
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+
+    const wrapper = await mountPage(boot(props("global")));
+    await wrapper.get("#setting-llm-model > summary").trigger("click");
+    await button(wrapper, "#setting-llm-model", LABELS.pickers.chooseModel)?.trigger("click");
+    await flushPickers();
+
+    expect(openDialog(wrapper).get('[role="alert"]').text()).toContain("Catalog unavailable");
+    await openDialog(wrapper).get('[role="alert"] button').trigger("click");
+    await flushPickers();
+    expect(wrapper.text()).toContain(LABELS.pickers.unavailable);
+    expect(openDialog(wrapper).get('[role="option"]').text()).toContain("E2E Model");
+    await openDialog(wrapper)
+      .findAll("button")
+      .find((entry) => entry.text().includes(LABELS.pickers.close))
+      ?.trigger("click");
+    await flushPromises();
+
+    mocks.apiQuery.mockImplementation((path: string) => {
+      if (path === "/api/ui/model-picker?scope=global") {
+        return Promise.resolve({ status: "fresh", updatedAt: null, providers: [] });
+      }
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+    const empty = await mountPage(boot(props("global")));
+    await empty.get("#setting-llm-model > summary").trigger("click");
+    await button(empty, "#setting-llm-model", LABELS.pickers.chooseModel)?.trigger("click");
+    await flushPickers();
+
+    expect(openDialog(empty).text()).toContain(LABELS.pickers.noProviders);
+    await openDialog(empty)
+      .findAll("button")
+      .find((entry) => entry.text().includes(LABELS.pickers.manualEntry))
+      ?.trigger("click");
+    await flushPromises();
+    expect(empty.find("#setting-llm-model input[name='value']").exists()).toBe(true);
+  });
+
+  it("browses providers, fills the provider input without submitting, focuses the key field, and saves it", async () => {
+    mocks.apiMutation.mockResolvedValue({ ok: true });
+    mocks.apiQuery.mockImplementation((path: string) => {
+      if (path === "/api/ui/model-catalog/providers") {
+        return Promise.resolve({
+          status: "fresh",
+          updatedAt: null,
+          providers: [
+            { id: "deepseek", name: "DeepSeek", source: "catalog" },
+            { id: "e2e-llm", name: "E2E LLM", source: "custom" },
+          ],
+        });
+      }
+      if (path === "/api/ui/settings?scope=global") {
+        return Promise.resolve(props("global"));
+      }
+      return Promise.reject(new Error(`unexpected path ${path}`));
+    });
+    const wrapper = await mountPage(
+      boot(props("global")),
+      "/settings",
+      testRouter(),
+      document.body,
+    );
+    const add = wrapper.get("#providers details.provider-add");
+
+    await add
+      .findAll("button")
+      .find((entry) => entry.text().includes(LABELS.pickers.browseProviders))
+      ?.trigger("click");
+    await flushPickers();
+
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ui/model-catalog/providers");
+    expect(mocks.apiMutation).not.toHaveBeenCalled();
+    const dialog = openDialog(wrapper);
+    const options = dialog.findAll('[role="option"]');
+    expect(options).toHaveLength(2);
+    const custom = options.find((option) => option.text().includes("E2E LLM"));
+    expect(custom?.text()).toContain(LABELS.pickers.customBadge);
+
+    await custom?.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("#providers dialog.picker-dialog").exists()).toBe(false);
+    expect((add.get("#provider-new").element as HTMLInputElement).value).toBe("e2e-llm");
+    expect(document.activeElement).toBe(add.get("#provider-new-key").element);
+    expect(mocks.apiMutation).not.toHaveBeenCalled();
+
+    await add.get("#provider-new-key").setValue("browsed-secret");
+    await add.get("form").trigger("submit");
+    await flushPromises();
+    await flushPromises();
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/settings/provider", {
+      json: expect.objectContaining({
+        scope: "global",
+        provider: "e2e-llm",
+        action: "set",
+        key: "browsed-secret",
+      }),
+    });
+    expect(wrapper.html()).not.toContain("browsed-secret");
+
+    await add.get("#provider-new").setValue("typed-custom");
+    await add.get("#provider-new-key").setValue("typed-secret");
+    await add.get("form").trigger("submit");
+    await flushPromises();
+    await flushPromises();
+    expect(mocks.apiMutation).toHaveBeenLastCalledWith("/api/settings/provider", {
+      json: expect.objectContaining({
+        scope: "global",
+        provider: "typed-custom",
+        action: "set",
+        key: "typed-secret",
+      }),
+    });
+    expect(wrapper.html()).not.toContain("typed-secret");
+    wrapper.unmount();
   });
 });

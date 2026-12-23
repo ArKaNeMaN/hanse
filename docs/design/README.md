@@ -1,5 +1,11 @@
 # Design docs
 
+- [Model catalog and credential-aware provider/model pickers](./model-catalog-and-pickers.md) - a
+  coordinator cache of `models.dev` merged with global custom model providers, plus searchable
+  settings pickers for `llm.model` (only providers with a configured credential at the target scope)
+  and the provider-key provider field, with manual entry fallback and no database migration. Status:
+  implemented and verified (journal 0075); design `oracle` PASS WITH FIXES (round 1 findings
+  folded); plan `momus` OKAY WITH FIXES (findings folded).
 - [Sidebar controls](./0057-sidebar-controls.md) - resizable/hideable desktop chat rails
   (`>= 1360px`, persisted bounds/collapse, keyboard-accessible thread-side separators) and the
   compact icon-only global sidebar (`>= 1024px`, persisted pre-paint state, project-initial

@@ -15,6 +15,7 @@ import {
   MASTER_PROJECT_ID,
   MASTER_PROJECT_NAME,
 } from "../../src/master/constants.js";
+import type { CatalogView, ModelCatalogSource } from "../../src/model-catalog/types.js";
 import { ModelProviderService } from "../../src/model-providers/index.js";
 import { SettingsService } from "../../src/settings/index.js";
 import { CompositeSkillSource } from "../../src/skill-sources/composite.js";
@@ -580,6 +581,53 @@ export const E2E_GIT_SSH_PRIVATE_KEY = [
 ].join("\n");
 export const E2E_GIT_KNOWN_HOSTS = `git.example.test ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEUyRUZpeHR1cmU ${E2E_KNOWN_HOSTS_SENTINEL}\n`;
 
+/** Deterministic catalog timestamp served by the in-memory E2E model catalog. */
+export const E2E_MODEL_CATALOG_UPDATED_AT = "2026-12-01T00:00:00.000Z";
+
+/**
+ * In-memory ModelCatalogSource fake. It never fetches models.dev: `deepseek` is keyed by the
+ * fixture, while `openai` has no credential and must stay out of the model picker.
+ */
+export function createFakeModelCatalog(): ModelCatalogSource {
+  const view: CatalogView = {
+    status: "fresh",
+    updatedAt: E2E_MODEL_CATALOG_UPDATED_AT,
+    providers: [
+      {
+        id: "deepseek",
+        name: "DeepSeek",
+        models: [
+          {
+            id: "deepseek-chat",
+            name: "DeepSeek Chat",
+            context: 128000,
+            output: 8192,
+            attachment: false,
+            reasoning: true,
+            toolCall: true,
+          },
+        ],
+      },
+      {
+        id: "openai",
+        name: "OpenAI",
+        models: [
+          {
+            id: "gpt-e2e",
+            name: "GPT E2E",
+            context: 128000,
+            output: 8192,
+            attachment: true,
+            reasoning: false,
+            toolCall: true,
+          },
+        ],
+      },
+    ],
+  };
+  return { snapshot: () => Promise.resolve(view) };
+}
+
 /** Deterministic stand-in for ssh-keygen so the fixture carries no real key material. */
 const fakeSshKeygen: RunSshKeygen = (args) => {
   if (args[0] === "-y") {
@@ -621,6 +669,7 @@ export interface SeedResult {
   projectRoots: Record<string, string>;
   settings: SettingsService;
   modelProviders: ModelProviderService;
+  modelCatalog: ModelCatalogSource;
   skills: SkillService;
   skillSources: SkillSourceService;
   effectiveSkills: CompositeSkillSource;
@@ -1395,6 +1444,8 @@ export function seed(options: SeedOptions = {}): SeedResult {
     fixtureRemotePath = options.remotePath;
   }
 
+  const modelCatalog = createFakeModelCatalog();
+
   return {
     db,
     workspaceRoot,
@@ -1403,6 +1454,7 @@ export function seed(options: SeedOptions = {}): SeedResult {
     projectRoots: Object.fromEntries(projects.map((project) => [project.id, project.rootPath])),
     settings,
     modelProviders,
+    modelCatalog,
     skills,
     skillSources,
     effectiveSkills,

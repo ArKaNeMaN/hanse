@@ -41,6 +41,7 @@ import { handleImages } from "./images.js";
 import { handleInlineMediaDownload } from "./inline-media.js";
 import { handleInternalMcp } from "./internal-mcp.js";
 import { handleMemory, isMemoryRoute } from "./memory.js";
+import { handleModelCatalogUiApi, isModelCatalogUiPath } from "./model-catalog.js";
 import { isHtmlPageRequest } from "./page-request.js";
 import { handlePartBody } from "./part-body.js";
 import {
@@ -573,6 +574,27 @@ export function createHttpServer(deps: HttpDeps): Server {
       return;
     }
     if (url.pathname === "/api/ui" || url.pathname.startsWith("/api/ui/")) {
+      if (isModelCatalogUiPath(url.pathname)) {
+        const catalogUi = handleModelCatalogUiApi(deps, pageRequest);
+        void catalogUi
+          .then((uiResponse) => {
+            if (uiResponse === undefined) {
+              response.writeHead(404, { "content-type": "application/json; charset=utf-8" });
+              response.end(JSON.stringify({ error: "not found" }));
+              return;
+            }
+            writeHttpResponse(request, response, uiResponse);
+          })
+          .catch(() => {
+            if (!response.headersSent) {
+              response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+              response.end(JSON.stringify({ error: "request failed" }));
+            } else {
+              response.end();
+            }
+          });
+        return;
+      }
       if (isAppUiPath(url.pathname)) {
         const appUi = handleAppUiApi(deps, pageRequest);
         void appUi

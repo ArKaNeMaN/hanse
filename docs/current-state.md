@@ -1,6 +1,6 @@
 # Hanse - Current State (read this first)
 
-> Last updated: 2026-12-10. This is the canonical description of what is **implemented right now**.
+> Last updated: 2026-12-23. This is the canonical description of what is **implemented right now**.
 > If this document and the code disagree, the code wins - update this document.
 > History and rationale: `docs/design/overview.md`, `docs/plans/0001-core.md`,
 > `docs/journal/0001-core.md`. Deployment: `docs/deployment.md`.
@@ -58,6 +58,9 @@ a host `opencode` auth file.
   network.
 - **Networks:** `front` contains the coordinator and IDE; `control` contains the coordinator and
   runner; each app container has its own network. App containers cannot reach the IDE or sibling apps.
+  The coordinator also needs outbound HTTPS to `models.dev` (or the configured
+  `HANSE_MODEL_CATALOG_URL`) to refresh the settings model catalog; the source is public and needs
+  no credentials.
 - **Exposed port:** `${HANSE_BIND:-127.0.0.1}:${HANSE_PORT:-8787}` (loopback by default; set
   `HANSE_BIND=0.0.0.0` or a LAN IP to expose it). `/healthz` is an unauthenticated constant liveness
   endpoint; the separate unauthenticated `/readyz` reports version, revision, schema version,
@@ -1466,14 +1469,55 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   video input modalities that Hanse's inline-attachment gate reads. The coordinator projects every
   validated provider into `OPENCODE_CONFIG_CONTENT.provider` with the bundled
   `@ai-sdk/openai-compatible` adapter; the API key stays in `provider_keys`/`auth.json`.
-  `llm.model` remains a free-form `provider/model` string with a datalist of custom models. The
-  registry is capped at 32 providers, the provider projection at 48 KiB, and the final overlay at
-  64 KiB. Adding or editing a provider marks running apps restart-required; a new provider id appears
-  in the Providers key block with `Missing`. Deleting a provider referenced by any `llm.model` row
+  `llm.model` remains a free-form `provider/model` string; the settings UI adds the catalog-backed
+  model picker and manual entry described below. The registry is capped at 32 providers, the
+  provider projection at 48 KiB, and the final overlay at 64 KiB. Adding or editing a provider marks
+  running apps restart-required; a new provider id appears in the Providers key block with
+  `Missing`. Deleting a provider referenced by any `llm.model` row
   returns `409 provider_in_use`. Warnings cover common bundled ids, existing key rows/host auth,
-  loopback base URLs, and non-loopback plain-`http` URLs. Project/app provider definitions, model
-  auto-discovery, arbitrary npm adapters, custom headers, and provider enable/disable are not
-  implemented.
+  loopback base URLs, and non-loopback plain-`http` URLs. Project/app provider definitions, automatic
+  model discovery from provider endpoints, arbitrary npm adapters, custom headers, and provider
+  enable/disable are not implemented.
+- Model catalog: the coordinator lazily caches the upstream `models.dev` catalog
+  (`https://models.dev/api.json`; `HANSE_MODEL_CATALOG_URL` overrides it, accepting only absolute
+  `http`/`https` URLs without credentials, and an invalid value warns
+  `model_catalog_config_invalid` and falls back to the default). The cache is the derived,
+  deletable file `<state>/hanse/model-catalog.json` under coordinator state, rewritten atomically
+  with mode `0600` and bounded at 16 MiB on read and write; load validation requires schema
+  version 1, the configured source URL, valid ETag/timestamps, and normalized providers, so a
+  corrupt, oversized, or source-mismatched file is ignored and any old ETag is discarded. The
+  snapshot is refreshed lazily on the first catalog-backed settings request, with no startup
+  fetch or timer: 24-hour TTL, single-flight refresh, 15-second timeout, 15-minute failure
+  backoff, 16 MiB response cap, ETag/`304` revalidation, provider/model count caps (1,000
+  providers, 50,000 total models, 2,000 per provider), and last-known-good stale fallback when a
+  refresh fails. The normalized catalog is merged with the global custom `model_providers`
+  registry; a same-id custom provider's name and models are authoritative over the catalog entry.
+  Three additive, cookie-only, human-only,
+  GET-only `/api/ui/*` routes use the existing UI-version gate and `Cache-Control: no-store`:
+  `/api/ui/model-catalog/providers` (all merged providers),
+  `/api/ui/model-picker` (providers with an effective configured credential at the current
+  settings target), and `/api/ui/model-picker/models` (models for one such provider, re-checking
+  the configured-provider condition). Responses contain only provider/model metadata, never keys
+  or host-auth content; catalog failures degrade to `status: "unavailable"`, never a 5xx.
+- Settings model picker: `llm.model` remains a free-form `provider/model` value with manual entry
+  and its existing warnings preserved. For the model row, a "Choose model" dialog loads keyed
+  provider summaries on open and the selected provider's models on demand; it lists only providers
+  with an effective configured credential at the current settings target (global, project, or
+  application; provider-key state `set` or `host`) and at least one merged model. Search filters
+  models client-side; selecting a model writes `<providerId>/<modelId>` to the row's pending value
+  and marks it dirty for the existing Save flow, without auto-saving. An existing unkeyed or
+  unknown value is never replaced automatically, and manual mode keeps the text input and
+  custom-model datalist. When the catalog
+  is unavailable, keyed custom providers still appear and manual entry works. The provider-key add
+  form keeps its free-text provider input and adds a searchable "Browse providers" dialog sourced
+  from the merged catalog, custom providers, and ids already listed in settings; selecting an id
+  fills the input and focuses the key field without submitting, and arbitrary provider ids remain
+  valid. The picker reflects the merged static catalog plus custom definitions filtered by Hanse
+  credential presence; it does not reproduce opencode's per-instance runtime model availability,
+  plan/auth-derived hiding, or dynamic discovery, and the existing host-auth non-API warning
+  remains. Existing settings read/save and provider-key mutation routes are unchanged. No new
+  dependency, database migration, launch-overlay/settings-hash change, or automatic agent restart
+  is involved.
 - Git credentials live in `setting_secrets` (migration v8), AES-256-GCM encrypted with the same
   `secret.key`. One SSH credential (`privateKey` plus optional `knownHosts`) and one HTTPS credential
   (`hosts`, `username`, `token`) may be set per scope; a narrower scope replaces the whole credential
@@ -1925,6 +1969,10 @@ Host `./state` is mounted at `/data/state` in `hanse` only:
   (`app_memory_samples`, `app_process_samples`, `host_memory_samples`,
   `service_memory_samples`, migration v33).
 - `hanse/secret.key` - AES-256-GCM key for the credential store and provider keys (mode `0600`).
+- `hanse/model-catalog.json` - derived coordinator cache of the normalized upstream model catalog
+  (version, source URL, ETag, timestamps, providers/models; mode `0600`, atomic replace). It is
+  bounded at 16 MiB and safe to delete; a corrupt, oversized, or mismatched-source file is ignored
+  and replaced after a successful refresh. It is not required in backups.
 - `hanse/skill-sources/` - content-addressed blobs, per-source snapshot manifests, staging, and trash
   for external skill sources. The DB and this directory are backed up together; the cache is
   rebuildable from the hub but a pinned snapshot is not a backup.
@@ -1994,6 +2042,7 @@ Host `HANSE_HOST_MOUNTS` is mounted at the same absolute path read-write in `han
 | `HANSE_STATE_HOME` | serve | coordinator state root (default `~/.local/state`) |
 | `HANSE_AGENTS_HOME` | serve | per-app agent state root (default `~/.local/state/hanse-agents`; Compose sets `/data/agents`) |
 | `HANSE_RUNNER_URL` | serve | runner base URL (Compose: `http://runner:8790`) |
+| `HANSE_MODEL_CATALOG_URL` | serve | upstream model catalog URL (default `https://models.dev/api.json`); absolute `http`/`https` without credentials only; invalid values warn and fall back to the default. Compose passes it through with that default. |
 | `HANSE_APP_MEMORY_MB` | serve | env-derived default for `runtime.memory_mb` (default `2048`, normalized integer `128..65536`; invalid values fall back to `2048` with a one-time warning). The setting overrides it per scope. |
 | `HANSE_APP_CPUS` | serve | container CPU quota for app containers (default `2`); environment-only in this stage |
 | `HANSE_APP_PIDS` | serve | container PID limit for app containers (default `512`); environment-only in this stage |
@@ -2241,14 +2290,25 @@ Settings stage verification:
   instance config; a restart interrupts an active turn. Chat prompts carry the effective model, so
   the main session adopts a model change on its next message without a restart; OMO subagents keep
   the profile from instance start.
-- Custom model providers are global-only, manually listed, and restricted to the bundled
-  `@ai-sdk/openai-compatible` adapter. There is no model auto-discovery, per-project provider
-  definition, custom header, OAuth provider support, or provider enable/disable. The collision
-  warning uses a curated bundled-id set, so an uncommon built-in id can be overridden without a
-  warning. Provider definitions are non-secret and every app can read the base URL and model list in
-  `OPENCODE_CONFIG_CONTENT`; keys remain encrypted. Deleting and recreating an id reuses its retained
-  key against the new base URL. The registry is capped at 32 providers and the final overlay at
-  64 KiB; a downgrade to a coordinator without v19 requires a restart.
+- Custom model providers are global-only, manually defined, and restricted to the bundled
+  `@ai-sdk/openai-compatible` adapter. There is no automatic model discovery from provider
+  endpoints, per-project provider definition, custom header, OAuth provider support, or provider
+  enable/disable. The collision warning uses a curated bundled-id set, so an uncommon built-in id
+  can be overridden without a warning. Provider definitions are non-secret and every app can read
+  the base URL and model list in `OPENCODE_CONFIG_CONTENT`; keys remain encrypted. Deleting and
+  recreating an id reuses its retained key against the new base URL. The registry is capped at 32
+  providers and the final overlay at 64 KiB; a downgrade to a coordinator without v19 requires a
+  restart.
+- The settings model picker lists the merged static `models.dev` catalog and custom definitions
+  filtered by Hanse credential presence (`set`/`host`) at the target scope. It does not reproduce
+  opencode's per-instance runtime model availability, plan/auth-derived hiding, or dynamic loader
+  discovery; it shows no cost/family/modality data, and the existing host-auth non-API warning
+  remains the only extra auth signal. Custom-provider models are still entered manually in the
+  provider definition.
+- The model catalog cache is derived from outbound HTTPS to `models.dev` (or the configured
+  `HANSE_MODEL_CATALOG_URL`) and is safe to delete. Without egress, previously cached data stays
+  readable as stale, and settings without a usable cache fall back to keyed custom providers and
+  manual entry; there is no bundled static catalog and no database table for it.
 - Skills establish precedence between Hanse-managed rows and configured external sources;
   repository `.opencode/skill(s)`, plugin, `~/.claude/skills`, `~/.agents/skills`, and cache roots
   are scanned and warned, but Hanse cannot override them, and duplicate winner selection across

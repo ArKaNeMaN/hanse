@@ -471,6 +471,27 @@ export interface SettingsLabelsProps {
     readonly changeKey: string;
     readonly masked: string;
   };
+  readonly pickers: {
+    readonly chooseModel: string;
+    readonly modelDialogTitle: string;
+    readonly providerLabel: string;
+    readonly searchProviders: string;
+    readonly searchModels: string;
+    readonly manualEntry: string;
+    readonly noProviders: string;
+    readonly noModels: string;
+    readonly unavailable: string;
+    readonly loading: string;
+    readonly retry: string;
+    readonly browseProviders: string;
+    readonly providerDialogTitle: string;
+    readonly customBadge: string;
+    readonly contextWindow: string;
+    readonly attachments: string;
+    readonly tools: string;
+    readonly reasoning: string;
+    readonly close: string;
+  };
   readonly modelProviders: {
     readonly title: string;
     readonly hint: string;

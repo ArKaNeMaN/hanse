@@ -739,6 +739,7 @@ const deps: HttpDeps = {
   manager,
   settings: fixture.settings,
   modelProviders: fixture.modelProviders,
+  modelCatalog: fixture.modelCatalog,
   ssh,
   skills: fixture.skills,
   effectiveSkills: fixture.effectiveSkills,

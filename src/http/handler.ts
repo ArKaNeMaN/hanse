@@ -22,6 +22,7 @@ import type { Principal } from "../identity/principals.js";
 import type { ImageService } from "../images/service.js";
 import type { Logger } from "../logging/logger.js";
 import { verifyAgentToken } from "../mcp/agent-tokens.js";
+import type { ModelCatalogSource } from "../model-catalog/types.js";
 import type { ModelProviderService } from "../model-providers/index.js";
 import type { InstanceManager } from "../opencode/manager.js";
 import type { PreviewService } from "../preview/service.js";
@@ -59,6 +60,7 @@ export interface HttpDeps {
   manager?: InstanceManager;
   settings?: SettingsService;
   modelProviders?: ModelProviderService;
+  modelCatalog?: ModelCatalogSource;
   ssh?: SshService;
   skills?: SkillService;
   effectiveSkills?: SkillSource;

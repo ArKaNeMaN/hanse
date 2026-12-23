@@ -424,6 +424,27 @@ export interface SettingsLabelsProps {
     readonly changeKey: string;
     readonly masked: string;
   };
+  readonly pickers: {
+    readonly chooseModel: string;
+    readonly modelDialogTitle: string;
+    readonly providerLabel: string;
+    readonly searchProviders: string;
+    readonly searchModels: string;
+    readonly manualEntry: string;
+    readonly noProviders: string;
+    readonly noModels: string;
+    readonly unavailable: string;
+    readonly loading: string;
+    readonly retry: string;
+    readonly browseProviders: string;
+    readonly providerDialogTitle: string;
+    readonly customBadge: string;
+    readonly contextWindow: string;
+    readonly attachments: string;
+    readonly tools: string;
+    readonly reasoning: string;
+    readonly close: string;
+  };
   readonly modelProviders: {
     readonly title: string;
     readonly hint: string;
@@ -1049,7 +1070,7 @@ function providerState(status: ProviderKeyStatus): SettingsProviderRowProps["sta
   return status.state;
 }
 
-function providerConfigured(status: ProviderKeyStatus): boolean {
+export function providerConfigured(status: ProviderKeyStatus): boolean {
   return status.state === "set" || status.state === "host";
 }
 
@@ -1229,6 +1250,28 @@ const LABELS: SettingsLabelsProps = {
     providerPlaceholder: "deepseek",
     changeKey: "Change key",
     masked: "Not shown",
+  },
+  pickers: {
+    chooseModel: "Choose model",
+    modelDialogTitle: "Choose a model",
+    providerLabel: "Provider",
+    searchProviders: "Search providers",
+    searchModels: "Search models",
+    manualEntry: "Enter manually",
+    noProviders:
+      "No providers have a configured credential at this scope. Add a provider key below or enter the model manually.",
+    noModels: "No models found for this provider.",
+    unavailable: "The model catalog is unavailable. Only custom providers are shown.",
+    loading: "Loading...",
+    retry: "Retry",
+    browseProviders: "Browse providers",
+    providerDialogTitle: "Choose a provider",
+    customBadge: "Custom",
+    contextWindow: "Context",
+    attachments: "Attachments",
+    tools: "Tools",
+    reasoning: "Reasoning",
+    close: "Close",
   },
   modelProviders: {
     title: "Custom model providers",

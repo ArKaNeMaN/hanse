@@ -25,6 +25,7 @@ import {
   type HttpResponse,
   safeDecode,
 } from "./handler.js";
+import { isModelCatalogUiPath, MODEL_CATALOG_UI_PATHS } from "./model-catalog.js";
 import { isHtmlPageRequest } from "./page-request.js";
 import { buildAppProps } from "./props/app.js";
 import { buildChatProps, type ChatProps } from "./props/chat.js";
@@ -60,6 +61,7 @@ import {
   safeLocalPath,
   spaShell,
 } from "./ui.js";
+import { agentForbidden, authorizeUiRead, jsonResponse } from "./ui-api.js";
 import { requireUiVersion } from "./ui-version.js";
 
 const UI_BASE = "/assets/ui/";
@@ -624,19 +626,6 @@ function renderLoginSpaDocument(input: {
   };
 }
 
-function jsonResponse(
-  status: number,
-  value: unknown,
-  headers?: Record<string, string>,
-): HttpResponse {
-  return {
-    status,
-    contentType: "application/json; charset=utf-8",
-    body: JSON.stringify(value),
-    ...(headers === undefined ? {} : { headers }),
-  };
-}
-
 function settingsScopeForMatch(match: PageMatch): {
   scope: SettingsScope;
   target: SettingsTarget;
@@ -955,14 +944,6 @@ function workspaceShellFor(match: PageMatch, props: unknown): WorkspaceShellInpu
   return undefined;
 }
 
-function agentForbidden(): HttpResponse {
-  return jsonResponse(
-    403,
-    { error: "agent tokens may only call the MCP endpoint" },
-    { "cache-control": "no-store" },
-  );
-}
-
 function staticError(status: number, title: string, message: string): HttpResponse {
   return staticErrorResponse({
     status,
@@ -1198,6 +1179,7 @@ const UI_API_PATHS = new Set([
   "/api/ui/targets",
   "/api/ui/chat",
   "/api/ui/terminal",
+  ...MODEL_CATALOG_UI_PATHS,
 ]);
 const UI_SKILL_PATH = /^\/api\/ui\/skills\/([^/]+)$/;
 const UI_PROJECT_PATH = /^\/api\/ui\/projects\/([^/]+)$/;
@@ -1226,40 +1208,15 @@ export function isAppUiPath(pathname: string): boolean {
   return UI_APP_PATH.test(pathname);
 }
 
-/** Shared cookie-only auth envelope for `/api/ui/*`: agent tokens and human bearers are rejected. */
-function authorizeUiRead(deps: HttpDeps, request: HttpRequest): HttpResponse | undefined {
-  const presented = agentTokenFor(request);
-  if (presented !== undefined && verifyAgentToken(deps.db, presented) !== undefined) {
-    return agentForbidden();
-  }
-  if (humanFromCookie(deps, request) !== undefined) {
-    return undefined;
-  }
-  const authorization = request.headers.authorization?.trim();
-  if (authorization !== undefined && authorization.length > 0) {
-    return jsonResponse(
-      403,
-      { error: "cookie sign-in required", code: "cookie_required" },
-      {
-        "cache-control": "no-store",
-      },
-    );
-  }
-  return jsonResponse(
-    401,
-    { error: "sign in required", code: "unauthenticated" },
-    {
-      "cache-control": "no-store",
-    },
-  );
-}
-
 /** Cookie-only `/api/ui/*` JSON endpoints. Agent bearer tokens and human bearers are rejected. */
 export function handleUiApi(
   deps: HttpDeps,
   request: HttpRequest,
   input: SpaContext = {},
 ): HttpResponse | undefined {
+  if (isModelCatalogUiPath(request.path)) {
+    return undefined;
+  }
   if (request.method !== "GET") {
     return undefined;
   }

@@ -98,9 +98,10 @@ application adds one agent container when it is used.
 | Free disk | 20 GB | 40+ GB on SSD |
 | Client | A current browser with WebSocket support | Same |
 
-- **Network:** outbound HTTPS to GHCR, the model provider, and git remotes; outbound SSH for
-  operator-defined SSH hosts. Inbound TCP 8787 only if the UI is exposed; use a TLS reverse proxy
-  beyond a trusted LAN.
+- **Network:** outbound HTTPS to GHCR, `models.dev` (or the configured
+  `HANSE_MODEL_CATALOG_URL`) for the settings model catalog, the model provider, and git remotes;
+  outbound SSH for operator-defined SSH hosts. Inbound TCP 8787 only if the UI is exposed; use a
+  TLS reverse proxy beyond a trusted LAN.
 - **Model access:** a provider API key or a host `opencode` login.
 
 **Sizing.** The minimum in the table assumes the default 2 GB app cap and covers the idle

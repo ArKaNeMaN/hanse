@@ -1,5 +1,23 @@
 # Open questions
 
+> Stage: `0062-model-catalog-and-pickers`. Owner request received 2026-12-23. There are no open
+> items.
+
+## Stage `0062-model-catalog-and-pickers` - resolved owner decisions
+
+1. **Catalog source** - choose at maintainer discretion: fetch models.dev directly unless opencode
+   enriches the catalog meaningfully. Verified: upstream catalog is byte-identical; opencode's
+   extra changes are per-instance config/auth/custom-loaders. Chosen: direct
+   `https://models.dev/api.json` with Hanse-owned custom-provider overlay and credential filter.
+2. **Hanse-side enrichment** - merge Hanse's global custom model providers into the catalog; custom
+   definitions/models shadow same-id catalog entries.
+3. **Model picker visibility** - show only providers with an effective configured credential
+   (provider key or host auth) at the current global/project/application settings target.
+4. **Cache and fallback** - cache URL/TTL/backoff/limits and keeping manual free-text entry are
+   implementation decisions; catalog failure must never block settings edits.
+5. **Delivery** - full feature cycle authorized: design, design review, owner questions, plan, plan
+   review, implementation, record, commit, and push to `origin`.
+
 > Stage: `0057-sidebar-controls`. Owner request received 2026-12-21. There are no open items.
 
 ## Stage `0057-sidebar-controls` - resolved owner decisions
