@@ -1,0 +1,57 @@
+{
+  "handoff": {
+    "onlyHumanDecision": "Only a human operator can decide an approval.",
+    "replyApproved": "Reply approved.",
+    "replyRejected": "Reply rejected.",
+    "handoffApproved": "Handoff approved.",
+    "handoffRejected": "Handoff rejected.",
+    "createdAwaitingApproval": "Handoff created; awaiting operator approval.",
+    "created": "Handoff created.",
+    "noSummary": "(no summary)",
+    "policyRuleDeleted": "Handoff policy rule deleted.",
+    "policySaved": "Handoff policy saved.",
+    "grantNotFound": "Handoff grant not found.",
+    "grantDeleted": "Handoff grant deleted.",
+    "grantSaved": "Handoff grant saved.",
+    "cancelled": "Handoff cancelled.",
+    "replyStarted": "Reply started in a new session.",
+    "replyQueued": "Reply delivery queued.",
+    "replyCancelled": "Reply delivery cancelled."
+  },
+  "project": {
+    "created": "Project created."
+  },
+  "application": {
+    "added": "Application added."
+  },
+  "deletion": {
+    "projectDeleted": "Project deleted.",
+    "applicationDeleted": "Application deleted.",
+    "warningsSuffix": "Completed with {count} warning. | Completed with {count} warnings."
+  },
+  "settings": {
+    "saved": "Settings saved.",
+    "providerDeleted": "Provider deleted.",
+    "providerSaved": "Provider saved.",
+    "providerKeyUpdated": "Provider key updated.",
+    "applicationNotFound": "Application not found.",
+    "agentRuntimeNotConfigured": "Agent runtime is not configured.",
+    "agentNotRunning": "Agent is not running; settings apply on next start.",
+    "restartFailed": "Restart failed. Check the runtime log and retry.",
+    "agentRestarted": "Agent restarted."
+  },
+  "skills": {
+    "changesDiscarded": "Changes discarded.",
+    "created": "Skill created.",
+    "disabledHere": "Skill disabled here.",
+    "overriddenHere": "Skill overridden here.",
+    "deleted": "Skill deleted.",
+    "reverted": "Skill reverted to inherited.",
+    "saved": "Skill saved."
+  },
+  "images": {
+    "buildStarted": "Image build started.",
+    "rolledBack": "Image rolled back.",
+    "rollbackRestarted": "Image rolled back; the agent restarted."
+  }
+}

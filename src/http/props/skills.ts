@@ -12,8 +12,10 @@
  */
 
 import path from "node:path";
+import { t as serverT } from "../../i18n/server.js";
 import { resolveInstanceEnv } from "../../opencode/instance.js";
 import type { RegisteredApp } from "../../registry/index.js";
+import type { UiLocale } from "../../shared/i18n/locale.js";
 import {
   type EffectiveSkill,
   type ResolvedSkills,
@@ -50,14 +52,39 @@ export class SkillsTargetError extends Error {
 }
 
 /* ------------------------------------------------------------------------- */
+/* Translation helpers                                                        */
+/* ------------------------------------------------------------------------- */
+
+type Translate = (
+  key: string,
+  params?: Readonly<Record<string, unknown>>,
+  count?: number,
+) => string;
+
+function translator(locale: UiLocale = "en", fallbackLocale: UiLocale = "en"): Translate {
+  return (key, params, count) => serverT(locale, key, params, count, fallbackLocale);
+}
+
+function scopeLabelFor(scope: SkillScope, tr: Translate): string {
+  return tr(
+    scope === "global"
+      ? "skills.scope.global"
+      : scope === "project"
+        ? "skills.scope.project"
+        : "skills.scope.app",
+  );
+}
+
+/* ------------------------------------------------------------------------- */
 /* Scope, target, and paths                                                   */
 /* ------------------------------------------------------------------------- */
 
-export function scopeLabel(scope: SkillScope): string {
-  if (scope === "global") {
-    return "Global";
-  }
-  return scope === "project" ? "Project" : "Application";
+export function scopeLabel(
+  scope: SkillScope,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): string {
+  return scopeLabelFor(scope, translator(locale, fallbackLocale));
 }
 
 export function scopeRank(scope: SkillScope): number {
@@ -329,27 +356,43 @@ export function warningsFor(
   return warnings.filter((warning) => warning.name === name && codes.includes(warning.code));
 }
 
-export function warningText(warning: SkillWarning): string {
+function warningTextFor(warning: SkillWarning, tr: Translate): string {
   if (warning.code === "skill_collision") {
-    return `"${warning.name ?? ""}" also exists at ${warning.root ?? "another skill root"}`;
+    return tr("skills.warnings.collision", {
+      name: warning.name ?? "",
+      root: warning.root ?? tr("skills.warnings.anotherRoot"),
+    });
   }
   if (warning.code === "skill_source_conflict") {
-    return `"${warning.name ?? ""}" is also provided by ${
-      warning.sourceName ?? "an external source"
-    } but this local skill wins.`;
+    return tr("skills.warnings.sourceConflict", {
+      name: warning.name ?? "",
+      source: warning.sourceName ?? tr("skills.warnings.externalSource"),
+    });
   }
   if (warning.code === "skill_source_quarantined") {
-    return `"${warning.name ?? ""}" from ${
-      warning.sourceName ?? "an external source"
-    } was quarantined and is not available.`;
+    return tr("skills.warnings.sourceQuarantined", {
+      name: warning.name ?? "",
+      source: warning.sourceName ?? tr("skills.warnings.externalSource"),
+    });
   }
   if (warning.code === "skill_source_stale") {
-    const source = warning.sourceName ?? "an external source";
+    const source = warning.sourceName ?? tr("skills.warnings.externalSource");
     return warning.lastSuccessAt === undefined
-      ? `${source} has not synced recently.`
-      : `${source} has not synced since ${warning.lastSuccessAt}.`;
+      ? tr("skills.warnings.sourceStale", { source })
+      : tr("skills.warnings.sourceStaleSince", { source, time: warning.lastSuccessAt });
   }
-  return `"${warning.name ?? ""}" is disabled here but also exists at ${warning.root ?? "another skill root"}`;
+  return tr("skills.warnings.disabledElsewhere", {
+    name: warning.name ?? "",
+    root: warning.root ?? tr("skills.warnings.anotherRoot"),
+  });
+}
+
+export function warningText(
+  warning: SkillWarning,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): string {
+  return warningTextFor(warning, translator(locale, fallbackLocale));
 }
 
 export interface SkillWarningProps {
@@ -361,30 +404,46 @@ export interface SkillWarningProps {
   readonly text: string;
 }
 
-export function skillWarningProps(warning: SkillWarning): SkillWarningProps {
+function skillWarningPropsFor(warning: SkillWarning, tr: Translate): SkillWarningProps {
   return {
     code: warning.code,
     name: warning.name ?? null,
     root: warning.root ?? null,
     sourceName: warning.sourceName ?? null,
     sourceSlug: warning.sourceSlug ?? null,
-    text: warningText(warning),
+    text: warningTextFor(warning, tr),
   };
 }
 
-export function issueText(issue: SkillStoredIssue): string {
+export function skillWarningProps(
+  warning: SkillWarning,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): SkillWarningProps {
+  return skillWarningPropsFor(warning, translator(locale, fallbackLocale));
+}
+
+function issueTextFor(issue: SkillStoredIssue, tr: Translate): string {
   switch (issue.code) {
     case "invalid_skill_name":
-      return "The stored name is not a valid skill name. Names are immutable; delete and re-create the skill.";
+      return tr("skills.issues.invalidName");
     case "invalid_skill_metadata":
-      return `The stored metadata is not valid JSON: ${issue.detail}`;
+      return tr("skills.issues.invalidMetadata", { detail: issue.detail });
     case "invalid_skill_reference":
-      return `Reference ${issue.path}: ${issue.detail}`;
+      return tr("skills.issues.invalidReference", { path: issue.path, detail: issue.detail });
     case "invalid_skill_file":
-      return `File ${issue.path}: ${issue.detail}`;
+      return tr("skills.issues.invalidFile", { path: issue.path, detail: issue.detail });
     case "invalid_skill_bundle":
-      return `The stored bundle is invalid: ${issue.detail}`;
+      return tr("skills.issues.invalidBundle", { detail: issue.detail });
   }
+}
+
+export function issueText(
+  issue: SkillStoredIssue,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): string {
+  return issueTextFor(issue, translator(locale, fallbackLocale));
 }
 
 export function issueAnchor(issue: SkillStoredIssue): string | undefined {
@@ -408,15 +467,25 @@ export interface SkillIssueProps {
   readonly anchor: string | null;
 }
 
-export function skillIssueProps(
+function skillIssuePropsFor(
   issues: readonly SkillStoredIssue[],
   owned: boolean,
+  tr: Translate,
 ): SkillIssueProps[] {
   return issues.map((issue) => ({
     code: issue.code,
-    message: issueText(issue),
+    message: issueTextFor(issue, tr),
     anchor: owned ? (issueAnchor(issue) ?? null) : null,
   }));
+}
+
+export function skillIssueProps(
+  issues: readonly SkillStoredIssue[],
+  owned: boolean,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): SkillIssueProps[] {
+  return skillIssuePropsFor(issues, owned, translator(locale, fallbackLocale));
 }
 
 export interface SkillPendingAppProps {
@@ -686,6 +755,7 @@ interface InventoryRow {
 function buildInventoryRows(
   model: SurfaceModel,
   warnings: readonly SkillWarning[],
+  tr: Translate,
 ): InventoryRow[] {
   const effectiveByName = new Map<string, EffectiveSkill>();
   for (const skill of model.resolved.effective) {
@@ -728,38 +798,47 @@ function buildInventoryRows(
           (issue) => issue.code === "invalid_skill_name",
         );
         if (effective !== undefined && effective.id !== scoped.id) {
-          stateLabel = invalidName ? "Invalid here" : "Invalid local override";
+          stateLabel = invalidName
+            ? tr("skills.inventory.stateLabels.invalid")
+            : tr("skills.inventory.stateLabels.invalidOverride");
           effectiveId = effective.id;
           effectiveScope = effective.source;
           originScope = effective.source ?? scoped.scope;
-          originText = `Effective source: ${
-            effective.source === null ? "hub" : scopeLabel(effective.source)
-          }`;
+          originText = tr("skills.inventory.origin.effectiveSource", {
+            source:
+              effective.source === null
+                ? tr("skills.scope.hub")
+                : scopeLabelFor(effective.source, tr),
+          });
         } else {
-          stateLabel = "Invalid here";
+          stateLabel = tr("skills.inventory.stateLabels.invalid");
           originScope = scoped.scope;
-          originText = "Defined here";
+          originText = tr("skills.inventory.origin.definedHere");
         }
         repairId = scoped.id;
       } else if (!scoped.enabled) {
         const disabled = disabledByName.get(name);
         state = "disabled";
-        stateLabel = "Disabled here";
+        stateLabel = tr("skills.inventory.stateLabels.disabled");
         originScope = disabled?.source ?? scoped.scope;
         originText =
           disabled?.source === null || disabled?.source === undefined
-            ? "Hidden at this scope"
-            : `Inherited from ${scopeLabel(disabled.source)}`;
+            ? tr("skills.inventory.origin.hiddenHere")
+            : tr("skills.inventory.origin.inheritedFrom", {
+                source: scopeLabelFor(disabled.source, tr),
+              });
         shadows =
           disabled?.source === null || disabled?.source === undefined ? [] : [disabled.source];
       } else {
         state = "enabled";
-        stateLabel = "Enabled here";
+        stateLabel = tr("skills.inventory.stateLabels.enabled");
         originScope = scoped.scope;
         originText =
           effective === undefined || effective.shadows.length === 0
-            ? "Defined here"
-            : `Overrides ${effective.shadows.map(scopeLabel).join(", ")}`;
+            ? tr("skills.inventory.origin.definedHere")
+            : tr("skills.inventory.origin.overrides", {
+                scopes: effective.shadows.map((scope) => scopeLabelFor(scope, tr)).join(", "),
+              });
         shadows = effective?.shadows ?? [];
       }
       rows.push({
@@ -798,9 +877,11 @@ function buildInventoryRows(
         description: effective.description,
         scope: null,
         state: "inherited",
-        stateLabel: "Hub",
+        stateLabel: tr("skills.inventory.stateLabels.hub"),
         originScope: null,
-        originText: `Hub · ${effective.origin?.sourceName ?? "source"}`,
+        originText: tr("skills.inventory.origin.hubSource", {
+          source: effective.origin?.sourceName ?? tr("skills.inventory.origin.sourceFallback"),
+        }),
         origin: effective.origin,
         mode: "external",
         sourceName: effective.origin?.sourceName ?? null,
@@ -821,11 +902,12 @@ function buildInventoryRows(
       description: effective.description,
       scope: effective.source,
       state: "inherited",
-      stateLabel: "Inherited",
+      stateLabel: tr("skills.inventory.stateLabels.inherited"),
       originScope: effective.source,
-      originText: `Inherited from ${
-        effective.source === null ? "hub" : scopeLabel(effective.source)
-      }`,
+      originText: tr("skills.inventory.origin.inheritedFrom", {
+        source:
+          effective.source === null ? tr("skills.scope.hub") : scopeLabelFor(effective.source, tr),
+      }),
       origin: null,
       mode: "managed",
       sourceName: null,
@@ -880,18 +962,24 @@ const ATTENTION_RANK: Record<SkillsAttentionTone, number> = {
   disabled: 2,
 };
 
-function attentionItem(row: InventoryRow, tone: SkillsAttentionTone): SkillsAttentionItemProps {
+function attentionItem(
+  row: InventoryRow,
+  tone: SkillsAttentionTone,
+  tr: Translate,
+): SkillsAttentionItemProps {
   const primaryId = row.repairId ?? row.effectiveId ?? row.id;
   const reason =
     tone === "invalid"
       ? row.issues[0] === undefined
-        ? "Invalid skill"
-        : issueText(row.issues[0])
+        ? tr("skills.inventory.origin.invalidSkill")
+        : issueTextFor(row.issues[0], tr)
       : tone === "collision"
         ? row.collisions[0] === undefined
-          ? "Collides with another skill root"
-          : skillWarningProps(row.collisions[0]).text
-        : `Hides ${row.shadows.map(scopeLabel).join(", ")}`;
+          ? tr("skills.inventory.origin.collisionReason")
+          : skillWarningPropsFor(row.collisions[0], tr).text
+        : tr("skills.inventory.origin.hides", {
+            scopes: row.shadows.map((scope) => scopeLabelFor(scope, tr)).join(", "),
+          });
   return {
     key: row.externalKey ?? String(primaryId ?? row.name),
     name: row.name,
@@ -910,6 +998,7 @@ function buildAttention(
   filter: InventoryFilter,
   search: string,
   truncated: number | null,
+  tr: Translate,
 ): SkillsAttentionProps {
   const candidates: Array<{ row: InventoryRow; tone: SkillsAttentionTone }> = [];
   for (const row of rows) {
@@ -923,7 +1012,7 @@ function buildAttention(
       ATTENTION_RANK[left.tone] - ATTENTION_RANK[right.tone] ||
       (left.row.name < right.row.name ? -1 : left.row.name > right.row.name ? 1 : 0),
   );
-  const items = candidates.slice(0, 3).map((entry) => attentionItem(entry.row, entry.tone));
+  const items = candidates.slice(0, 3).map((entry) => attentionItem(entry.row, entry.tone, tr));
   return {
     count: candidates.length,
     items,
@@ -964,14 +1053,15 @@ function filterOptions(
   pagePath: string,
   filter: InventoryFilter,
   search: string,
+  tr: Translate,
 ): SkillsFilterProps[] {
   const values: Array<{ value: InventoryFilter; label: string }> = [
-    { value: "all", label: "All" },
-    { value: "defined", label: "Defined here" },
-    { value: "inherited", label: "Inherited" },
-    { value: "external", label: "External" },
-    { value: "disabled", label: "Disabled" },
-    { value: "invalid", label: "Invalid" },
+    { value: "all", label: tr("skills.inventory.filters.all") },
+    { value: "defined", label: tr("skills.inventory.filters.defined") },
+    { value: "inherited", label: tr("skills.inventory.filters.inherited") },
+    { value: "external", label: tr("skills.inventory.filters.external") },
+    { value: "disabled", label: tr("skills.inventory.filters.disabled") },
+    { value: "invalid", label: tr("skills.inventory.filters.invalid") },
   ];
   return values.map((entry) => ({
     value: entry.value,
@@ -987,15 +1077,17 @@ function emptyProps(options: {
   pagePath: string;
   allEmpty: boolean;
   search: string;
+  tr: Translate;
 }): SkillsEmptyProps {
+  const { tr } = options;
   const createHref = createPagePath(options.scope, options.target);
   if (options.allEmpty) {
     return {
       kind: "none",
       iconName: "code",
-      title: "No skills here yet",
-      body: "A skill is a reusable procedure an agent loads at start. Create the first skill at this scope, or inherit one from a wider scope.",
-      actionLabel: "Create the first skill",
+      title: tr("skills.inventory.empty.noneTitle"),
+      body: tr("skills.inventory.empty.noneBody"),
+      actionLabel: tr("skills.inventory.empty.createFirst"),
       actionHref: createHref,
       actionStyle: "primary",
       actionIcon: "plus",
@@ -1005,9 +1097,9 @@ function emptyProps(options: {
     return {
       kind: "search",
       iconName: "search",
-      title: "No skills match your search",
-      body: `Nothing matches “${options.search}” at this scope.`,
-      actionLabel: "Clear search",
+      title: tr("skills.inventory.empty.searchTitle"),
+      body: tr("skills.inventory.empty.searchBody", { search: options.search }),
+      actionLabel: tr("skills.inventory.empty.clearSearch"),
       actionHref: options.pagePath,
       actionStyle: "secondary",
       actionIcon: null,
@@ -1016,9 +1108,9 @@ function emptyProps(options: {
   return {
     kind: "filter",
     iconName: "inbox",
-    title: "No skills match this filter",
-    body: "Try another filter to see the skills at this scope.",
-    actionLabel: "Show all skills",
+    title: tr("skills.inventory.empty.filterTitle"),
+    body: tr("skills.inventory.empty.filterBody"),
+    actionLabel: tr("skills.inventory.empty.showAll"),
     actionHref: options.pagePath,
     actionStyle: "secondary",
     actionIcon: null,
@@ -1033,6 +1125,8 @@ export interface SkillsInventoryBuildInput {
   readonly target: SkillTarget;
   readonly filter: InventoryFilter;
   readonly search: string;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
 export function buildSkillsInventoryProps(
@@ -1042,12 +1136,13 @@ export function buildSkillsInventoryProps(
   if (entities === undefined) {
     return undefined;
   }
+  const tr = translator(input.locale ?? "en", input.fallbackLocale ?? "en");
   const project = entities.project;
   const app = entities.app;
   const pagePath = skillsPagePath(input.scope, input.target);
   const model = surfaceModel(input.deps, input.skills, input.scope, input.target, pagePath);
   const warnings = model.preview?.warnings ?? model.resolved.warnings;
-  const allRows = buildInventoryRows(model, warnings);
+  const allRows = buildInventoryRows(model, warnings, tr);
   const rows = allRows
     .filter((row) => inventoryMatchesFilter(row, input.filter))
     .filter((row) => inventoryMatchesSearch(row, input.search));
@@ -1055,24 +1150,27 @@ export function buildSkillsInventoryProps(
   const from = encodeURIComponent(pagePath);
   const description =
     input.scope === "global"
-      ? "Reusable procedures every application can load. Project and application scopes can override or disable them."
+      ? tr("skills.inventory.description.global")
       : input.scope === "project"
-        ? `Skills for ${project?.name ?? ""}. Application scopes can override or disable them.`
-        : `Skills for ${app?.appKey ?? ""}. This is the narrowest scope.`;
+        ? tr("skills.inventory.description.project", { name: project?.name ?? "" })
+        : tr("skills.inventory.description.app", { app: app?.appKey ?? "" });
   const breadcrumb =
     input.scope === "global"
-      ? [{ label: "Workbench", href: "/" }, { label: "Skills" }]
+      ? [
+          { label: tr("skills.breadcrumb.workbench"), href: "/" },
+          { label: tr("skills.labels.title") },
+        ]
       : input.scope === "project"
         ? [
-            { label: "Projects", href: "/projects" },
+            { label: tr("skills.breadcrumb.projects"), href: "/projects" },
             {
               label: project?.name ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
             },
-            { label: "Skills" },
+            { label: tr("skills.labels.title") },
           ]
         : [
-            { label: "Projects", href: "/projects" },
+            { label: tr("skills.breadcrumb.projects"), href: "/projects" },
             {
               label: project?.name ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
@@ -1081,7 +1179,7 @@ export function buildSkillsInventoryProps(
               label: app?.appKey ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}/apps/${encodeURIComponent(app?.appKey ?? "")}`,
             },
-            { label: "Skills" },
+            { label: tr("skills.labels.title") },
           ];
   const meta = [
     ...(input.scope === "global" ? [] : [project?.name ?? ""]),
@@ -1103,10 +1201,11 @@ export function buildSkillsInventoryProps(
     input.target.projectId === undefined || input.target.appKey === undefined
       ? null
       : `/projects/${encodeURIComponent(input.target.projectId)}/apps/${encodeURIComponent(input.target.appKey)}/skills`;
+  const labels = labelsFor(tr);
   return {
     scope: {
       scope: input.scope,
-      scopeLabel: scopeLabel(input.scope),
+      scopeLabel: scopeLabelFor(input.scope, tr),
       projectId: input.target.projectId ?? null,
       projectName: project?.name ?? null,
       appKey: input.target.appKey ?? null,
@@ -1123,8 +1222,8 @@ export function buildSkillsInventoryProps(
             : `/projects/${encodeURIComponent(input.target.projectId)}/apps/${encodeURIComponent(input.target.appKey)}/settings`,
       breadcrumb,
       nav: {
-        ariaLabel: "Skills",
-        groupLabel: "Skills scope",
+        ariaLabel: tr("skills.labels.navAriaLabel"),
+        groupLabel: tr("skills.labels.scopeGroupLabel"),
         globalHref,
         projectHref,
         appHref,
@@ -1133,30 +1232,30 @@ export function buildSkillsInventoryProps(
       options: [
         {
           scope: "global",
-          label: "Global",
+          label: tr("skills.scope.global"),
           shortLabel: null,
           href: globalHref,
           current: input.scope === "global",
         },
         {
           scope: "project",
-          label: "Project",
+          label: tr("skills.scope.project"),
           shortLabel: null,
           href: projectHref,
           current: input.scope === "project",
         },
         {
           scope: "app",
-          label: "Application",
-          shortLabel: "App",
+          label: tr("skills.scope.app"),
+          shortLabel: tr("skills.scope.appShort"),
           href: appHref,
           current: input.scope === "app",
         },
       ],
     },
-    title: "Skills",
+    title: tr("skills.labels.title"),
     description,
-    overline: scopeLabel(input.scope),
+    overline: scopeLabelFor(input.scope, tr),
     meta,
     breadcrumb,
     rows: rows.map((row) => {
@@ -1187,22 +1286,22 @@ export function buildSkillsInventoryProps(
         fileCount: row.fileCount,
         references: row.references,
         updatedAt: row.updatedAt,
-        issues: skillIssueProps(row.issues, false),
-        collisions: row.collisions.map(skillWarningProps),
+        issues: skillIssuePropsFor(row.issues, false, tr),
+        collisions: row.collisions.map((warning) => skillWarningPropsFor(warning, tr)),
         repairId: row.repairId ?? null,
         effectiveId: row.effectiveId ?? null,
         effectiveScope: row.effectiveScope ?? null,
         href,
         effectiveHref,
-        actionLabel: `Open ${row.name}`,
+        actionLabel: tr("skills.inventory.openSkill", { name: row.name }),
       };
     }),
     allCount: allRows.length,
     matchedCount: rows.length,
     counts,
     filter: input.filter,
-    filters: filterOptions(pagePath, input.filter, input.search),
-    attention: buildAttention(allRows, pagePath, input.filter, input.search, truncated),
+    filters: filterOptions(pagePath, input.filter, input.search, tr),
+    attention: buildAttention(allRows, pagePath, input.filter, input.search, truncated, tr),
     search: {
       action: pagePath,
       query: input.search,
@@ -1210,7 +1309,7 @@ export function buildSkillsInventoryProps(
       clearHref: pagePath,
     },
     createHref: createPagePath(input.scope, input.target),
-    createLabel: "New skill",
+    createLabel: tr("skills.labels.create"),
     empty:
       allRows.length === 0
         ? emptyProps({
@@ -1219,6 +1318,7 @@ export function buildSkillsInventoryProps(
             pagePath,
             allEmpty: true,
             search: input.search,
+            tr,
           })
         : rows.length === 0
           ? emptyProps({
@@ -1227,37 +1327,41 @@ export function buildSkillsInventoryProps(
               pagePath,
               allEmpty: false,
               search: input.search,
+              tr,
             })
           : null,
     error: null,
-    warnings: warnings.map(skillWarningProps),
+    warnings: warnings.map((warning) => skillWarningPropsFor(warning, tr)),
     truncated,
     pending: pendingApps(input.site, input.scope, input.target, pagePath),
     returnTo: pagePath,
-    labels: SKILLS_LABELS,
+    labels,
   };
 }
 
-const SKILLS_LABELS: SkillsLabelsProps = {
-  navAriaLabel: "Skills",
-  scopeGroupLabel: "Skills scope",
-  title: "Skills",
-  createTitle: "New skill",
-  detailTitle: "Skill",
-  create: "New skill",
-  backToSkills: "Back to skills",
-  override: "Override here",
-  disable: "Disable here",
-  editAtSource: "Edit at source",
-  openEffective: "Open effective source",
-  openTombstone: "Open tombstone",
-  revert: "Revert to inherited",
-  openRepair: "Open/repair at context",
-  openSource: "Open source",
-  save: "Save changes",
-  discard: "Discard changes",
-  delete: "Delete skill",
-};
+function labelsFor(tr: Translate): SkillsLabelsProps {
+  const l = (key: string): string => tr(`skills.labels.${key}`);
+  return {
+    navAriaLabel: l("navAriaLabel"),
+    scopeGroupLabel: l("scopeGroupLabel"),
+    title: l("title"),
+    createTitle: l("createTitle"),
+    detailTitle: l("detailTitle"),
+    create: l("create"),
+    backToSkills: l("backToSkills"),
+    override: l("override"),
+    disable: l("disable"),
+    editAtSource: l("editAtSource"),
+    openEffective: l("openEffective"),
+    openTombstone: l("openTombstone"),
+    revert: l("revert"),
+    openRepair: l("openRepair"),
+    openSource: l("openSource"),
+    save: l("save"),
+    discard: l("discard"),
+    delete: l("delete"),
+  };
+}
 
 /* ------------------------------------------------------------------------- */
 /* Workspace values                                                           */
@@ -1364,50 +1468,69 @@ export interface WorkspaceState {
   editable: boolean;
 }
 
-export function stateLabelFor(name: WorkspaceStateName): string {
+function stateLabelForKey(name: WorkspaceStateName, tr: Translate): string {
   switch (name) {
     case "editable":
-      return "Enabled here";
+      return tr("skills.workspace.stateLabels.editable");
     case "tombstone":
-      return "Disabled here";
+      return tr("skills.workspace.stateLabels.tombstone");
     case "invalid-owned":
-      return "Invalid here";
+      return tr("skills.workspace.stateLabels.invalid");
     case "invalid-owned-name":
-      return "Invalid here";
+      return tr("skills.workspace.stateLabels.invalid");
     case "inherited":
-      return "Inherited";
+      return tr("skills.workspace.stateLabels.inherited");
     case "shadowed":
-      return "Shadowed";
+      return tr("skills.workspace.stateLabels.shadowed");
     case "hidden":
-      return "Hidden at this context";
+      return tr("skills.workspace.stateLabels.hidden");
     case "invalid-context":
-      return "Invalid here";
+      return tr("skills.workspace.stateLabels.invalid");
     case "not-effective":
-      return "Not effective here";
+      return tr("skills.workspace.stateLabels.notEffective");
   }
 }
 
-export function stateNote(state: WorkspaceState, row: SkillRow): string {
+export function stateLabelFor(
+  name: WorkspaceStateName,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): string {
+  return stateLabelForKey(name, translator(locale, fallbackLocale));
+}
+
+function stateNoteFor(state: WorkspaceState, row: SkillRow, tr: Translate): string {
   switch (state.name) {
     case "editable":
-      return "Defined at this scope. Saving changes applies to this row only.";
+      return tr("skills.workspace.stateNotes.editable");
     case "tombstone":
-      return "This tombstone hides the wider skill. Enable it and save to restore the inherited body, or revert below.";
+      return tr("skills.workspace.stateNotes.tombstone");
     case "invalid-owned":
-      return "This row is invalid and is not effective. Repair the issues above and save.";
+      return tr("skills.workspace.stateNotes.invalidOwned");
     case "invalid-owned-name":
-      return "The stored name is invalid, so this row cannot be repaired in place. Delete and re-create it with a valid name.";
+      return tr("skills.workspace.stateNotes.invalidOwnedName");
     case "inherited":
-      return `Inherited from ${scopeLabel(row.scope)}. Override here to edit a copy at this context.`;
+      return tr("skills.workspace.stateNotes.inherited", {
+        scope: scopeLabelFor(row.scope, tr),
+      });
     case "shadowed":
-      return "A different row is the effective winner at this context. Edit that row or open it to inspect the effective source.";
+      return tr("skills.workspace.stateNotes.shadowed");
     case "hidden":
-      return "A tombstone at this context hides this wider skill.";
+      return tr("skills.workspace.stateNotes.hidden");
     case "invalid-context":
-      return "A row at this context is invalid and is being repaired there. This wider source is read-only here.";
+      return tr("skills.workspace.stateNotes.invalidContext");
     case "not-effective":
-      return "This row is disabled or invalid and is not effective at this context.";
+      return tr("skills.workspace.stateNotes.notEffective");
   }
+}
+
+export function stateNote(
+  state: WorkspaceState,
+  row: SkillRow,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): string {
+  return stateNoteFor(state, row, translator(locale, fallbackLocale));
 }
 
 export function parseScopePath(
@@ -1710,9 +1833,16 @@ export interface SkillWorkspaceBuildInput {
   readonly error?: SkillWorkspaceError;
   readonly create?: boolean;
   readonly conflictId?: number;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
-function scopeProps(site: SiteModel, scope: SkillScope, target: SkillTarget): SkillsScopeProps {
+function scopeProps(
+  site: SiteModel,
+  scope: SkillScope,
+  target: SkillTarget,
+  tr: Translate,
+): SkillsScopeProps {
   const entities = pageEntities(site, scope, target);
   const project = entities?.project;
   const app = entities?.app;
@@ -1727,18 +1857,21 @@ function scopeProps(site: SiteModel, scope: SkillScope, target: SkillTarget): Sk
       : `/projects/${encodeURIComponent(target.projectId)}/apps/${encodeURIComponent(target.appKey)}/skills`;
   const breadcrumb =
     scope === "global"
-      ? [{ label: "Workbench", href: "/" }, { label: "Skills" }]
+      ? [
+          { label: tr("skills.breadcrumb.workbench"), href: "/" },
+          { label: tr("skills.labels.title") },
+        ]
       : scope === "project"
         ? [
-            { label: "Projects", href: "/projects" },
+            { label: tr("skills.breadcrumb.projects"), href: "/projects" },
             {
               label: project?.name ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
             },
-            { label: "Skills" },
+            { label: tr("skills.labels.title") },
           ]
         : [
-            { label: "Projects", href: "/projects" },
+            { label: tr("skills.breadcrumb.projects"), href: "/projects" },
             {
               label: project?.name ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
@@ -1747,11 +1880,11 @@ function scopeProps(site: SiteModel, scope: SkillScope, target: SkillTarget): Sk
               label: app?.appKey ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}/apps/${encodeURIComponent(app?.appKey ?? "")}`,
             },
-            { label: "Skills" },
+            { label: tr("skills.labels.title") },
           ];
   return {
     scope,
-    scopeLabel: scopeLabel(scope),
+    scopeLabel: scopeLabelFor(scope, tr),
     projectId: target.projectId ?? null,
     projectName: project?.name ?? null,
     appKey: target.appKey ?? null,
@@ -1768,8 +1901,8 @@ function scopeProps(site: SiteModel, scope: SkillScope, target: SkillTarget): Sk
           : `/projects/${encodeURIComponent(target.projectId)}/apps/${encodeURIComponent(target.appKey)}/settings`,
     breadcrumb,
     nav: {
-      ariaLabel: "Skills",
-      groupLabel: "Skills scope",
+      ariaLabel: tr("skills.labels.navAriaLabel"),
+      groupLabel: tr("skills.labels.scopeGroupLabel"),
       globalHref: "/skills",
       projectHref,
       appHref,
@@ -1778,22 +1911,22 @@ function scopeProps(site: SiteModel, scope: SkillScope, target: SkillTarget): Sk
     options: [
       {
         scope: "global",
-        label: "Global",
+        label: tr("skills.scope.global"),
         shortLabel: null,
         href: "/skills",
         current: scope === "global",
       },
       {
         scope: "project",
-        label: "Project",
+        label: tr("skills.scope.project"),
         shortLabel: null,
         href: projectHref,
         current: scope === "project",
       },
       {
         scope: "app",
-        label: "Application",
-        shortLabel: "App",
+        label: tr("skills.scope.app"),
+        shortLabel: tr("skills.scope.appShort"),
         href: appHref,
         current: scope === "app",
       },
@@ -1805,6 +1938,7 @@ function reverseScopeBreadcrumb(
   site: SiteModel,
   state: WorkspaceState,
   name: string,
+  tr: Translate,
 ): Array<{ label: string; href?: string }> {
   const project =
     state.contextTarget.projectId === undefined
@@ -1817,24 +1951,24 @@ function reverseScopeBreadcrumb(
   const scopePage = skillsPagePath(state.contextScope, state.contextTarget);
   if (state.contextScope === "global") {
     return [
-      { label: "Workbench", href: "/" },
-      { label: "Skills", href: scopePage },
+      { label: tr("skills.breadcrumb.workbench"), href: "/" },
+      { label: tr("skills.labels.title"), href: scopePage },
       { label: name },
     ];
   }
   if (state.contextScope === "project") {
     return [
-      { label: "Projects", href: "/projects" },
+      { label: tr("skills.breadcrumb.projects"), href: "/projects" },
       {
         label: project?.name ?? "",
         href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
       },
-      { label: "Skills", href: scopePage },
+      { label: tr("skills.labels.title"), href: scopePage },
       { label: name },
     ];
   }
   return [
-    { label: "Projects", href: "/projects" },
+    { label: tr("skills.breadcrumb.projects"), href: "/projects" },
     {
       label: project?.name ?? "",
       href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
@@ -1843,16 +1977,17 @@ function reverseScopeBreadcrumb(
       label: app?.appKey ?? "",
       href: `/projects/${encodeURIComponent(project?.id ?? "")}/apps/${encodeURIComponent(app?.appKey ?? "")}`,
     },
-    { label: "Skills", href: scopePage },
+    { label: tr("skills.labels.title"), href: scopePage },
     { label: name },
   ];
 }
 
-export function workspaceActions(
+function workspaceActionsFor(
   state: WorkspaceState,
   row: SkillRow,
   sourcePage: string,
   labels: SkillsLabelsProps,
+  tr: Translate,
 ): SkillActionsProps {
   const target: SkillTargetFieldsProps = {
     scope: state.contextScope,
@@ -1880,7 +2015,7 @@ export function workspaceActions(
           returnTo: sourcePage,
           fromId: row.id,
           enabled: "1",
-          confirm: "Create an editable copy of this skill at this context?",
+          confirm: tr("skills.workspace.confirm.override"),
           label: labels.override,
           style: "primary",
         },
@@ -1889,8 +2024,7 @@ export function workspaceActions(
           returnTo: sourcePage,
           fromId: row.id,
           enabled: "0",
-          confirm:
-            "Disable this skill at this context? A wider skill stays hidden until you revert.",
+          confirm: tr("skills.workspace.confirm.disable"),
           label: labels.disable,
           style: "secondary",
         },
@@ -1929,7 +2063,7 @@ export function workspaceActions(
                 returnTo: sourcePage,
                 fromId: null,
                 enabled: null,
-                confirm: "Revert this tombstone? The wider skill becomes effective here.",
+                confirm: tr("skills.workspace.confirm.revert"),
                 label: labels.revert,
                 style: "secondary",
               },
@@ -1960,21 +2094,32 @@ export function workspaceActions(
   }
 }
 
-function dangerProps(row: SkillRow, contextPage: string): SkillDangerProps {
+export function workspaceActions(
+  state: WorkspaceState,
+  row: SkillRow,
+  sourcePage: string,
+  labels: SkillsLabelsProps,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): SkillActionsProps {
+  return workspaceActionsFor(state, row, sourcePage, labels, translator(locale, fallbackLocale));
+}
+
+function dangerProps(row: SkillRow, contextPage: string, tr: Translate): SkillDangerProps {
   const invalidName = row.storedIssues.some((issue) => issue.code === "invalid_skill_name");
   const isTombstone = !row.enabled && !invalidName;
   const label = invalidName
-    ? "Delete and re-create"
+    ? tr("skills.workspace.danger.deleteRecreate")
     : isTombstone
-      ? "Revert to inherited"
-      : "Delete skill";
+      ? tr("skills.workspace.danger.revert")
+      : tr("skills.workspace.danger.deleteSkill");
   const explanation = invalidName
-    ? "The stored name is invalid, so this row cannot be repaired in place. Delete it and create a skill with a valid name."
+    ? tr("skills.workspace.danger.recreateExplanation")
     : isTombstone
-      ? "Reverting deletes this tombstone so the wider skill becomes effective again."
+      ? tr("skills.workspace.danger.revertExplanation")
       : row.scope === "global"
-        ? "Delete this skill permanently. This cannot be undone."
-        : "Delete this row. A wider skill with the same name becomes effective here.";
+        ? tr("skills.workspace.danger.deleteGlobalExplanation")
+        : tr("skills.workspace.danger.deleteScopedExplanation");
   return {
     action: `/api/skills/${row.id}/delete`,
     returnTo: contextPage,
@@ -1989,13 +2134,14 @@ function restartProps(
   state: WorkspaceState,
   site: SiteModel,
   row: SkillRow,
+  tr: Translate,
 ): SkillRestartProps | null {
   const effectiveHere =
     state.name === "editable" || state.name === "tombstone" || state.name === "inherited";
   if (!effectiveHere) {
     return {
       kind: "none",
-      hint: "This change does not affect a running agent; no restart is needed.",
+      hint: tr("skills.workspace.restart.none"),
       entries: [],
     };
   }
@@ -2005,7 +2151,7 @@ function restartProps(
   }
   return {
     kind: "required",
-    hint: "The effective skill set changed. Restart an agent to apply it; Hanse never restarts automatically.",
+    hint: tr("skills.workspace.restart.required"),
     entries: pending,
   };
 }
@@ -2065,6 +2211,10 @@ export function emptyWorkspaceValues(): WorkspaceValues {
 
 export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): SkillWorkspaceProps {
   const { row, state, values, site } = input;
+  const locale = input.locale ?? "en";
+  const fallbackLocale = input.fallbackLocale ?? "en";
+  const tr = translator(locale, fallbackLocale);
+  const labels = labelsFor(tr);
   const create = input.create === true;
   const editable = create || state.editable;
   const files: SkillWorkspaceFileProps[] = create
@@ -2081,14 +2231,11 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
     : warningsFor(state.resolved.warnings, row.name, [
         "skill_collision",
         "skill_disabled_elsewhere",
-      ]).map(skillWarningProps);
-  const title = create ? "New skill" : row.name;
-  const overline = create
-    ? `${scopeLabel(state.contextScope).toUpperCase()} SKILL`
-    : `${scopeLabel(row.scope).toUpperCase()} SKILL`;
-  const description = create
-    ? "Create a reusable procedure for agents to load at start. Details, the body, and references save as one bundle."
-    : row.description;
+      ]).map((warning) => skillWarningPropsFor(warning, tr));
+  const title = create ? labels.createTitle : row.name;
+  const overlineScope = create ? state.contextScope : row.scope;
+  const overline = tr(`skills.workspace.overline.${overlineScope}`);
+  const description = create ? tr("skills.workspace.createDescription") : row.description;
   const meta: string[] = [];
   if (values.bundle.license !== null) {
     meta.push(values.bundle.license);
@@ -2100,10 +2247,20 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
     meta.push(`v${values.bundle.metadata.version}`);
   }
   if (!create) {
-    meta.push(`Updated ${absoluteTime(row.updatedAt)}`);
+    meta.push(
+      tr("skills.workspace.updated", {
+        time: absoluteTime(row.updatedAt, { locale, fallbackLocale }),
+      }),
+    );
   }
-  meta.push(`${values.bundle.references.length} references`);
-  const label = stateLabelFor(state.name);
+  meta.push(
+    tr(
+      "skills.workspace.references",
+      { count: values.bundle.references.length },
+      values.bundle.references.length,
+    ),
+  );
+  const label = stateLabelForKey(state.name, tr);
   const tone: "success" | "warning" | "error" | "info" = create
     ? "info"
     : state.name === "editable" || state.name === "inherited"
@@ -2118,14 +2275,14 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
     ? [
         ...(state.contextScope === "global"
           ? [
-              { label: "Workbench", href: "/" },
-              { label: "Skills", href: contextPage },
+              { label: tr("skills.breadcrumb.workbench"), href: "/" },
+              { label: labels.title, href: contextPage },
             ]
-          : reverseScopeBreadcrumb(site, state, "Skills")),
-        { label: "New skill" },
+          : reverseScopeBreadcrumb(site, state, labels.title, tr)),
+        { label: labels.createTitle },
       ]
-    : reverseScopeBreadcrumb(site, state, row.name);
-  const issues = create ? [] : skillIssueProps(row.storedIssues, state.editable);
+    : reverseScopeBreadcrumb(site, state, row.name, tr);
+  const issues = create ? [] : skillIssuePropsFor(row.storedIssues, state.editable, tr);
   const effectiveShadows = state.effective?.shadows ?? [];
   const visibility: SkillVisibilityProps = {
     enabled: row.enabled && row.storedIssues.length === 0,
@@ -2152,15 +2309,15 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
             returnTo: create ? contextPage : workspacePath(row),
           },
           bundleSnapshot: bundleSnapshot(values, !create && row.storedIssues.length > 0),
-          saveLabel: create ? "Create skill" : "Save changes",
-          discardLabel: create ? "Discard" : "Discard changes",
+          saveLabel: create ? tr("skills.workspace.form.createSave") : labels.save,
+          discardLabel: create ? tr("skills.workspace.form.createDiscard") : labels.discard,
           nameField: create
             ? {
                 value: values.name ?? "",
                 required: true,
                 maxlength: SKILL_LIMITS.name,
                 pattern: "[a-z0-9]+(?:-[a-z0-9]+)*",
-                hint: "Lowercase letters, digits, and single hyphens.",
+                hint: tr("skills.workspace.form.nameHint"),
                 error: input.error?.field === "name" ? (input.error.message ?? null) : null,
               }
             : null,
@@ -2171,14 +2328,14 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
           },
           enabled: {
             checked: values.enabled,
-            hint: "Uncheck to hide this skill at this context without deleting it.",
+            hint: tr("skills.workspace.form.enabledHint"),
             error: input.error?.field === "enabled" ? input.error.message : null,
           },
         }
       : null;
   const danger =
     !create && (state.editable || state.name === "invalid-owned-name")
-      ? dangerProps(row, contextPage)
+      ? dangerProps(row, contextPage, tr)
       : null;
   return {
     create,
@@ -2191,7 +2348,7 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
     breadcrumb,
     contextPage,
     projectId,
-    scope: scopeProps(site, state.contextScope, state.contextTarget),
+    scope: scopeProps(site, state.contextScope, state.contextTarget, tr),
     row: {
       id: row.id,
       name: row.name,
@@ -2218,7 +2375,7 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
     state: {
       name: state.name,
       label,
-      note: stateNote(state, row),
+      note: stateNoteFor(state, row, tr),
       editable: state.editable,
       contextScope: state.contextScope,
       contextTarget: state.contextTarget,
@@ -2226,8 +2383,12 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
         state.name === "editable" || state.name === "tombstone" || state.name === "inherited",
     },
     visibility,
-    stateBadge: { name: create ? "draft" : state.name, label: create ? "Draft" : label, tone },
-    actions: workspaceActions(state, row, contextPage, SKILLS_LABELS),
+    stateBadge: {
+      name: create ? "draft" : state.name,
+      label: create ? tr("skills.workspace.draft") : label,
+      tone,
+    },
+    actions: workspaceActionsFor(state, row, contextPage, labels, tr),
     header: {
       overline,
       title,
@@ -2240,7 +2401,7 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
     issues,
     collisions: warnings,
     warnings,
-    restart: create ? null : restartProps(state, site, row),
+    restart: create ? null : restartProps(state, site, row, tr),
     error:
       input.error === undefined
         ? null
@@ -2252,7 +2413,7 @@ export function buildSkillWorkspaceProps(input: SkillWorkspaceBuildInput): Skill
             id: input.conflictId,
             href: `/skills/${input.conflictId}?from=${encodeURIComponent(contextPage)}`,
           },
-    labels: SKILLS_LABELS,
+    labels,
   };
 }
 
@@ -2263,6 +2424,8 @@ export interface SkillCreateBuildInput {
   readonly values?: WorkspaceValues;
   readonly error?: SkillWorkspaceError;
   readonly conflictId?: number;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
 export function buildSkillCreateProps(input: SkillCreateBuildInput): SkillWorkspaceProps {
@@ -2274,6 +2437,8 @@ export function buildSkillCreateProps(input: SkillCreateBuildInput): SkillWorksp
     ...(input.error === undefined ? {} : { error: input.error }),
     create: true,
     ...(input.conflictId === undefined ? {} : { conflictId: input.conflictId }),
+    ...(input.locale === undefined ? {} : { locale: input.locale }),
+    ...(input.fallbackLocale === undefined ? {} : { fallbackLocale: input.fallbackLocale }),
   });
 }
 
@@ -2286,6 +2451,8 @@ export interface SkillDetailBuildInput {
   readonly values?: WorkspaceValues;
   readonly error?: SkillWorkspaceError;
   readonly context?: { scope: SkillScope; target: SkillTarget };
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
 export function buildSkillDetailProps(input: SkillDetailBuildInput): SkillWorkspaceProps {
@@ -2306,6 +2473,8 @@ export function buildSkillDetailProps(input: SkillDetailBuildInput): SkillWorksp
     state,
     values,
     ...(input.error === undefined ? {} : { error: input.error }),
+    ...(input.locale === undefined ? {} : { locale: input.locale }),
+    ...(input.fallbackLocale === undefined ? {} : { fallbackLocale: input.fallbackLocale }),
   });
 }
 

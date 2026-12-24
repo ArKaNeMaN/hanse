@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
@@ -44,6 +45,7 @@ const props = defineProps<{ boot: BootPayload }>();
 const route = useRoute();
 const router = useRouter();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 const SSH_SECTION_IDS = ["ssh-hosts", "ssh-access", "ssh-approvals", "ssh-audit"] as const;
 const { activeId: activeSection, activate: activateSection } = useSectionNav(SSH_SECTION_IDS);
@@ -148,7 +150,7 @@ const failure = computed(() => {
   const error = sshQuery.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load the SSH console.";
+    : t("ssh.page.loadError");
 });
 
 const addDialog = ref<InstanceType<typeof SshHostDialog> | null>(null);
@@ -171,53 +173,68 @@ watch(
 
 function pinPill(host: SshHost): Pill {
   if (host.pinState === "mismatch") {
-    return { state: "failed", icon: "alert-triangle", label: "Host key changed" };
+    return { state: "failed", icon: "alert-triangle", label: t("ssh.pills.pin.changed") };
   }
   if (host.pinState === "unpinned") {
-    return { state: "queued", icon: "clock", label: "Not pinned" };
+    return { state: "queued", icon: "clock", label: t("ssh.pills.pin.unpinned") };
   }
-  return { state: "delivered", icon: "check", label: "Pinned" };
+  return { state: "delivered", icon: "check", label: t("ssh.pills.pin.pinned") };
 }
 
 function grantPill(grant: SshGrant): Pill {
   if (grant.state === "revoked") {
-    return { state: "cancelled", icon: "slash", label: "Revoked" };
+    return { state: "cancelled", icon: "slash", label: t("ssh.pills.grant.revoked") };
   }
   if (grant.state === "expired") {
-    return { state: "expired", icon: "hourglass", label: "Expired" };
+    return { state: "expired", icon: "hourglass", label: t("ssh.pills.grant.expired") };
   }
-  return { state: "delivered", icon: "check", label: "Active" };
+  return { state: "delivered", icon: "check", label: t("ssh.pills.grant.active") };
 }
 
 function auditPill(entry: SshAuditEntry): Pill & { readonly className: string } {
   if (entry.outcome === "running") {
-    return { state: "activity", className: "badge-info", icon: "activity", label: "running" };
+    return {
+      state: "activity",
+      className: "badge-info",
+      icon: "activity",
+      label: t("ssh.pills.audit.running"),
+    };
   }
   if (entry.outcome === "error") {
     return {
       state: "failed",
       className: "badge-error",
       icon: "alert-triangle",
-      label: entry.errorCode ?? "error",
+      label: entry.errorCode ?? t("ssh.pills.audit.error"),
     };
   }
   if (entry.outcome === "ok") {
-    return { state: "delivered", className: "badge-success", icon: "check", label: "ok" };
+    return {
+      state: "delivered",
+      className: "badge-success",
+      icon: "check",
+      label: t("ssh.pills.audit.ok"),
+    };
   }
   if (entry.outcome === "exit") {
     return {
       state: "failed",
       className: "badge-error",
       icon: "alert-triangle",
-      label: `exit ${entry.exitCode ?? ""}`,
+      label: t("ssh.pills.audit.exit", { code: entry.exitCode ?? "" }),
     };
   }
-  return { state: "recorded", className: "badge-ghost", icon: "check", label: "recorded" };
+  return {
+    state: "recorded",
+    className: "badge-ghost",
+    icon: "check",
+    label: t("ssh.pills.audit.recorded"),
+  };
 }
 
 function shortFingerprint(value: string | null | undefined): string {
   if (value === null || value === undefined || value.length === 0) {
-    return "Not set";
+    return t("ssh.hosts.notSet");
   }
   return value.length <= 28 ? value : `${value.slice(0, 20)}…${value.slice(-8)}`;
 }
@@ -225,25 +242,25 @@ function shortFingerprint(value: string | null | undefined): string {
 function timeUntil(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
-    return "unknown";
+    return t("ssh.time.unknown");
   }
   const seconds = Math.round((date.getTime() - now.getTime()) / 1000);
   if (seconds <= 0) {
     return timeAgo(iso, now);
   }
   if (seconds < 45) {
-    return "in a moment";
+    return t("ssh.time.inMoment");
   }
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) {
-    return `in ${minutes} min`;
+    return t("ssh.time.inMinutes", { count: minutes });
   }
   const hours = Math.round(minutes / 60);
   if (hours < 24) {
-    return hours === 1 ? "in 1 hour" : `in ${hours} hours`;
+    return t("ssh.time.inHours", { count: hours }, hours);
   }
   const days = Math.round(hours / 24);
-  return days === 1 ? "in 1 day" : `in ${days} days`;
+  return t("ssh.time.inDays", { count: days }, days);
 }
 
 function testFor(host: SshHost): SshTestResult | undefined {
@@ -314,18 +331,18 @@ async function testHost(host: SshHost, ignorePin: boolean): Promise<void> {
     }
     if (result.ok) {
       toasts.push(
-        ignorePin ? "Re-pin observation recorded." : "Connection authenticated.",
+        ignorePin ? t("ssh.toasts.repinObserved") : t("ssh.toasts.authenticated"),
         "success",
       );
     } else {
-      toasts.push(result.message ?? "The host could not be reached.", "error");
+      toasts.push(result.message ?? t("ssh.test.unreachable"), "error");
     }
     await refreshChromeAndProps();
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not test the host.";
+        : t("ssh.toasts.testError");
     toasts.push(message, "error");
   } finally {
     busyKey.value = null;
@@ -336,14 +353,14 @@ async function rePin(host: SshHost): Promise<void> {
   const fingerprint = repinValue(host).trim();
   if (fingerprint.length === 0 || busyKey.value !== null) {
     if (fingerprint.length === 0) {
-      toasts.push("Prepare a re-pin and enter the observed fingerprint.", "error");
+      toasts.push(t("ssh.toasts.repinEmpty"), "error");
     }
     return;
   }
   busyKey.value = `${host.id}:repin`;
   try {
     await apiMutation<{ host: SshHost }>(host.actions.api.rePin, { json: { fingerprint } });
-    toasts.push("Host key re-pinned.", "success");
+    toasts.push(t("ssh.toasts.hostRepinned"), "success");
     setRepinValue(host, "");
     const next = { ...testResults.value };
     delete next[host.id];
@@ -353,7 +370,7 @@ async function rePin(host: SshHost): Promise<void> {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not re-pin the host key.";
+        : t("ssh.toasts.repinError");
     toasts.push(message, "error");
   } finally {
     busyKey.value = null;
@@ -382,13 +399,13 @@ async function saveAllowlist(): Promise<void> {
   busyKey.value = "allowlist";
   try {
     await apiMutation(action, { json: { hostIds: [...allowedHostIds.value] } });
-    toasts.push("Allowlist saved.", "success");
+    toasts.push(t("ssh.toasts.allowlistSaved"), "success");
     await refreshChromeAndProps();
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not save the allowlist.";
+        : t("ssh.toasts.allowlistError");
     toasts.push(message, "error");
   } finally {
     busyKey.value = null;
@@ -403,13 +420,13 @@ async function revokeGrant(grant: SshGrant): Promise<void> {
   busyKey.value = key;
   try {
     await apiMutation(grant.actions.api.revoke, { json: {} });
-    toasts.push("Grant revoked.", "success");
+    toasts.push(t("ssh.toasts.grantRevoked"), "success");
     await refreshChromeAndProps();
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not revoke the grant.";
+        : t("ssh.toasts.grantRevokeError");
     toasts.push(message, "error");
   } finally {
     busyKey.value = null;
@@ -429,13 +446,13 @@ async function decideApproval(
     const action =
       decision === "approve" ? approval.actions.api.approve : approval.actions.api.reject;
     await apiMutation(action, { json: { decision } });
-    toasts.push("Approval recorded.", "success");
+    toasts.push(t("ssh.toasts.approvalRecorded"), "success");
     await refreshChromeAndProps();
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not record the approval.";
+        : t("ssh.toasts.approvalError");
     toasts.push(message, "error");
   } finally {
     busyKey.value = null;
@@ -459,21 +476,19 @@ async function refreshPage(): Promise<void> {
 <template>
   <header class="page-header">
     <div class="page-header__main">
-      <p class="overline">Access</p>
-      <h1 class="page-title">{{ view?.labels.title ?? "SSH hosts" }}</h1>
+      <p class="overline">{{ t("ssh.page.overline") }}</p>
+      <h1 class="page-title">{{ view?.labels.title ?? t("ssh.labels.title") }}</h1>
       <p class="page-description">
-        {{
-          view?.labels.description ??
-          "Coordinator-held keys, host-key pinning, per-application grants, approvals, and audit."
-        }}
+        {{ view?.labels.description ?? t("ssh.labels.description") }}
       </p>
     </div>
     <div class="page-header__actions">
       <button class="btn btn-secondary" type="button" @click="refreshPage">
-        <AppIcon name="refresh" />{{ view?.labels.actions.refresh ?? "Refresh" }}
+        <AppIcon name="refresh" />
+        {{ view?.labels.actions.refresh ?? t("ssh.labels.actions.refresh") }}
       </button>
       <button class="btn btn-primary" type="button" @click="openAdd">
-        <AppIcon name="plus" />{{ view?.labels.actions.addHost ?? "Add host" }}
+        <AppIcon name="plus" />{{ view?.labels.actions.addHost ?? t("ssh.labels.actions.addHost") }}
       </button>
     </div>
   </header>
@@ -485,25 +500,25 @@ async function refreshPage(): Promise<void> {
       role="status"
       aria-live="polite"
     >
-      Updating SSH console…
+      {{ t("ssh.page.updating") }}
     </p>
 
     <section v-if="failed" class="card" aria-labelledby="ssh-error-title">
       <div class="card__head">
-        <h2 class="card__title" id="ssh-error-title">SSH console could not be loaded</h2>
+        <h2 class="card__title" id="ssh-error-title">{{ t("ssh.page.errorTitle") }}</h2>
       </div>
       <div class="card__body stack--tight">
         <p class="form-error" role="alert">{{ failure }}</p>
         <div class="cluster">
           <button class="btn btn-secondary btn-sm" type="button" @click="sshQuery.refetch()">
-            <AppIcon name="refresh" />Retry
+            <AppIcon name="refresh" />{{ t("common.retry") }}
           </button>
         </div>
       </div>
     </section>
 
     <p v-else-if="view === undefined" class="hint" role="status" aria-live="polite">
-      Loading SSH console…
+      {{ t("ssh.page.loading") }}
     </p>
 
     <template v-else>
@@ -568,38 +583,39 @@ async function refreshPage(): Promise<void> {
       <div class="watch-strip watch-strip--4 ssh-watch">
         <div class="watch">
           <p class="watch__value">{{ counts.hosts }}</p>
-          <p class="watch__label">Hosts</p>
+          <p class="watch__label">{{ t("ssh.summary.hosts") }}</p>
         </div>
         <div class="watch">
           <p class="watch__value">{{ counts.pinned }} / {{ counts.hosts }}</p>
-          <p class="watch__label">Host keys pinned</p>
+          <p class="watch__label">{{ t("ssh.summary.pinned") }}</p>
           <span v-if="counts.mismatch > 0" class="badge badge-warning">
-            {{ counts.mismatch }}
-            mismatch
+            {{ t("ssh.summary.mismatch", { count: counts.mismatch }) }}
           </span>
           <span v-else-if="counts.unpinned > 0" class="badge">
-            {{ counts.unpinned }}
-            unpinned
+            {{ t("ssh.summary.unpinned", { count: counts.unpinned }) }}
           </span>
         </div>
         <div class="watch">
           <p class="watch__value">{{ counts.pendingApprovals }}</p>
-          <p class="watch__label">Pending approvals</p>
+          <p class="watch__label">{{ t("ssh.summary.pendingApprovals") }}</p>
         </div>
         <div class="watch">
           <p class="watch__value">{{ view.scope.scoped ? counts.activeGrants : "—" }}</p>
           <p class="watch__label">
-            Active grants{{ view.scope.scoped ? "" : " (choose a scope)" }}
+            {{
+              view.scope.scoped
+                ? t("ssh.summary.activeGrants")
+                : t("ssh.summary.activeGrantsUnscoped")
+            }}
           </p>
         </div>
       </div>
 
       <section class="section ssh-section" id="ssh-hosts" aria-labelledby="ssh-hosts-title">
         <div class="section__head">
-          <h2 class="section__title" id="ssh-hosts-title">Hosts</h2>
+          <h2 class="section__title" id="ssh-hosts-title">{{ t("ssh.hosts.title") }}</h2>
           <p class="section__note">
-            One coordinator-held key per host. Host keys are pinned on first use (TOFU) and fail
-            closed on a mismatch.
+            {{ t("ssh.hosts.note") }}
           </p>
         </div>
 
@@ -610,7 +626,8 @@ async function refreshPage(): Promise<void> {
           <h3 class="empty-state__title">{{ view.labels.empty.hosts.title }}</h3>
           <p class="empty-state__body">{{ view.labels.empty.hosts.body }}</p>
           <button class="btn btn-primary btn-sm" type="button" @click="openAdd">
-            <AppIcon name="plus" />{{ view.labels.empty.hosts.actionLabel ?? "Add host" }}
+            <AppIcon name="plus" />
+            {{ view.labels.empty.hosts.actionLabel ?? t("ssh.labels.empty.hosts.actionLabel") }}
           </button>
         </div>
 
@@ -636,20 +653,20 @@ async function refreshPage(): Promise<void> {
                     <AppIcon :name="pinPill(host).icon" />{{ pinPill(host).label }}
                   </span>
                   <span v-if="host.requireApproval" class="badge">
-                    <AppIcon name="stamp" class-name="icon--sm" />Approval
+                    <AppIcon name="stamp" class-name="icon--sm" />{{ t("ssh.hosts.approvalBadge") }}
                   </span>
                   <span v-else class="badge badge-ghost">
-                    <AppIcon name="check" class-name="icon--sm" />Direct
+                    <AppIcon name="check" class-name="icon--sm" />{{ t("ssh.hosts.directBadge") }}
                   </span>
                 </div>
               </div>
               <dl class="ssh-host__facts">
                 <div class="ssh-host__fact">
-                  <dt>Remote root</dt>
-                  <dd class="mono">{{ host.remoteRoot ?? "Unrestricted" }}</dd>
+                  <dt>{{ t("ssh.hosts.remoteRoot") }}</dt>
+                  <dd class="mono">{{ host.remoteRoot ?? t("ssh.hosts.unrestricted") }}</dd>
                 </div>
                 <div class="ssh-host__fact">
-                  <dt>Host key</dt>
+                  <dt>{{ t("ssh.hosts.hostKey") }}</dt>
                   <dd>
                     <span class="mono ssh-host__fingerprint" :title="host.hostKeyFingerprint ?? ''">
                       {{ shortFingerprint(host.hostKeyFingerprint) }}
@@ -657,7 +674,7 @@ async function refreshPage(): Promise<void> {
                   </dd>
                 </div>
                 <div class="ssh-host__fact">
-                  <dt>Client key</dt>
+                  <dt>{{ t("ssh.hosts.clientKey") }}</dt>
                   <dd>
                     <span
                       class="mono ssh-host__fingerprint"
@@ -668,26 +685,27 @@ async function refreshPage(): Promise<void> {
                   </dd>
                 </div>
                 <div class="ssh-host__fact">
-                  <dt>Approval idle</dt>
+                  <dt>{{ t("ssh.hosts.approvalIdle") }}</dt>
                   <dd>
                     {{
                       host.requireApproval
-                        ? `${Math.round(host.approvalIdleSec / 60)} min`
-                        : "Not required"
+                        ? t("ssh.duration.minutes", {
+                            count: Math.round(host.approvalIdleSec / 60),
+                          })
+                        : t("ssh.hosts.notRequired")
                     }}
                   </dd>
                 </div>
               </dl>
               <div v-if="view.scope.scoped" class="ssh-host__access">
                 <span class="badge" :class="host.allowed ? 'badge-success' : 'badge-ghost'">
-                  {{ host.allowed ? "Allowed" : "Not allowed" }}
+                  {{ host.allowed ? t("ssh.hosts.allowed") : t("ssh.hosts.notAllowed") }}
                 </span>
                 <span v-if="host.pendingApprovals > 0" class="badge badge-warning">
-                  {{ host.pendingApprovals }}
-                  pending
+                  {{ t("ssh.hosts.pending", { count: host.pendingApprovals }) }}
                 </span>
                 <span v-if="host.grant !== null" class="ssh-host__grant">
-                  Grant active · idle expires
+                  {{ t("ssh.hosts.grantActive") }}
                   <time
                     :datetime="host.grant.idleExpiresAt"
                     :title="absoluteTime(host.grant.idleExpiresAt)"
@@ -708,10 +726,10 @@ async function refreshPage(): Promise<void> {
               >
                 <p class="ssh-test__head">
                   <AppIcon :name="testFor(host)?.ok ? 'check' : 'alert-triangle'" />
-                  {{ testFor(host)?.ok ? "Authenticated" : "Test failed" }}
+                  {{ testFor(host)?.ok ? t("ssh.test.authenticated") : t("ssh.test.failed") }}
                 </p>
                 <p v-if="testFor(host)?.ok !== true" class="ssh-test__note">
-                  {{ testFor(host)?.message ?? "The host could not be reached." }}
+                  {{ testFor(host)?.message ?? t("ssh.test.unreachable") }}
                 </p>
                 <dl
                   v-if="
@@ -720,18 +738,17 @@ async function refreshPage(): Promise<void> {
                   class="ssh-test__facts"
                 >
                   <div v-if="testFor(host)?.fingerprint !== undefined">
-                    <dt>Presented</dt>
+                    <dt>{{ t("ssh.test.presented") }}</dt>
                     <dd class="ssh-fingerprint">{{ testFor(host)?.fingerprint }}</dd>
                   </div>
                   <div v-if="testFor(host)?.previousFingerprint">
-                    <dt>Previously pinned</dt>
+                    <dt>{{ t("ssh.test.previous") }}</dt>
                     <dd class="ssh-fingerprint">{{ testFor(host)?.previousFingerprint }}</dd>
                   </div>
                 </dl>
                 <p v-if="testFor(host)?.mismatch === true" class="ssh-test__note">
                   <AppIcon name="alert-triangle" class-name="icon--sm" />
-                  The presented host key does not match the pin. The connection failed closed.
-                  Verify the change out-of-band before preparing a re-pin.
+                  {{ t("ssh.test.mismatch") }}
                 </p>
                 <p v-if="testFor(host)?.serverBanner !== undefined" class="ssh-test__note mono">
                   {{ testFor(host)?.serverBanner }}
@@ -743,9 +760,7 @@ async function refreshPage(): Promise<void> {
                   <AppIcon name="alert-triangle" />
                   <div class="stack--tight">
                     <p class="hint">
-                      A 10-minute re-pin observation was recorded. Verify this fingerprint
-                      out-of-band (provider console or a trusted network path), then submit the
-                      re-pin form below with the exact value.
+                      {{ t("ssh.test.repinObserved") }}
                     </p>
                     <p class="ssh-fingerprint">{{ testFor(host)?.fingerprint }}</p>
                   </div>
@@ -755,30 +770,28 @@ async function refreshPage(): Promise<void> {
               <details class="disclosure ssh-host__key" :open="testKeyOpen(host)">
                 <summary>
                   <span class="cluster">
-                    Host key
+                    {{ t("ssh.key.summary") }}
                     <span class="mono">{{ shortFingerprint(host.hostKeyFingerprint) }}</span>
                   </span>
                   <AppIcon name="chevron-down" class-name="disclosure__chevron" />
                 </summary>
                 <div class="stack--tight">
                   <div>
-                    <p class="label">Pinned fingerprint</p>
+                    <p class="label">{{ t("ssh.key.pinnedFingerprint") }}</p>
                     <p class="ssh-fingerprint">
-                      {{ host.hostKeyFingerprint ?? "Not pinned" }}
+                      {{ host.hostKeyFingerprint ?? t("ssh.key.notPinned") }}
                     </p>
                   </div>
                   <p class="hint">
                     {{
                       host.hostKeyPinnedAt === null
-                        ? "This host is not pinned yet; the first successful test pins it (TOFU)."
-                        : `Pinned ${absoluteTime(host.hostKeyPinnedAt)}`
+                        ? t("ssh.key.tofuHint")
+                        : t("ssh.key.pinnedAt", { time: absoluteTime(host.hostKeyPinnedAt) })
                     }}
                   </p>
                   <p v-if="host.hostKeyMismatchAt !== null" class="field-error" role="alert">
                     <AppIcon name="alert-triangle" />
-                    A presented key did not match at
-                    {{ absoluteTime(host.hostKeyMismatchAt) }}. Connections fail closed until you
-                    re-pin.
+                    {{ t("ssh.key.mismatchAt", { time: absoluteTime(host.hostKeyMismatchAt) }) }}
                   </p>
                   <div>
                     <button
@@ -793,21 +806,20 @@ async function refreshPage(): Promise<void> {
                   <form class="stack--tight" @submit.prevent="rePin(host)">
                     <div class="field">
                       <label class="label" :for="`ssh-repin-${host.id}`">
-                        Observed fingerprint
+                        {{ t("ssh.key.observedFingerprint") }}
                       </label>
                       <input
                         :id="`ssh-repin-${host.id}`"
                         class="input mono"
                         name="fingerprint"
                         :value="repinValue(host)"
-                        placeholder="SHA256:..."
+                        :placeholder="t('ssh.key.placeholder')"
                         required
                         :aria-describedby="`ssh-repin-${host.id}-hint`"
                         @input="onRepinInput(host, $event)"
                       >
                       <p :id="`ssh-repin-${host.id}-hint`" class="hint">
-                        Run Prepare re-pin first, verify the fingerprint independently, then submit
-                        the exact observed value.
+                        {{ t("ssh.key.repinHint") }}
                       </p>
                     </div>
                     <button
@@ -844,15 +856,21 @@ async function refreshPage(): Promise<void> {
           <h2 class="section__title" id="ssh-access-title">
             {{
               view.scope.scoped
-                ? `Access for ${view.scope.projectName ?? ""} / ${view.scope.appKey}`
-                : "Application access"
+                ? t("ssh.access.titleScoped", {
+                    project: view.scope.projectName ?? "",
+                    app: view.scope.appKey,
+                  })
+                : t("ssh.access.titleUnscoped")
             }}
           </h2>
           <p class="section__note">
             {{
               view.scope.scoped
-                ? `${counts.allowedHosts} of ${counts.hosts} hosts allowed`
-                : "Per-application allowlists and grants."
+                ? t("ssh.access.noteScoped", {
+                    allowed: counts.allowedHosts,
+                    total: counts.hosts,
+                  })
+                : t("ssh.access.noteUnscoped")
             }}
           </p>
         </div>
@@ -863,7 +881,7 @@ async function refreshPage(): Promise<void> {
           </p>
           <form class="stack" @submit.prevent="saveAllowlist">
             <div v-if="counts.hosts === 0" class="hint">
-              No hosts are configured. Add a host before granting access.
+              {{ t("ssh.access.noHosts") }}
             </div>
             <div v-else class="ssh-allowlist">
               <label v-for="host in view.hosts" :key="host.id" class="check">
@@ -885,8 +903,7 @@ async function refreshPage(): Promise<void> {
               </label>
             </div>
             <p class="hint">
-              Unchecking a host removes the application's access and revokes any active grant for
-              that host.
+              {{ t("ssh.access.uncheckHint") }}
             </p>
             <div>
               <button
@@ -899,25 +916,29 @@ async function refreshPage(): Promise<void> {
             </div>
           </form>
 
-          <h3 class="ssh-subtitle">Grants</h3>
-          <p class="hint">Active, expired, and revoked approvals for this application.</p>
+          <h3 class="ssh-subtitle">{{ t("ssh.access.grantsTitle") }}</h3>
+          <p class="hint">{{ t("ssh.access.grantsHint") }}</p>
           <p v-if="view.grants.length === 0" class="hint">{{ view.labels.empty.grants }}</p>
           <div v-else class="table-wrap">
             <table class="table table--stack">
               <thead>
                 <tr>
-                  <th scope="col">Host</th>
-                  <th scope="col">Granted by</th>
-                  <th scope="col">Idle expires</th>
-                  <th scope="col">State</th>
-                  <th scope="col"><span class="sr-only">Actions</span></th>
+                  <th scope="col">{{ t("ssh.access.host") }}</th>
+                  <th scope="col">{{ t("ssh.access.grantedBy") }}</th>
+                  <th scope="col">{{ t("ssh.access.idleExpires") }}</th>
+                  <th scope="col">{{ t("ssh.access.state") }}</th>
+                  <th scope="col">
+                    <span class="sr-only">{{ t("ssh.access.actions") }}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="grant in view.grants" :key="grant.id">
-                  <td data-label="Host"><span class="mono">{{ grant.hostName }}</span></td>
-                  <td data-label="Granted by">{{ grant.grantedBy }}</td>
-                  <td data-label="Idle expires">
+                  <td :data-label="t('ssh.access.host')">
+                    <span class="mono">{{ grant.hostName }}</span>
+                  </td>
+                  <td :data-label="t('ssh.access.grantedBy')">{{ grant.grantedBy }}</td>
+                  <td :data-label="t('ssh.access.idleExpires')">
                     <time
                       :datetime="grant.idleExpiresAt"
                       :title="absoluteTime(grant.idleExpiresAt)"
@@ -925,7 +946,7 @@ async function refreshPage(): Promise<void> {
                       {{ timeUntil(grant.idleExpiresAt) }}
                     </time>
                   </td>
-                  <td data-label="State">
+                  <td :data-label="t('ssh.access.state')">
                     <span class="status" :data-state="grantPill(grant).state">
                       <AppIcon :name="grantPill(grant).icon" />{{ grantPill(grant).label }}
                     </span>
@@ -958,12 +979,15 @@ async function refreshPage(): Promise<void> {
 
       <section class="section ssh-section" id="ssh-approvals" aria-labelledby="ssh-approvals-title">
         <div class="section__head">
-          <h2 class="section__title" id="ssh-approvals-title">Pending approvals</h2>
+          <h2 class="section__title" id="ssh-approvals-title">{{ t("ssh.approvals.title") }}</h2>
           <p class="section__note">
             {{
               view.scope.scoped
-                ? `Scoped to ${view.scope.projectName ?? ""} / ${view.scope.appKey}`
-                : "All applications"
+                ? t("ssh.approvals.scopedNote", {
+                    project: view.scope.projectName ?? "",
+                    app: view.scope.appKey,
+                  })
+                : t("ssh.approvals.allApplications")
             }}
           </p>
         </div>
@@ -989,11 +1013,11 @@ async function refreshPage(): Promise<void> {
                 </p>
               </div>
               <p class="ssh-approval__meta">
-                requested
+                {{ t("ssh.approvals.requested") }}
                 <time :datetime="approval.requestedAt" :title="absoluteTime(approval.requestedAt)">
                   {{ timeAgo(approval.requestedAt) }}
                 </time>
-                · expires
+                · {{ t("ssh.approvals.expires") }}
                 <time :datetime="approval.expiresAt" :title="absoluteTime(approval.expiresAt)">
                   {{ timeUntil(approval.expiresAt) }}
                 </time>
@@ -1001,7 +1025,7 @@ async function refreshPage(): Promise<void> {
             </div>
             <pre class="ssh-command">{{ approval.commandPreview }}</pre>
             <div class="ssh-approval__foot">
-              <p class="hint">Approving creates an idle grant for this host.</p>
+              <p class="hint">{{ t("ssh.approvals.hint") }}</p>
               <div class="cluster">
                 <button
                   class="btn btn-primary btn-sm"
@@ -1027,12 +1051,15 @@ async function refreshPage(): Promise<void> {
 
       <section class="section ssh-section" id="ssh-audit" aria-labelledby="ssh-audit-title">
         <div class="section__head">
-          <h2 class="section__title" id="ssh-audit-title">Audit</h2>
+          <h2 class="section__title" id="ssh-audit-title">{{ t("ssh.audit.title") }}</h2>
           <p class="section__note">
             {{
               view.scope.scoped
-                ? `Scoped to ${view.scope.projectName ?? ""} / ${view.scope.appKey}`
-                : "All applications"
+                ? t("ssh.approvals.scopedNote", {
+                    project: view.scope.projectName ?? "",
+                    app: view.scope.appKey,
+                  })
+                : t("ssh.approvals.allApplications")
             }}
           </p>
         </div>
@@ -1050,34 +1077,36 @@ async function refreshPage(): Promise<void> {
               <table class="table table--stack">
                 <thead>
                   <tr>
-                    <th scope="col">Time</th>
-                    <th scope="col">Action</th>
-                    <th scope="col">Host</th>
-                    <th v-if="!view.scope.scoped" scope="col">Application</th>
-                    <th scope="col">Command</th>
-                    <th scope="col">Result</th>
+                    <th scope="col">{{ t("ssh.audit.time") }}</th>
+                    <th scope="col">{{ t("ssh.audit.action") }}</th>
+                    <th scope="col">{{ t("ssh.audit.host") }}</th>
+                    <th v-if="!view.scope.scoped" scope="col">{{ t("ssh.audit.application") }}</th>
+                    <th scope="col">{{ t("ssh.audit.command") }}</th>
+                    <th scope="col">{{ t("ssh.audit.result") }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-for="entry in view.audit" :key="entry.id">
-                    <td data-label="Time">
+                    <td :data-label="t('ssh.audit.time')">
                       <time :datetime="entry.startedAt" :title="absoluteTime(entry.startedAt)">
                         {{ timeAgo(entry.startedAt) }}
                       </time>
                     </td>
-                    <td data-label="Action">
+                    <td :data-label="t('ssh.audit.action')">
                       <span class="badge badge--mono">{{ entry.action }}</span>
                     </td>
-                    <td data-label="Host"><span class="mono">{{ entry.hostName }}</span></td>
-                    <td v-if="!view.scope.scoped" data-label="Application">
+                    <td :data-label="t('ssh.audit.host')">
+                      <span class="mono">{{ entry.hostName }}</span>
+                    </td>
+                    <td v-if="!view.scope.scoped" :data-label="t('ssh.audit.application')">
                       <span class="mono">{{ entry.appKey }}</span>
                     </td>
-                    <td data-label="Command">
+                    <td :data-label="t('ssh.audit.command')">
                       <span class="mono ssh-audit__command">
                         {{ entry.commandPreview ?? "—" }}
                       </span>
                     </td>
-                    <td data-label="Result">
+                    <td :data-label="t('ssh.audit.result')">
                       <span class="badge" :class="auditPill(entry).className">
                         <AppIcon :name="auditPill(entry).icon" class-name="icon--sm" />
                         {{ auditPill(entry).label }}
@@ -1088,7 +1117,9 @@ async function refreshPage(): Promise<void> {
               </table>
             </div>
           </div>
-          <p class="hint ssh-note">Showing the {{ view.policy.auditLimit }} most recent events.</p>
+          <p class="hint ssh-note">
+            {{ t("ssh.audit.limit", { limit: view.policy.auditLimit }) }}
+          </p>
         </template>
       </section>
 

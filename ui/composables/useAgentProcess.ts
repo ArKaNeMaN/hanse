@@ -11,6 +11,7 @@
 import { useQuery } from "@tanstack/vue-query";
 import { type ComputedRef, computed, onBeforeUnmount, onMounted, type Ref, ref, watch } from "vue";
 import { apiQuery } from "../api.js";
+import { currentUiLocale, translate } from "../i18n/index.js";
 import { createProcessStream, type ProcessStream } from "../process/stream.js";
 import type {
   ProcessError,
@@ -112,13 +113,25 @@ export function formatElapsed(milliseconds: number): string {
   const hours = Math.floor(total / 3_600);
   const minutes = Math.floor((total % 3_600) / 60);
   const seconds = total % 60;
+  const locale = currentUiLocale();
   if (hours > 0) {
-    return `${hours}h ${minutes}m`;
+    return translate("app.process.elapsed.hoursMinutes", {
+      hours: new Intl.NumberFormat(locale).format(hours),
+      minutes: new Intl.NumberFormat(locale).format(minutes),
+    });
   }
   if (minutes > 0) {
-    return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+    return translate("app.process.elapsed.minutesSeconds", {
+      minutes: new Intl.NumberFormat(locale).format(minutes),
+      seconds: new Intl.NumberFormat(locale, {
+        minimumIntegerDigits: 2,
+        useGrouping: false,
+      }).format(seconds),
+    });
   }
-  return `${seconds}s`;
+  return translate("app.process.elapsed.seconds", {
+    seconds: new Intl.NumberFormat(locale).format(seconds),
+  });
 }
 
 export function useAgentProcess(options: UseAgentProcessOptions): UseAgentProcess {

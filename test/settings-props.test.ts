@@ -593,4 +593,97 @@ describe("GET /api/ui/settings", () => {
       expect(response?.body, pathname).not.toContain(providerSecret);
     }
   });
+
+  it("localizes settings props and exposes global interface preferences", () => {
+    const f = fixture();
+    f.settings.set("global", {}, "ui.locale", "ru", "owner");
+    f.settings.set("global", {}, "ui.fallback_locale", "en", "owner");
+    f.settings.set("global", {}, "ui.font_code", "fira-code", "owner");
+    f.settings.set("global", {}, "ui.code_ligatures", true, "owner");
+    f.settings.set("global", {}, "notifications.telegram.locale", "ru", "owner");
+    const site = buildSite(f.deps);
+    const global = buildSettingsProps({
+      deps: f.deps,
+      site,
+      scope: "global",
+      target: {},
+      locale: "ru",
+      fallbackLocale: "en",
+    });
+    expect(global).toBeDefined();
+    expect(global?.scope.scopeLabel).toBe("Глобальная");
+    expect(global?.labels.sections.interface).toBe("Интерфейс");
+    expect(global?.notifications.locale?.value).toBe("ru");
+    expect(global?.interface).toEqual({
+      locale: "ru",
+      fallbackLocale: "en",
+      fontInterface: "current",
+      fontCode: "fira-code",
+      codeLigatures: true,
+    });
+
+    const project = buildSettingsProps({
+      deps: f.deps,
+      site,
+      scope: "project",
+      target: { projectId: "p" },
+      locale: "ru",
+      fallbackLocale: "en",
+    });
+    expect(project?.scope.scopeLabel).toBe("Проект");
+    expect(project?.interface).toBeUndefined();
+  });
+
+  it("localizes API props and chrome from the global UI locale", () => {
+    const f = fixture();
+    f.settings.set("global", {}, "ui.locale", "ru", "owner");
+    f.settings.set("global", {}, "ui.fallback_locale", "en", "owner");
+    const response = handleUiApi(
+      f.deps,
+      request("/api/ui/settings", cookie(f.humanToken), { scope: "global" }),
+    );
+    expect(response).toMatchObject({ status: 200 });
+    const payload = body<{
+      scope: { scopeLabel: string };
+      labels: { sections: { interface?: string } };
+      chrome: { title: string };
+    }>(response);
+    expect(payload.scope.scopeLabel).toBe("Глобальная");
+    expect(payload.labels.sections.interface).toBe("Интерфейс");
+    expect(payload.chrome.title).toBe("Настройки");
+  });
+
+  it("boots a Russian settings document with locale and font attributes", () => {
+    const f = fixture();
+    f.settings.set("global", {}, "ui.locale", "ru", "owner");
+    f.settings.set("global", {}, "ui.fallback_locale", "en", "owner");
+    f.settings.set("global", {}, "ui.font_interface", "system-ui", "owner");
+    f.settings.set("global", {}, "ui.font_code", "fira-code", "owner");
+    f.settings.set("global", {}, "ui.code_ligatures", true, "owner");
+    enable();
+    const response = maybeServeSpa(
+      f.deps,
+      request("/settings", { ...cookie(f.humanToken), accept: "text/html" }),
+    );
+    expect(response?.status).toBe(200);
+    expect(response?.headers?.["content-language"]).toBe("ru");
+    expect(response?.body).toContain('<html lang="ru" dir="ltr"');
+    expect(response?.body).toContain('data-ui-font="system-ui"');
+    expect(response?.body).toContain('data-code-font="fira-code"');
+    expect(response?.body).toContain('data-code-ligatures="on"');
+    const markup = response?.body ?? "";
+    const bootMatch = /<script id="hanse-boot" type="application\/json">([\s\S]*?)<\/script>/.exec(
+      markup,
+    );
+    const bootData = JSON.parse(bootMatch?.[1] ?? "{}") as {
+      locale?: string;
+      fallbackLocale?: string;
+      chrome?: { title?: string };
+      props?: { scope?: { scopeLabel?: string } };
+    };
+    expect(bootData.locale).toBe("ru");
+    expect(bootData.fallbackLocale).toBe("en");
+    expect(bootData.chrome?.title).toBe("Настройки");
+    expect(bootData.props?.scope?.scopeLabel).toBe("Глобальная");
+  });
 });

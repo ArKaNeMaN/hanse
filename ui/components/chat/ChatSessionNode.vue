@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   activeSubagents,
   type SessionTree,
   subagentStatusLabel,
 } from "../../../assets/chat-core.js";
 import type { HanseSessionStatus } from "../../../src/opencode/events.js";
+import { translate } from "../../i18n/index.js";
 import { type ChatSessionSummary, chatSessionLabel } from "../../stores/chat-session.js";
 import AppIcon from "../AppIcon.vue";
 
 defineOptions({ name: "ChatSessionNode" });
+const { t } = useI18n({ useScope: "global" });
 
 const props = defineProps<{
   tree: SessionTree;
@@ -53,13 +56,16 @@ const statusText = computed(() => {
     return null;
   }
   if (ownStatus.value?.type === "busy") {
-    return "Working";
+    return t("chat.session.working");
   }
   if (ownStatus.value?.type === "retry") {
-    return "Retrying";
+    return t("chat.session.retrying");
   }
   if (ownStatus.value === null || ownStatus.value.type === "idle") {
-    return subagentStatusLabel(activeSubagents(props.tree, props.statusBySession, props.nodeId));
+    return subagentStatusLabel(
+      activeSubagents(props.tree, props.statusBySession, props.nodeId),
+      translate,
+    );
   }
   return null;
 });
@@ -79,7 +85,7 @@ const depth = computed(() => Math.min(props.depth, 5));
         v-if="hasChildren"
         class="session-chevron"
         type="button"
-        :aria-label="`Subagent sessions for ${label}`"
+        :aria-label="t('chat.session.subagentSessionsFor', { name: label })"
         :aria-expanded="isExpanded ? 'true' : 'false'"
         :aria-controls="childrenID"
         :aria-disabled="forcedOpen ? 'true' : undefined"
@@ -104,9 +110,10 @@ const depth = computed(() => Math.min(props.depth, 5));
           <span
             v-if="waiting > 0"
             class="session-item__flag"
-            :aria-label="`${waiting} requests need input`"
-            >{{ waiting }}
-            waiting</span
+            :aria-label="translate('chat.session.waitingAria', { count: waiting }, waiting)"
+            >{{
+              translate("chat.session.waiting", { count: waiting }, waiting)
+            }}</span
           >
           <span v-else-if="statusText !== null" class="session-item__status">
             <span class="session-item__status-dot" aria-hidden="true"></span>
@@ -118,8 +125,8 @@ const depth = computed(() => Math.min(props.depth, 5));
         class="session-delete"
         type="button"
         :data-session-delete="nodeId"
-        :title="`Delete ${label}`"
-        :aria-label="`Delete ${label}`"
+        :title="t('chat.session.deleteNamed', { name: label })"
+        :aria-label="t('chat.session.deleteNamed', { name: label })"
         :disabled="isDeleting"
         @click="emit('delete', nodeId)"
       >
@@ -130,7 +137,7 @@ const depth = computed(() => Math.min(props.depth, 5));
       v-if="hasChildren"
       :id="childrenID"
       class="session-children"
-      :aria-label="`Subagent sessions of ${label}`"
+      :aria-label="t('chat.session.subagentSessionsOf', { name: label })"
       :hidden="!isExpanded"
     >
       <ChatSessionNode

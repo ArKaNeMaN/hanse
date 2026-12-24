@@ -1,0 +1,59 @@
+{
+  "page": {
+    "titleApp": "{app} / Operator terminal",
+    "errorTitle": "Terminal could not be loaded",
+    "notFoundTitle": "Terminal not found",
+    "notFoundMessage": "This terminal does not exist. The application may have been deleted or renamed.",
+    "loadError": "Could not load this terminal.",
+    "connecting": "Connecting to the application…",
+    "unavailable": "Terminal unavailable.",
+    "engineUnavailableTitle": "Terminal engine unavailable",
+    "engineUnavailableBody": "The terminal engine did not load. Retry, or use the classic interface until this build is reloaded.",
+    "backToApplication": "Back to application"
+  },
+  "status": {
+    "connecting": "Connecting",
+    "live": "Live",
+    "reconnecting": "Reconnecting",
+    "paused": "Paused",
+    "stopped": "Agent stopped",
+    "closed": "Terminal closed",
+    "exited": "Shell exited",
+    "failed": "Connection failed"
+  },
+  "toolbar": {
+    "copy": "Copy",
+    "copySelection": "Copy selection",
+    "copyUnavailable": "Select terminal text to copy",
+    "reconnect": "Reconnect",
+    "reconnectAria": "Reconnect terminal",
+    "close": "Close",
+    "closeAria": "Close terminal"
+  },
+  "stopped": {
+    "title": "Agent is not running",
+    "body": "The terminal attaches to the running application container. Open chat to start the agent, then reconnect.",
+    "openChat": "Open chat"
+  },
+  "view": {
+    "copiedSelection": "Copied selection.",
+    "engineUnavailable": "Terminal engine unavailable."
+  },
+  "socket": {
+    "retryIn": "in {seconds}s",
+    "reconnectBanner": "Connection failed. Reconnecting in {seconds}s.",
+    "retriesExhausted": "Connection lost. Automatic reconnects stopped; reconnect to try again.",
+    "closed": "Terminal closed. The application keeps running.",
+    "exited": "Shell exited. Reconnect to start a new shell.",
+    "checkingRuntime": "Connection failed. Checking the runtime..."
+  },
+  "props": {
+    "projects": "Projects",
+    "terminal": "Terminal",
+    "titleApp": "{app} terminal"
+  },
+  "loader": {
+    "engineUnavailable": "terminal engine is unavailable",
+    "loadFailed": "failed to load {target}"
+  }
+}

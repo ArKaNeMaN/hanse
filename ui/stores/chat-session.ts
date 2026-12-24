@@ -16,6 +16,7 @@ import {
   type SessionTree,
 } from "../../assets/chat-core.js";
 import type { HanseSessionStatus } from "../../src/opencode/events.js";
+import { translate } from "../i18n/index.js";
 
 export interface ChatSessionSummary {
   id: string;
@@ -28,7 +29,7 @@ export interface ChatSessionSummary {
 
 export function chatSessionLabel(session: ChatSessionSummary | undefined): string {
   if (session === undefined) {
-    return "Session";
+    return translate("chat.session.fallback");
   }
   if (typeof session.title === "string" && session.title.trim().length > 0) {
     return session.title.trim();

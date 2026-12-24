@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import {
   commandBlockedByPending,
@@ -95,6 +96,7 @@ import { useChatKeyboard } from "../composables/useChatKeyboard.js";
 import { useChatStream } from "../composables/useChatStream.js";
 import { usePageChrome } from "../composables/usePageChrome.js";
 import { useWorkspaceShell } from "../composables/useWorkspaceShell.js";
+import { translate } from "../i18n/index.js";
 import type { ProcessError, ProcessPhase, ProcessState } from "../process/types.js";
 import type { SelectorOption } from "../selector-types.js";
 import { useChatContextStore } from "../stores/chat-context.js";
@@ -108,6 +110,7 @@ import ChatNoAppsPage from "./ChatNoAppsPage.vue";
 
 const props = defineProps<{ boot: BootPayload }>();
 const route = useRoute();
+const { t } = useI18n({ useScope: "global" });
 const router = useRouter();
 let composerApi: ReturnType<typeof useChatComposer> | undefined;
 const routeState = useChatRouteState(router, route, {
@@ -266,7 +269,7 @@ async function loadPartBody(
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : "Could not load this content.";
+          : translate("chat.page.loadContentError");
       feed.setPartBodyError(partID, message);
     } finally {
       feed.setPartBodyPending(partID, false);
@@ -342,8 +345,7 @@ function stopPreviewRefresh(): void {
 }
 
 const COMMANDS_CACHE_MS = 30_000;
-const SHELL_CONFIRM_BODY =
-  "This command contains shell blocks, or its shell usage cannot be verified, and it runs on the server outside the agent permission flow.";
+const shellConfirmBody = (): string => t("chat.commands.shellConfirmBody");
 const commandEntries = ref<readonly CommandEntry[]>([]);
 const commandStatus = ref<CommandPaletteStatus>("loading");
 const commandWarning = ref<string | null>(null);
@@ -407,9 +409,9 @@ async function loadCommands(force = false): Promise<void> {
     commandShadowed.value = mapped.shadowed;
     commandFetchedAt = Date.now();
   } catch {
-    commandEntries.value = hanseFallbackEntries(view.value?.app.master === true);
+    commandEntries.value = hanseFallbackEntries(view.value?.app.master === true, translate);
     commandStatus.value = "unavailable";
-    commandWarning.value = "Application commands are unavailable; Hanse commands still work.";
+    commandWarning.value = translate("chat.commands.loadUnavailable");
     commandShadowed.value = [];
     commandFetchedAt = Date.now();
   }
@@ -454,7 +456,7 @@ function resolveCommandConfirm(accepted: boolean): void {
 
 function openNewTab(url: string): void {
   if (url.length === 0) {
-    toasts.push("No link is available.", "error");
+    toasts.push(translate("chat.commands.noLink"), "error");
     return;
   }
   let opened: Window | null = null;
@@ -464,7 +466,7 @@ function openNewTab(url: string): void {
     opened = null;
   }
   if (opened === null) {
-    toasts.push("Opened in this tab because the popup was blocked.", "success");
+    toasts.push(translate("chat.commands.popupBlocked"), "success");
     window.location.assign(url);
     return;
   }
@@ -486,10 +488,10 @@ async function sendServerCommand(entry: CommandEntry, args: string): Promise<voi
   let confirmShell = shellRequiresConfirmation(entry.shell);
   if (confirmShell) {
     const accepted = await askCommandConfirm({
-      title: `Run /${entry.name}?`,
-      body: SHELL_CONFIRM_BODY,
-      confirmLabel: "Run command",
-      cancelLabel: "Cancel",
+      title: translate("chat.commands.runTitle", { name: entry.name }),
+      body: shellConfirmBody(),
+      confirmLabel: translate("chat.commands.runConfirm"),
+      cancelLabel: translate("common.cancel"),
     });
     if (!accepted) return;
   }
@@ -513,11 +515,13 @@ async function sendServerCommand(entry: CommandEntry, args: string): Promise<voi
           ? (response as { messageID: string }).messageID
           : null;
       if (serverID === null) {
-        throw Object.assign(new TypeError("Delivery unknown; checking…"), { outcome: "unknown" });
+        throw Object.assign(new TypeError(translate("chat.commands.deliveryUnknown")), {
+          outcome: "unknown",
+        });
       }
       feed.rekeyOptimistic({ tempID, serverID });
       feed.clearOptimisticState(serverID);
-      toasts.push("Command accepted.", "success");
+      toasts.push(translate("chat.commands.accepted"), "success");
       refreshTurn("command-accepted");
       void sessionsQuery.refetch();
       return;
@@ -529,10 +533,10 @@ async function sendServerCommand(entry: CommandEntry, args: string): Promise<voi
         caught.code === "shell_confirmation_required"
       ) {
         const accepted = await askCommandConfirm({
-          title: `Run /${entry.name}?`,
-          body: SHELL_CONFIRM_BODY,
-          confirmLabel: "Run command",
-          cancelLabel: "Cancel",
+          title: translate("chat.commands.runTitle", { name: entry.name }),
+          body: shellConfirmBody(),
+          confirmLabel: translate("chat.commands.runConfirm"),
+          cancelLabel: translate("common.cancel"),
         });
         if (accepted) {
           retried = true;
@@ -544,8 +548,8 @@ async function sendServerCommand(entry: CommandEntry, args: string): Promise<voi
       composerHandleInput(originalDraft);
       const message =
         caught instanceof ApiError && caught.code === "command_not_found"
-          ? "Command not found; refreshing the list."
-          : errorText(caught, "Could not run the command.");
+          ? translate("chat.commands.notFound")
+          : errorText(caught, translate("chat.commands.runError"));
       toasts.push(message, "error");
       if (caught instanceof ApiError && caught.code === "command_not_found") {
         void loadCommands(true);
@@ -585,10 +589,10 @@ async function runHanseAction(entry: CommandEntry, args: string): Promise<void> 
       return;
     case "restart": {
       const accepted = await askCommandConfirm({
-        title: `Restart ${appKey.value}?`,
-        body: "An active turn will be interrupted.",
-        confirmLabel: "Restart agent",
-        cancelLabel: "Cancel",
+        title: translate("chat.commands.restartTitle", { app: appKey.value }),
+        body: translate("chat.commands.restartBody"),
+        confirmLabel: translate("chat.commands.restartConfirm"),
+        cancelLabel: translate("common.cancel"),
       });
       if (!accepted) return;
       composerHandleInput("");
@@ -596,13 +600,13 @@ async function runHanseAction(entry: CommandEntry, args: string): Promise<void> 
       return;
     }
     default:
-      toasts.push(`/${entry.name} is not available in this build.`, "error");
+      toasts.push(translate("chat.commands.notAvailableBuild", { name: entry.name }), "error");
   }
 }
 
 async function runComposerCommand(parsed: { token: string; args: string }): Promise<void> {
   if (composerAttachments.value.length > 0) {
-    toasts.push("Remove attachments before using a slash command.", "error");
+    toasts.push(translate("chat.commands.removeAttachmentsFirst"), "error");
     return;
   }
   if (commandEntries.value.length === 0) {
@@ -612,13 +616,14 @@ async function runComposerCommand(parsed: { token: string; args: string }): Prom
   const resolved = resolveComposerCommand(listAvailable ? commandEntries.value : [], parsed.token, {
     listAvailable,
     master: view.value?.app.master === true,
+    t: translate,
   });
   if (resolved.kind === "unknown") {
     const accepted = await askCommandConfirm({
-      title: "Unknown command",
-      body: `/${parsed.token} is not a command in this workspace. Send it as a message instead?`,
-      confirmLabel: "Send message",
-      cancelLabel: "Cancel",
+      title: translate("chat.commands.unknownTitle"),
+      body: translate("chat.commands.unknownBody", { token: parsed.token }),
+      confirmLabel: translate("chat.commands.sendMessage"),
+      cancelLabel: translate("common.cancel"),
     });
     if (accepted) {
       await composerSend();
@@ -635,19 +640,19 @@ async function runComposerCommand(parsed: { token: string; args: string }): Prom
       promptsStore.dockEntriesForSession(routeState.session.value).length > 0,
     )
   ) {
-    toasts.push("Answer the pending request first.", "error");
+    toasts.push(translate("chat.commands.answerPendingFirst"), "error");
     focusComposer();
     return;
   }
   if (resolved.kind === "opencode") {
     if (resolved.shadowed) {
-      toasts.push(`/${parsed.token} is provided by the application.`, "error");
+      toasts.push(translate("chat.commands.providedByApp", { token: parsed.token }), "error");
     }
     await sendServerCommand(resolved.entry, parsed.args);
     return;
   }
   if (resolved.action !== "help" && parsed.args.trim().length > 0) {
-    toasts.push(`/${resolved.entry.name} does not take arguments.`, "error");
+    toasts.push(translate("chat.commands.noArguments", { name: resolved.entry.name }), "error");
     return;
   }
   await runHanseAction(resolved.entry, parsed.args);
@@ -755,21 +760,20 @@ function startContextPolling(sessionID: string): void {
 }
 
 function contextErrorMessage(error: unknown): string {
-  if (!(error instanceof ApiError)) return "Compaction failed. Try again.";
-  if (error.status === 401) return "Sign in again to compact this session.";
-  if (error.status === 403) return "You do not have permission to compact this session.";
-  if (error.status === 404) return "Session not found.";
+  if (!(error instanceof ApiError)) return t("chat.compact.failed");
+  if (error.status === 401) return t("chat.compact.auth");
+  if (error.status === 403) return t("chat.compact.forbidden");
+  if (error.status === 404) return t("chat.compact.sessionNotFound");
   if (error.status === 409) {
-    if (error.code === "not_top_level")
-      return "Compaction is only available for top-level sessions.";
-    if (error.code === "session_busy") return "Wait for the agent to finish before compacting.";
-    if (error.code === "compact_in_progress") return "Compaction is already in progress.";
-    if (error.code === "model_unavailable") return "No model is available for this session.";
-    return "Compaction is not available right now.";
+    if (error.code === "not_top_level") return t("chat.compact.topLevelOnly");
+    if (error.code === "session_busy") return t("chat.compact.sessionBusy");
+    if (error.code === "compact_in_progress") return t("chat.compact.inProgress");
+    if (error.code === "model_unavailable") return t("chat.compact.modelUnavailable");
+    return t("chat.compact.unavailable");
   }
-  if (error.status === 502) return "Compaction failed. Try again.";
-  if (error.status === 503) return "Context is unavailable. Try again.";
-  return "Compaction failed. Try again.";
+  if (error.status === 502) return t("chat.compact.failed");
+  if (error.status === 503) return t("chat.compact.contextUnavailable");
+  return t("chat.compact.failed");
 }
 
 async function compactSession(): Promise<void> {
@@ -783,11 +787,11 @@ async function compactSession(): Promise<void> {
       { json: {} },
     );
     if (result.accepted !== true) {
-      throw new Error("Compaction was not accepted.");
+      throw new Error(t("chat.compact.notAccepted"));
     }
     contextStore.setCompacting(sessionID);
     startContextPolling(sessionID);
-    toasts.push("Compaction started.", "success");
+    toasts.push(t("chat.compact.started"), "success");
     await refreshContext(sessionID);
   } catch (error) {
     const message = contextErrorMessage(error);
@@ -811,11 +815,11 @@ async function startAgent(): Promise<void> {
       await loadMessages(sessionID, true);
     }
     if (processState.value === "starting") {
-      toasts.push("Agent starting.", "success");
+      toasts.push(t("chat.page.agentStarting"), "success");
     }
   } catch (error) {
     await agentProcess.refetch();
-    toasts.push(errorText(error, "Could not start the agent."), "error");
+    toasts.push(errorText(error, t("chat.page.startAgentError")), "error");
   } finally {
     startingAgent.value = false;
   }
@@ -825,9 +829,9 @@ async function restartAgent(): Promise<void> {
   try {
     await apiMutation<unknown>(withProject(`${apiBase.value}/restart`), { json: {} });
     await Promise.all([chatQuery.refetch(), sessionsQuery.refetch(), agentProcess.refetch()]);
-    toasts.push("Agent restart requested.", "success");
+    toasts.push(t("chat.page.agentRestartRequested"), "success");
   } catch (error) {
-    toasts.push(errorText(error, "Could not restart the agent."), "error");
+    toasts.push(errorText(error, t("chat.page.restartAgentError")), "error");
   }
 }
 
@@ -838,7 +842,7 @@ async function closePreview(key: string): Promise<void> {
     });
     previewsView.value = previewsView.value.filter((preview) => preview.key !== key);
   } catch (error) {
-    toasts.push(errorText(error, "Could not close the preview."), "error");
+    toasts.push(errorText(error, t("chat.page.closePreviewError")), "error");
   }
 }
 
@@ -850,9 +854,9 @@ async function revokeSavedPermission(id: string): Promise<void> {
       { method: "DELETE" },
     );
     promptsStore.removeSavedPermission(id);
-    toasts.push("Saved permission revoked.", "success");
+    toasts.push(t("chat.page.savedPermissionRevoked"), "success");
   } catch (error) {
-    toasts.push(errorText(error, "Could not revoke the saved permission."), "error");
+    toasts.push(errorText(error, t("chat.page.revokePermissionError")), "error");
   }
 }
 
@@ -877,12 +881,12 @@ async function submitQuestion(entry: PromptEntry, answers: string[][]): Promise<
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       promptsStore.resolveQuestion(request.id, request.source, "expired", {
-        reason: "Already answered or expired",
+        reason: t("chat.page.requestResolvedFallback"),
         questions: request.questions,
       });
-      toasts.push("Already answered or expired.", "error");
+      toasts.push(t("chat.page.answeredOrExpired"), "error");
     } else {
-      promptsStore.setError(request.key, errorText(error, "Could not send the answer."));
+      promptsStore.setError(request.key, errorText(error, t("chat.page.answerError")));
     }
   } finally {
     promptsStore.markBusy(request.key, false);
@@ -906,12 +910,12 @@ async function rejectQuestion(entry: PromptEntry): Promise<void> {
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       promptsStore.resolveQuestion(request.id, request.source, "expired", {
-        reason: "Already answered or expired",
+        reason: t("chat.page.requestResolvedFallback"),
         questions: request.questions,
       });
-      toasts.push("Already answered or expired.", "error");
+      toasts.push(t("chat.page.answeredOrExpired"), "error");
     } else {
-      promptsStore.setError(request.key, errorText(error, "Could not dismiss the question."));
+      promptsStore.setError(request.key, errorText(error, t("chat.page.dismissQuestionError")));
     }
   } finally {
     promptsStore.markBusy(request.key, false);
@@ -943,9 +947,9 @@ async function replyPermission(
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       promptsStore.resolvePermission(request.id, request.source);
-      toasts.push("Already answered or expired.", "error");
+      toasts.push(t("chat.page.answeredOrExpired"), "error");
     } else {
-      promptsStore.setError(request.key, errorText(error, "Could not reply to the request."));
+      promptsStore.setError(request.key, errorText(error, t("chat.page.replyRequestError")));
     }
   } finally {
     promptsStore.markBusy(request.key, false);
@@ -955,10 +959,10 @@ async function replyPermission(
 
 function outcomeLabel(outcome: QuestionOutcome): string {
   if (outcome.kind === "answered") {
-    return outcome.elsewhere === true ? "Answered elsewhere" : "Answered";
+    return outcome.elsewhere === true ? t("chat.page.answeredElsewhere") : t("chat.page.answered");
   }
-  if (outcome.kind === "dismissed") return "Dismissed";
-  return outcome.reason ?? "Request no longer pending";
+  if (outcome.kind === "dismissed") return t("chat.page.dismissed");
+  return outcome.reason ?? t("chat.page.requestNoLongerPending");
 }
 
 function inlineQuestionView(
@@ -989,7 +993,7 @@ function inlineQuestionView(
       correlationKey,
       questions: partQuestions(part),
       state: "answered",
-      stateLabel: "Answered",
+      stateLabel: t("chat.page.answered"),
       answers: partAnswers(part),
       busy: false,
       tooLarge: false,
@@ -1003,7 +1007,7 @@ function inlineQuestionView(
       correlationKey,
       questions: entry.questions,
       state: entry.tooLarge ? "tooLarge" : "pending",
-      stateLabel: entry.tooLarge ? "Too large" : "",
+      stateLabel: entry.tooLarge ? t("chat.page.tooLargeState") : "",
       ...(entry.tooLarge && entry.tooLargeReason !== undefined
         ? { tooLargeReason: entry.tooLargeReason }
         : {}),
@@ -1192,14 +1196,14 @@ async function pollImageBuild(): Promise<void> {
   }
   if (mode === "rebuild") {
     if (state === "restart_required") {
-      toasts.push("Image built. Restart the agent to use the new image.", "success");
+      toasts.push(t("chat.image.builtToast"), "success");
     }
     return;
   }
   try {
     await continueImageAction(mode);
   } catch (error) {
-    toasts.push(errorText(error, "The image action failed. Try again."), "error");
+    toasts.push(errorText(error, t("chat.image.actionFailed")), "error");
   }
 }
 
@@ -1229,7 +1233,7 @@ async function runImageAction(action: string): Promise<void> {
     }
   } catch (error) {
     stopImagePolling();
-    toasts.push(errorText(error, "The image action failed. Try again."), "error");
+    toasts.push(errorText(error, t("chat.image.actionFailed")), "error");
   } finally {
     imageActionBusy.value = false;
   }
@@ -1319,7 +1323,7 @@ const sessionsError = computed(() => {
   }
   return sessionsQuery.error.value instanceof Error
     ? sessionsQuery.error.value.message
-    : "Could not load sessions.";
+    : t("chat.page.sessionsError");
 });
 
 const appEmpty = computed(() => routeState.app.value.length === 0);
@@ -1329,9 +1333,9 @@ const viewError = computed(() => {
     return null;
   }
   if (error instanceof ApiError && error.status === 404) {
-    return "This chat does not exist. The application may have been deleted or renamed.";
+    return t("chat.page.chatMissing");
   }
-  return error instanceof Error ? error.message : "Could not load this chat.";
+  return error instanceof Error ? error.message : t("chat.page.chatLoadError");
 });
 
 const deletionPending = computed(
@@ -1482,7 +1486,7 @@ async function createSession(): Promise<void> {
       chatUi.setSessionsOpen(false);
     }
   } catch (error) {
-    toasts.push(errorText(error, "Could not create a session."), "error");
+    toasts.push(errorText(error, t("chat.page.createSessionError")), "error");
   } finally {
     creatingSession.value = false;
   }
@@ -1529,7 +1533,7 @@ async function deleteSession(sessionID: string): Promise<void> {
       }
     }
   } catch (error) {
-    toasts.push(errorText(error, "Could not delete this session."), "error");
+    toasts.push(errorText(error, t("chat.page.deleteSessionError")), "error");
   } finally {
     const remaining = new Set(deleting.value);
     for (const id of targets) {
@@ -1723,7 +1727,7 @@ async function loadMessages(sessionID: string, reset: boolean, attempt = 0): Pro
       return;
     }
     messagesError.value =
-      error instanceof Error ? error.message : "Could not load this conversation.";
+      error instanceof Error ? error.message : t("chat.page.loadConversationError");
   } finally {
     if (generation === loadGeneration) {
       loadingMessages.value = false;
@@ -1764,10 +1768,10 @@ async function loadEarlier(): Promise<void> {
     }
     historyError.value =
       error instanceof ApiError && error.status === 400
-        ? "Could not load earlier messages; refresh this conversation."
+        ? t("chat.page.loadEarlierRefresh")
         : error instanceof Error
           ? error.message
-          : "Could not load earlier messages.";
+          : t("chat.page.loadEarlierError");
   } finally {
     if (generation === loadGeneration) {
       loadingEarlier.value = false;
@@ -1903,10 +1907,7 @@ const chatStream = useChatStream({
     void loadCommands(true);
   },
   onResync: (reason) => {
-    const message =
-      reason === "gap"
-        ? "Live updates skipped a frame; refreshing the conversation."
-        : "The live stream reconnected; refreshing the conversation.";
+    const message = reason === "gap" ? t("chat.page.streamGap") : t("chat.page.streamReconnect");
     feed.setStreamWarning(message);
     scheduleReconcile(reason, 0);
     refreshTurn(`stream-${reason}`);
@@ -2147,7 +2148,10 @@ function projectMessage(record: FeedMessageRecord): ChatMessageView {
         : {
             kind: typeof system.kind === "string" ? system.kind : "system",
             tone: typeof system.tone === "string" ? system.tone : "neutral",
-            title: typeof system.title === "string" ? system.title : "System reminder",
+            title:
+              typeof system.title === "string"
+                ? system.title
+                : translate("chat.omo.kind.systemReminder"),
             body: typeof system.body === "string" ? system.body : "",
             ...(Array.isArray(system.headers)
               ? { headers: system.headers.filter((value) => typeof value === "string") }
@@ -2233,9 +2237,11 @@ const activeSession = computed(() => {
 });
 const sessionTitle = computed(() => {
   const sessionID = routeState.session.value;
-  if (sessionID === null) return "Session";
+  if (sessionID === null) return t("chat.page.sessionFallback");
   const session = activeSession.value;
-  return session === undefined ? `Session ${sessionID.slice(0, 8)}` : chatSessionLabel(session);
+  return session === undefined
+    ? t("chat.page.sessionFallbackId", { id: sessionID.slice(0, 8) })
+    : chatSessionLabel(session);
 });
 function openImage(attachment: AttachmentView): void {
   const src = safeAttachmentUrl(attachment.downloadURL);
@@ -2243,7 +2249,7 @@ function openImage(attachment: AttachmentView): void {
   lightboxImage.value = {
     src,
     downloadURL: src,
-    name: attachment.name || "Image",
+    name: attachment.name || t("chat.page.imageName"),
     ...(attachment.caption === undefined ? {} : { caption: attachment.caption }),
   };
 }
@@ -2310,6 +2316,7 @@ const subagentLabel = computed(() => {
   }
   return subagentStatusLabel(
     activeSubagents(sessionStore.tree, sessionStore.statusBySession, sessionID),
+    translate,
   );
 });
 
@@ -2320,18 +2327,21 @@ const generatingLabel = computed(() => {
     return null;
   }
   const live = liveTurnParts();
-  return generationLabel({
-    statusType: turn.status?.type ?? null,
-    unsealedText: live.unsealedText,
-    unsealedReasoning: live.unsealedReasoning,
-    runningTool: live.runningTool,
-    sending: composerDelivery.value === "sending",
-    unknown: composerDelivery.value === "unknown",
-    queuedCount: turn.displayCount(),
-    queuedTruncated: turn.queuedTruncated,
-    settling: turn.settling,
-    subagent: subagentLabel.value,
-  });
+  return generationLabel(
+    {
+      statusType: turn.status?.type ?? null,
+      unsealedText: live.unsealedText,
+      unsealedReasoning: live.unsealedReasoning,
+      runningTool: live.runningTool,
+      sending: composerDelivery.value === "sending",
+      unknown: composerDelivery.value === "unknown",
+      queuedCount: turn.displayCount(),
+      queuedTruncated: turn.queuedTruncated,
+      settling: turn.settling,
+      subagent: subagentLabel.value,
+    },
+    translate,
+  );
 });
 
 // Session discovery is part of loading the conversation: before the first session is selected the
@@ -2352,7 +2362,7 @@ const empty = computed(
     messageNodes.value.length === 0,
 );
 
-const title = computed(() => view.value?.title ?? "Chat");
+const title = computed(() => view.value?.title ?? t("chat.page.title"));
 const appKey = computed(() => view.value?.app.appKey ?? routeState.app.value);
 
 function isPrintableKey(event: KeyboardEvent): boolean {
@@ -2492,7 +2502,9 @@ onBeforeUnmount(() => {
 <template>
   <ChatNoAppsPage v-if="noApps" :boot="boot" />
   <div v-else class="page__body page__body--chat">
-    <h1 class="sr-only">{{ appEmpty ? "Chat" : `Chat with ${appKey}` }}</h1>
+    <h1 class="sr-only">
+      {{ appEmpty ? t("chat.page.heading") : t("chat.page.headingWithApp", { app: appKey }) }}
+    </h1>
 
     <section
       v-if="viewError !== null"
@@ -2501,12 +2513,12 @@ onBeforeUnmount(() => {
       data-chat-error
     >
       <div class="card__head">
-        <h2 class="card__title" id="chat-error-title">Chat could not be loaded</h2>
+        <h2 class="card__title" id="chat-error-title">{{ t("chat.page.loadErrorTitle") }}</h2>
       </div>
       <div class="card__body stack--tight">
         <p class="form-error" role="alert">{{ viewError }}</p>
         <button class="btn btn-secondary btn-sm" type="button" @click="chatQuery.refetch()">
-          <AppIcon name="refresh" />Retry
+          <AppIcon name="refresh" />{{ t("common.retry") }}
         </button>
       </div>
     </section>
@@ -2549,7 +2561,7 @@ onBeforeUnmount(() => {
           <button
             class="btn btn-ghost btn-icon btn-sm chat-sessions-toggle"
             type="button"
-            aria-label="Open sessions"
+            :aria-label="t('chat.page.openSessions')"
             @click="chatUi.setSessionsOpen(true)"
           >
             <AppIcon name="menu" />
@@ -2558,15 +2570,15 @@ onBeforeUnmount(() => {
             class="btn btn-ghost btn-icon btn-sm chat-sessions-expand"
             type="button"
             data-chat-sessions-expand
-            aria-label="Show sessions"
-            title="Show sessions"
+            :aria-label="t('chat.page.showSessions')"
+            :title="t('chat.page.showSessions')"
             aria-controls="chat-sessions"
             aria-expanded="false"
             @click="expandSessions"
           >
             <AppIcon name="panel-left" />
           </button>
-          <label class="sr-only" for="chat-app-select">Application</label>
+          <label class="sr-only" for="chat-app-select">{{ t("chat.page.application") }}</label>
           <div v-if="view !== undefined && view.appOptions.length > 0" class="chat-app-select">
             <TargetSelector
               id="chat-app-select"
@@ -2582,8 +2594,8 @@ onBeforeUnmount(() => {
           <button
             class="btn btn-ghost btn-icon btn-sm chat-pane-head__new"
             type="button"
-            aria-label="New session"
-            title="New session"
+            :aria-label="t('chat.page.newSession')"
+            :title="t('chat.page.newSession')"
             data-chat-new-session-head
             :disabled="stopped || creatingSession"
             @click="createSession"
@@ -2653,7 +2665,7 @@ onBeforeUnmount(() => {
               role="status"
               data-chat-deletion-pending
             >
-              This application is pending deletion. Chat is read-only.
+              {{ t("chat.page.deletionPending") }}
             </div>
           </template>
           <template #prompt-dock>
@@ -2705,7 +2717,7 @@ onBeforeUnmount(() => {
               :command-active="
                 paletteOpen || parseComposerCommand(composerDraft).kind === 'command'
               "
-              :placeholder="`Message ${appKey}`"
+              :placeholder="t('chat.page.placeholder', { app: appKey })"
               @update:draft="composerHandleInput"
               @send="submitComposer"
               @stop="composerStop"

@@ -6,6 +6,7 @@ import { type ProcessEvent, readProcessEvents, readProcessSnapshot } from "../st
 import { findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
 import { registerSseDrain } from "./deploy.js";
+import { httpTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const PROCESS_PATH = /^\/api\/apps\/([^/]+)\/process$/;
@@ -50,42 +51,46 @@ export function isProcessRoute(method: string, pathname: string): boolean {
 }
 
 export function handleProcess(deps: HttpDeps, request: HttpRequest): HttpResponse {
+  const tr = httpTranslator(deps.settings);
   const match = PROCESS_PATH.exec(request.path);
   if (match === null || request.method !== "GET") {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may read process status" });
+    return json(403, { error: tr("errors.process.humanOnly") });
   }
   const projectId = request.query?.project;
   if (projectId === undefined || projectId.length === 0) {
-    return json(400, { error: "project query is required" });
+    return json(400, { error: tr("errors.api.projectQueryRequired") });
   }
   const project = deps.getProjects().find((candidate) => candidate.id === projectId);
   if (project === undefined) {
-    return json(404, { error: "project not found" });
+    return json(404, { error: tr("errors.api.projectNotFound") });
   }
   const found = findApp(deps, project.id, safeDecode(match[1] ?? ""));
   if (found === undefined) {
-    return json(404, { error: "application not found" });
+    return json(404, { error: tr("errors.api.applicationNotFound") });
   }
   if (found.app.deleting || found.project.deleting) {
-    return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+    return json(409, {
+      error: tr("errors.api.applicationDeletionPending"),
+      code: "deletion_pending",
+    });
   }
 
   const rawLimit = request.query?.limit;
   const limit = rawLimit === undefined ? DEFAULT_LIMIT : parsePositiveInteger(rawLimit);
   if (limit === undefined || limit > MAX_LIMIT) {
-    return json(400, { error: `limit must be an integer between 1 and ${MAX_LIMIT}` });
+    return json(400, { error: tr("errors.process.invalidLimit", { max: MAX_LIMIT }) });
   }
   const rawBefore = request.query?.before;
   const before = rawBefore === undefined ? undefined : parsePositiveInteger(rawBefore);
   if (rawBefore !== undefined && before === undefined) {
-    return json(400, { error: "before must be a positive integer" });
+    return json(400, { error: tr("errors.process.invalidBefore") });
   }
 
   const snapshot = readProcessSnapshot(deps.db, found.app.id);
@@ -164,42 +169,43 @@ export async function streamProcessEvents(
   request: HttpRequest,
   response: ServerResponse,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const match = PROCESS_EVENTS_PATH.exec(request.path);
   if (match === null) {
-    writeJson(response, 404, { error: "not found" });
+    writeJson(response, 404, { error: tr("errors.api.notFound") });
     return;
   }
   if (request.method !== "GET") {
-    writeJson(response, 405, { error: "method not allowed" });
+    writeJson(response, 405, { error: tr("errors.api.methodNotAllowed") });
     return;
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    writeJson(response, 401, { error: "sign in required" });
+    writeJson(response, 401, { error: tr("errors.api.signInRequired") });
     return;
   }
   if (principal.kind !== "human") {
-    writeJson(response, 403, { error: "only a human principal may read process status" });
+    writeJson(response, 403, { error: tr("errors.process.humanOnly") });
     return;
   }
   const projectId = request.query?.project?.trim();
   if (projectId === undefined || projectId.length === 0) {
-    writeJson(response, 400, { error: "project query is required" });
+    writeJson(response, 400, { error: tr("errors.api.projectQueryRequired") });
     return;
   }
   const project = deps.getProjects().find((candidate) => candidate.id === projectId);
   if (project === undefined) {
-    writeJson(response, 404, { error: "project not found" });
+    writeJson(response, 404, { error: tr("errors.api.projectNotFound") });
     return;
   }
   const found = findApp(deps, project.id, safeDecode(match[1] ?? ""));
   if (found === undefined) {
-    writeJson(response, 404, { error: "application not found" });
+    writeJson(response, 404, { error: tr("errors.api.applicationNotFound") });
     return;
   }
   if (found.app.deleting || found.project.deleting) {
     writeJson(response, 409, {
-      error: "application is pending deletion",
+      error: tr("errors.api.applicationDeletionPending"),
       code: "deletion_pending",
     });
     return;
@@ -207,7 +213,7 @@ export async function streamProcessEvents(
   const releaseSlot = processStreams.acquireBrowser(found.app.id);
   if (releaseSlot === undefined) {
     writeJson(response, 429, {
-      error: "too many process event streams for this application",
+      error: tr("errors.process.streamLimit"),
       code: "stream_limit",
     });
     return;
@@ -257,7 +263,7 @@ export async function streamProcessEvents(
       void writeEvent({
         type: "stream.warning",
         code: "process_slow_consumer",
-        message: "the process stream consumer is not keeping up",
+        message: tr("errors.process.slowConsumer"),
       });
     }
     return queue;
@@ -334,7 +340,7 @@ export async function streamProcessEvents(
       void writeEvent({
         type: "stream.warning",
         code: "process_buffer_overflow",
-        message: "the pre-snapshot process buffer overflowed",
+        message: tr("errors.process.bufferOverflow"),
       });
     }
   } else {
@@ -342,13 +348,13 @@ export async function streamProcessEvents(
     void writeEvent({
       type: "stream.warning",
       code: "process_snapshot_failed",
-      message: "the process snapshot could not be read",
+      message: tr("errors.process.snapshotFailed"),
     });
     if (bufferOverflowed) {
       void writeEvent({
         type: "stream.warning",
         code: "process_buffer_overflow",
-        message: "the pre-snapshot process buffer overflowed",
+        message: tr("errors.process.bufferOverflow"),
       });
     }
   }

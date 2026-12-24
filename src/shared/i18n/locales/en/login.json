@@ -1,0 +1,20 @@
+{
+  "title": "Sign in",
+  "heading": "Operator sign-in",
+  "kicker": "coordinator",
+  "description": "Enter the operator token to open the chart room.",
+  "tokenLabel": "Operator token",
+  "tokenLabelRequired": "Operator token (required)",
+  "tokenPlaceholder": "Paste the operator token",
+  "tokenHint": "The operator token is set by HANSE_OPERATOR_TOKEN.",
+  "submit": "Sign in",
+  "showToken": "Show token",
+  "hideToken": "Hide token",
+  "hint": "Use the operator token from the coordinator environment.",
+  "invalid": "Token rejected. Check the value and try again.",
+  "failed": "Sign in failed. Try again.",
+  "required": "Enter the operator token.",
+  "sessionNotice": "The session stays on this browser for 30 days. Sign out from the sidebar.",
+  "footer": "Hanse coordinator",
+  "footerNote": "hanse coordinator / operator access"
+}

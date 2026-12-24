@@ -3,6 +3,7 @@ import { SkillSourceError } from "../skill-sources/types.js";
 import { SkillValidationError } from "../skills/validation.js";
 import { principalFrom } from "./auth.js";
 import { crossSiteMutation } from "./chat.js";
+import { httpLocale, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const PREVIEW_TEXT_CAP = 64 * 1024;
@@ -16,7 +17,7 @@ function json(status: number, value: unknown): HttpResponse {
   };
 }
 
-function bodyObject(request: HttpRequest): Record<string, unknown> {
+function bodyObject(request: HttpRequest, tr: ServerTranslator): Record<string, unknown> {
   if (request.body === undefined || request.body.trim().length === 0) {
     return {};
   }
@@ -24,10 +25,10 @@ function bodyObject(request: HttpRequest): Record<string, unknown> {
   try {
     parsed = JSON.parse(request.body);
   } catch {
-    throw new SkillValidationError("request body must be valid JSON");
+    throw new SkillValidationError(tr("errors.skillSources.bodyValidJson"));
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new SkillValidationError("request body must be an object");
+    throw new SkillValidationError(tr("errors.skillSources.bodyObject"));
   }
   return parsed as Record<string, unknown>;
 }
@@ -37,18 +38,18 @@ function stringField(body: Record<string, unknown>, key: string): string | undef
   return typeof value === "string" ? value : undefined;
 }
 
-function requireToken(body: Record<string, unknown>): string {
+function requireToken(body: Record<string, unknown>, tr: ServerTranslator): string {
   const token = stringField(body, "token");
   if (token === undefined || token.trim().length === 0) {
-    throw new SkillValidationError("token must be a non-empty string", "token");
+    throw new SkillValidationError(tr("errors.skillSources.tokenRequired"), "token");
   }
   return token;
 }
 
-function requiredQuery(query: Record<string, string>, key: string): string {
+function requiredQuery(query: Record<string, string>, key: string, tr: ServerTranslator): string {
   const value = query[key];
   if (typeof value !== "string" || value.length === 0) {
-    throw new SkillValidationError(`${key} is required`, key);
+    throw new SkillValidationError(tr("errors.skillSources.queryRequired", { key }), key);
   }
   return value;
 }
@@ -97,26 +98,33 @@ function previewResponse(
   sources: SkillSourceService,
   request: HttpRequest,
   id: string,
+  tr: ServerTranslator,
 ): HttpResponse {
   const query = request.query ?? {};
-  const snapshotId = requiredQuery(query, "snapshotId");
-  const bucket = requiredQuery(query, "bucket");
-  const name = requiredQuery(query, "name");
-  const filePath = requiredQuery(query, "path");
+  const snapshotId = requiredQuery(query, "snapshotId", tr);
+  const bucket = requiredQuery(query, "bucket", tr);
+  const name = requiredQuery(query, "name", tr);
+  const filePath = requiredQuery(query, "path", tr);
   const source = sources.get(id);
   if (source === undefined) {
-    return json(404, { error: "skill source not found", code: "source_not_found" });
+    return json(404, { error: tr("errors.skillSources.sourceNotFound"), code: "source_not_found" });
   }
   if (source.activeSnapshotId === null || snapshotId !== source.activeSnapshotId) {
-    return json(404, { error: "snapshot is not the active snapshot", code: "snapshot_mismatch" });
+    return json(404, {
+      error: tr("errors.skillSources.snapshotMismatch"),
+      code: "snapshot_mismatch",
+    });
   }
   const skill = sources.skills(id).find((entry) => entry.bucket === bucket && entry.name === name);
   if (skill === undefined) {
-    return json(404, { error: "skill not found in the active snapshot", code: "skill_not_found" });
+    return json(404, {
+      error: tr("errors.skillSources.skillNotFound"),
+      code: "skill_not_found",
+    });
   }
   const file = skill.files.find((entry) => entry.path === filePath);
   if (file === undefined) {
-    return json(404, { error: "file not found in the skill", code: "file_not_found" });
+    return json(404, { error: tr("errors.skillSources.fileNotFound"), code: "file_not_found" });
   }
   let content: Uint8Array;
   try {
@@ -156,13 +164,17 @@ export function isSkillSourcesRoute(method: string, pathname: string): boolean {
   );
 }
 
-function authorize(deps: HttpDeps, request: HttpRequest): HttpResponse | undefined {
+function authorize(
+  deps: HttpDeps,
+  request: HttpRequest,
+  tr: ServerTranslator,
+): HttpResponse | undefined {
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may manage skill sources" });
+    return json(403, { error: tr("errors.skillSources.humanOnly") });
   }
   return undefined;
 }
@@ -197,20 +209,21 @@ export async function handleSkillSources(
   deps: HttpDeps,
   request: HttpRequest,
 ): Promise<HttpResponse> {
+  const { tr } = httpLocale(deps.settings);
   const sources = deps.skillSources;
   if (sources === undefined) {
-    return json(503, { error: "skill sources are not configured" });
+    return json(503, { error: tr("errors.skillSources.notConfigured") });
   }
-  const denied = authorize(deps, request);
+  const denied = authorize(deps, request, tr);
   if (denied !== undefined) {
     return denied;
   }
   if (request.method !== "GET" && crossSiteMutation(request)) {
-    return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+    return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_site_request" });
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   const actor = principal.name;
 
@@ -219,58 +232,68 @@ export async function handleSkillSources(
       return json(200, { sources: sources.list() });
     }
     if (request.path === "/api/skill-sources" && request.method === "POST") {
-      const body = bodyObject(request);
+      const body = bodyObject(request, tr);
       const action = stringField(body, "action") ?? "create";
       const id = stringField(body, "id");
       switch (action) {
         case "create":
           return json(201, { source: sources.create(body, actor) });
         case "update": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           return json(200, { source: sources.update(id, body, actor) });
         }
         case "delete": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           sources.remove(id, { hard: body.hard === true }, actor);
           return json(200, { ok: true });
         }
         case "enable": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           return json(200, { source: sources.enable(id, actor) });
         }
         case "disable": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           sources.remove(id, { hard: false }, actor);
           return json(200, { source: sources.get(id) });
         }
         case "secret": {
-          if (id === undefined) throw new SkillValidationError("id is required");
-          sources.setSecret(id, requireToken(body), actor);
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
+          sources.setSecret(id, requireToken(body, tr), actor);
           return json(200, { source: sources.get(id) });
         }
         case "clear-secret": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           sources.clearSecret(id, actor);
           return json(200, { source: sources.get(id) });
         }
         case "sync": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           return json(200, { result: await sources.sync(id, { force: body.force === true }) });
         }
         case "check": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           return json(200, { result: await sources.check(id) });
         }
         case "pin": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           return json(200, { source: sources.pin(id, actor) });
         }
         case "unpin": {
-          if (id === undefined) throw new SkillValidationError("id is required");
+          if (id === undefined)
+            throw new SkillValidationError(tr("errors.skillSources.idRequired"));
           return json(200, { source: sources.unpin(id, actor) });
         }
         default:
-          throw new SkillValidationError(`unknown action ${action}`);
+          throw new SkillValidationError(tr("errors.skillSources.unknownAction", { action }));
       }
     }
 
@@ -282,12 +305,12 @@ export async function handleSkillSources(
         return json(200, { source: sources.get(id), skills: sources.skills(id) });
       }
       if (request.method === "GET" && action === "files") {
-        return previewResponse(sources, request, id);
+        return previewResponse(sources, request, id, tr);
       }
       if (request.method !== "POST") {
-        return json(405, { error: "method not allowed" });
+        return json(405, { error: tr("errors.api.methodNotAllowed") });
       }
-      const body = bodyObject(request);
+      const body = bodyObject(request, tr);
       switch (action) {
         case "sync":
           return json(200, { result: await sources.sync(id, { force: body.force === true }) });
@@ -301,10 +324,10 @@ export async function handleSkillSources(
           sources.remove(id, { hard: body.hard === true }, actor);
           return json(200, { ok: true });
         case "secret":
-          sources.setSecret(id, requireToken(body), actor);
+          sources.setSecret(id, requireToken(body, tr), actor);
           return json(200, { source: sources.get(id) });
         default:
-          return json(404, { error: "not found" });
+          return json(404, { error: tr("errors.api.notFound") });
       }
     }
     const clearMatch = /^\/api\/skill-sources\/([^/]+)\/secret\/clear$/.exec(request.path);
@@ -313,7 +336,7 @@ export async function handleSkillSources(
       sources.clearSecret(id, actor);
       return json(200, { source: sources.get(id) });
     }
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   } catch (error) {
     return sourceError(error);
   }

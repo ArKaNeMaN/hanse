@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Collapsed group of one contiguous cycle of reasoning and non-question tool calls. */
 import { inject, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { TRANSCRIPT_PART_BODY, type TranscriptPartBody } from "../../chat/part-body.js";
 import {
   TRANSCRIPT_DETAIL_SCOPE,
@@ -12,6 +13,7 @@ import ReasoningPart from "./ReasoningPart.vue";
 import ToolPart from "./ToolPart.vue";
 
 const props = defineProps<{ group: ChatWorkGroupView }>();
+const { t } = useI18n({ useScope: "global" });
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
 const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
 const remembered = scope?.isOpen(props.group.id);
@@ -51,7 +53,7 @@ watch(
   >
     <summary>
       <AppIcon name="activity" />
-      <span class="mono">Working</span>
+      <span class="mono">{{ t("chat.work.working") }}</span>
       <span class="chat-work-group__metrics">{{ group.metricsText }}</span>
       <AppIcon name="chevron-down" class-name="chat-work-group__chevron" />
     </summary>

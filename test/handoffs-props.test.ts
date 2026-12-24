@@ -594,4 +594,36 @@ describe("handoffs page props", () => {
       MASTER_PROJECT_ID,
     );
   });
+
+  it("localizes filters, search placeholder, titles, and empty states in Russian", () => {
+    const empty = buildHandoffsProps(fixture([]), undefined, undefined, {
+      locale: "ru",
+      fallbackLocale: "en",
+    });
+    expect(empty.filters.map((entry) => entry.label)).toEqual([
+      "Все",
+      "Ожидающие",
+      "Активные",
+      "Закрытые",
+      "Ответы",
+      "Межпроектные",
+    ]);
+    expect(empty.search.placeholder).toBe("Идентификатор, сводка, приложение");
+    expect(empty.tableTitle).toBe("Все передачи");
+    expect(empty.emptyState).toMatchObject({
+      title: "Передач пока нет",
+      body: "Передачи направляют работу между приложениями. Откройте проект, чтобы создать первую.",
+      actionLabel: "Открыть проект",
+    });
+
+    const site = fixture([
+      { id: "h-queued", state: "queued", updatedAt: "2026-01-02T11:50:00.000Z" },
+    ]);
+    const filtered = buildHandoffsProps(site, "closed", "zzz", { locale: "ru" });
+    expect(filtered.emptyState).toMatchObject({
+      title: "Подходящих передач нет",
+      body: "В этом фильтре ничего не совпадает с «zzz».",
+      actionLabel: "Очистить поиск",
+    });
+  });
 });

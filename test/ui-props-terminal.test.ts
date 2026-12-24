@@ -5,7 +5,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoordinatorService } from "../src/coordinator/service.js";
 import { GitService } from "../src/git/service.js";
+import { buildSite } from "../src/http/dashboard.js";
 import type { HttpDeps, HttpRequest } from "../src/http/handler.js";
+import { buildTerminalProps } from "../src/http/props/terminal.js";
 import { handleUiApi } from "../src/http/spa.js";
 import { createPrincipal } from "../src/identity/principals.js";
 import { SettingsService } from "../src/settings/index.js";
@@ -152,5 +154,23 @@ describe("/api/ui/terminal", () => {
       expect(response, JSON.stringify(query)).toMatchObject({ status: 404 });
       expect(response?.headers?.["cache-control"]).toBe("no-store");
     }
+  });
+
+  it("localizes the terminal breadcrumb and title in Russian", () => {
+    const f = fixture();
+    const props = buildTerminalProps({
+      site: buildSite(f.deps),
+      projectId: "p",
+      appKey: "web",
+      locale: "ru",
+      fallbackLocale: "en",
+    });
+    expect(props?.breadcrumb).toEqual([
+      { label: "Проекты", href: "/projects" },
+      { label: "Alpha", href: "/projects/p" },
+      { label: "web", href: "/projects/p/apps/web" },
+      { label: "Терминал" },
+    ]);
+    expect(props?.title).toBe("Терминал web");
   });
 });

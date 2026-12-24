@@ -2,12 +2,13 @@
 /** Cold-start image gate: a build-configured app with no usable image and not running. */
 import { computed } from "vue";
 import { imageCardFromView, imageGateFromView } from "../../../assets/chat-core.js";
+import { translate } from "../../i18n/index.js";
 
 const props = defineProps<{ view: unknown; busy?: boolean }>();
 const notify = defineEmits<{ action: [action: string] }>();
 
 const gate = computed(() => imageGateFromView(props.view));
-const card = computed(() => imageCardFromView(props.view));
+const card = computed(() => imageCardFromView(props.view, translate));
 const tone = computed(() => {
   if (gate.value.state === "build_error") return "error";
   if (gate.value.state === "building") return "info";

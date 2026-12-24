@@ -6,6 +6,7 @@
 
 import { isHiddenSyntheticTextPart } from "../../assets/chat-core.js";
 import type { FeedMessageRecord, ThreadStore } from "../../assets/chat-feed-store.js";
+import { translate } from "../i18n/index.js";
 
 export interface QueueRow {
   readonly id: string;
@@ -15,7 +16,7 @@ export interface QueueRow {
 
 function previewOf(record: FeedMessageRecord | undefined): string {
   if (record === undefined) {
-    return "Queued message";
+    return translate("chat.queue.queuedMessage");
   }
   for (const partID of record.partOrder) {
     const part = record.parts.get(partID);
@@ -31,20 +32,20 @@ function previewOf(record: FeedMessageRecord | undefined): string {
       return firstLine.replace(/\s+/g, " ").slice(0, 120);
     }
   }
-  return "Queued message";
+  return translate("chat.queue.queuedMessage");
 }
 
 function stateOf(record: FeedMessageRecord | undefined, running: boolean): string {
   if (running) {
-    return "Running";
+    return translate("chat.queue.running");
   }
   if (record?.optimistic === "sending") {
-    return "Sending…";
+    return translate("chat.queue.sending");
   }
   if (record?.optimistic === "unknown") {
-    return "Delivery unknown";
+    return translate("chat.queue.deliveryUnknown");
   }
-  return "Queued";
+  return translate("chat.queue.queued");
 }
 
 export function queueRowsFromIDs(

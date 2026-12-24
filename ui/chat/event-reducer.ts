@@ -18,6 +18,7 @@ import type {
   StreamWarningCode,
   Truncation,
 } from "../../src/opencode/events.js";
+import { translate } from "../i18n/index.js";
 
 /** The wire event: every frame carries per-connection sequence and stream identity. */
 export type InboundChatEvent = HanseEvent & { seq?: number; streamID?: string };
@@ -480,7 +481,7 @@ export function reduceEvent(event: InboundChatEvent, context: ReducerContext): R
     streamID === null ? null : { streamID, seq, reset: false, changed: false, gap: false };
 
   if (event.type === "stream.warning") {
-    const warning = normalizeStreamWarning(event);
+    const warning = normalizeStreamWarning(event, translate);
     if (warning === null) {
       return accepted(streamAction === null ? [] : [streamAction], streamDecision);
     }

@@ -4,6 +4,7 @@
  */
 
 import type { AttachmentView } from "../../assets/chat-core.js";
+import { translate } from "../i18n/index.js";
 
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024;
@@ -29,7 +30,7 @@ export function attachmentErrorMessage(error: unknown): string {
     error !== null &&
     typeof (error as { message?: unknown }).message === "string"
       ? (error as { message: string }).message
-      : "Upload failed";
+      : translate("chat.attachments.failed");
   const code =
     typeof error === "object" &&
     error !== null &&
@@ -92,8 +93,8 @@ export function localAttachmentKey(): string {
 }
 
 export function attachmentStateText(state: AttachmentChip["state"]): string {
-  if (state === "missing") return "Missing";
-  if (state === "in_flight") return "Sending…";
-  if (state === "sent") return "Sent";
+  if (state === "missing") return translate("chat.attachments.missing");
+  if (state === "in_flight") return translate("chat.attachments.sending");
+  if (state === "sent") return translate("chat.attachments.sent");
   return "";
 }

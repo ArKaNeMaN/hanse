@@ -13,6 +13,7 @@ import {
   skillFileView,
 } from "../skills/index.js";
 import { principalFrom } from "./auth.js";
+import { httpLocale, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 import {
   type BundleValues,
@@ -170,7 +171,7 @@ function hasOwn(source: Record<string, unknown>, key: string): boolean {
   return Object.hasOwn(source, key);
 }
 
-function parseForm(body: string | undefined): Record<string, string> {
+function parseForm(body: string | undefined, tr: ServerTranslator): Record<string, string> {
   const fields: Record<string, string> = Object.create(null) as Record<string, string>;
   if (body === undefined) {
     return fields;
@@ -182,7 +183,7 @@ function parseForm(body: string | undefined): Record<string, string> {
     }
     const key = safeDecode(pair.slice(0, index));
     if (DANGEROUS_KEYS.has(key)) {
-      throw new SkillsBodyError("request contains a forbidden field name");
+      throw new SkillsBodyError(tr("errors.api.forbiddenField"));
     }
     fields[key] = safeDecode(pair.slice(index + 1));
   }
@@ -197,41 +198,41 @@ function isJsonRequest(request: HttpRequest): boolean {
   return request.body?.trim().startsWith("{") ?? false;
 }
 
-function parseObjectBody(request: HttpRequest): Record<string, unknown> {
+function parseObjectBody(request: HttpRequest, tr: ServerTranslator): Record<string, unknown> {
   if (!isJsonRequest(request)) {
-    return parseForm(request.body);
+    return parseForm(request.body, tr);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(request.body ?? "");
   } catch {
-    throw new SkillsBodyError("invalid JSON body");
+    throw new SkillsBodyError(tr("errors.api.invalidJsonBody"));
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new SkillsBodyError("request body must be a JSON object");
+    throw new SkillsBodyError(tr("errors.api.bodyMustBeObject"));
   }
   for (const key of Object.keys(parsed as Record<string, unknown>)) {
     if (DANGEROUS_KEYS.has(key)) {
-      throw new SkillsBodyError("request contains a forbidden field name");
+      throw new SkillsBodyError(tr("errors.api.forbiddenField"));
     }
   }
   return parsed as Record<string, unknown>;
 }
 
-function jsonObject(raw: string, label: string): Record<string, unknown> {
+function jsonObject(raw: string, label: string, tr: ServerTranslator): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new SkillValidationError(`${label} must be valid JSON`, label);
+    throw new SkillValidationError(tr("errors.skills.jsonFieldValid", { label }), label);
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new SkillValidationError(`${label} must be a JSON object`, label);
+    throw new SkillValidationError(tr("errors.skills.jsonFieldObject", { label }), label);
   }
   const record = parsed as Record<string, unknown>;
   for (const key of Object.keys(record)) {
     if (DANGEROUS_KEYS.has(key)) {
-      throw new SkillsBodyError("request contains a forbidden field name");
+      throw new SkillsBodyError(tr("errors.api.forbiddenField"));
     }
   }
   return record;
@@ -241,7 +242,7 @@ function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function enabledFrom(value: unknown): boolean | undefined {
+function enabledFrom(value: unknown, tr: ServerTranslator): boolean | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -260,7 +261,7 @@ function enabledFrom(value: unknown): boolean | undefined {
       return false;
     }
   }
-  throw new SkillsBodyError("enabled must be a boolean");
+  throw new SkillsBodyError(tr("errors.skills.enabledBoolean"));
 }
 
 function parseId(value: unknown): number | undefined {
@@ -401,15 +402,15 @@ function mergeBundle(base: BundleValues, parsed: ParsedBundle): BundleValues {
   };
 }
 
-function parseBundlePayload(payload: Record<string, unknown>): ParsedBundle {
+function parseBundlePayload(payload: Record<string, unknown>, tr: ServerTranslator): ParsedBundle {
   let source: Record<string, unknown> = payload;
   if (hasOwn(payload, "bundle")) {
     const rawBundle = payload.bundle;
     if (typeof rawBundle !== "string") {
-      throw new SkillsBodyError("bundle must be a JSON string");
+      throw new SkillsBodyError(tr("errors.skills.bundleJsonString"));
     }
     if (rawBundle.trim().length > 0) {
-      source = { ...jsonObject(rawBundle, "bundle") };
+      source = { ...jsonObject(rawBundle, "bundle", tr) };
     }
     for (const key of [
       "license",
@@ -428,29 +429,32 @@ function parseBundlePayload(payload: Record<string, unknown>): ParsedBundle {
   if (hasOwn(source, "license")) {
     const value = source.license;
     if (value !== null && typeof value !== "string") {
-      throw new SkillValidationError("license must be a string or null", "license");
+      throw new SkillValidationError(tr("errors.skills.licenseType"), "license");
     }
     parsed.license = value;
   }
   if (hasOwn(source, "compatibility")) {
     const value = source.compatibility;
     if (value !== null && typeof value !== "string") {
-      throw new SkillValidationError("compatibility must be a string or null", "compatibility");
+      throw new SkillValidationError(tr("errors.skills.compatibilityType"), "compatibility");
     }
     parsed.compatibility = value;
   }
   if (hasOwn(source, "metadata")) {
     let value = source.metadata;
     if (typeof value === "string") {
-      value = jsonObject(value, "metadata");
+      value = jsonObject(value, "metadata", tr);
     }
     if (value === null || typeof value !== "object" || Array.isArray(value)) {
-      throw new SkillValidationError("metadata must be a plain object", "metadata");
+      throw new SkillValidationError(tr("errors.skills.metadataPlainObject"), "metadata");
     }
     const metadata: SkillMetadata = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (typeof entry !== "string") {
-        throw new SkillValidationError(`metadata value for ${key} must be a string`, "metadata");
+        throw new SkillValidationError(
+          tr("errors.skills.metadataValueString", { key }),
+          "metadata",
+        );
       }
       metadata[key] = entry;
     }
@@ -459,7 +463,7 @@ function parseBundlePayload(payload: Record<string, unknown>): ParsedBundle {
   if (hasOwn(source, "metadataRaw")) {
     const value = source.metadataRaw;
     if (value !== null && typeof value !== "string") {
-      throw new SkillValidationError("metadataRaw must be a string or null", "metadata");
+      throw new SkillValidationError(tr("errors.skills.metadataRawType"), "metadata");
     }
     parsed.metadataRaw = value;
   }
@@ -472,21 +476,21 @@ function parseBundlePayload(payload: Record<string, unknown>): ParsedBundle {
         try {
           value = JSON.parse(value) as unknown;
         } catch {
-          throw new SkillValidationError("references must be valid JSON", "references");
+          throw new SkillValidationError(tr("errors.skills.referencesJson"), "references");
         }
       }
     }
     if (!Array.isArray(value)) {
-      throw new SkillValidationError("references must be an array", "references");
+      throw new SkillValidationError(tr("errors.skills.referencesArray"), "references");
     }
     const references: SkillReference[] = [];
     for (const entry of value) {
       if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
-        throw new SkillValidationError("each reference must have a path and content", "references");
+        throw new SkillValidationError(tr("errors.skills.referenceShape"), "references");
       }
       const record = entry as Record<string, unknown>;
       if (typeof record.path !== "string" || typeof record.content !== "string") {
-        throw new SkillValidationError("each reference must have a path and content", "references");
+        throw new SkillValidationError(tr("errors.skills.referenceShape"), "references");
       }
       if (record.path.trim().length === 0 && record.content.trim().length === 0) {
         continue;
@@ -504,30 +508,30 @@ function parseBundlePayload(payload: Record<string, unknown>): ParsedBundle {
         try {
           value = JSON.parse(value) as unknown;
         } catch {
-          throw new SkillValidationError("files must be valid JSON", "files");
+          throw new SkillValidationError(tr("errors.skills.filesJson"), "files");
         }
       }
     }
     if (!Array.isArray(value)) {
-      throw new SkillValidationError("files must be an array", "files");
+      throw new SkillValidationError(tr("errors.skills.filesArray"), "files");
     }
     const files: SkillFileInput[] = [];
     for (const entry of value) {
       if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
-        throw new SkillValidationError("each file must have a path and text or base64", "files");
+        throw new SkillValidationError(tr("errors.skills.fileShape"), "files");
       }
       const record = entry as Record<string, unknown>;
       if (typeof record.path !== "string") {
-        throw new SkillValidationError("each file must have a path", "files");
+        throw new SkillValidationError(tr("errors.skills.filePath"), "files");
       }
       if (record.text !== undefined && typeof record.text !== "string") {
-        throw new SkillValidationError("file text must be a string", "files");
+        throw new SkillValidationError(tr("errors.skills.fileTextType"), "files");
       }
       if (record.base64 !== undefined && typeof record.base64 !== "string") {
-        throw new SkillValidationError("file base64 must be a string", "files");
+        throw new SkillValidationError(tr("errors.skills.fileBase64Type"), "files");
       }
       if (record.executable !== undefined && typeof record.executable !== "boolean") {
-        throw new SkillValidationError("file executable must be a boolean", "files");
+        throw new SkillValidationError(tr("errors.skills.fileExecutableType"), "files");
       }
       files.push({
         path: record.path,
@@ -547,12 +551,13 @@ function parseBundlePayload(payload: Record<string, unknown>): ParsedBundle {
 function valuesFromCreatePayload(
   payload: Record<string, unknown>,
   parsed: ParsedBundle,
+  tr: ServerTranslator,
 ): WorkspaceValues {
   return {
     name: stringValue(payload.name) ?? "",
     description: stringValue(payload.description) ?? "",
     content: stringValue(payload.content) ?? "",
-    enabled: enabledFrom(payload.enabled) ?? true,
+    enabled: enabledFrom(payload.enabled, tr) ?? true,
     bundle: mergeBundle(
       {
         license: null,
@@ -570,33 +575,38 @@ function valuesFromUpdatePayload(
   payload: Record<string, unknown>,
   parsed: ParsedBundle,
   row: SkillRow,
+  tr: ServerTranslator,
 ): WorkspaceValues {
   return {
     description: stringValue(payload.description) ?? row.description,
     content: stringValue(payload.content) ?? row.content,
-    enabled: enabledFrom(payload.enabled) ?? row.enabled,
+    enabled: enabledFrom(payload.enabled, tr) ?? row.enabled,
     bundle: mergeBundle(bundleFromRow(row), parsed),
   };
 }
 
-function updatePatch(payload: Record<string, unknown>, parsed: ParsedBundle): SkillUpdate {
+function updatePatch(
+  payload: Record<string, unknown>,
+  parsed: ParsedBundle,
+  tr: ServerTranslator,
+): SkillUpdate {
   const patch: SkillUpdate = {};
   if (hasOwn(payload, "description")) {
     const value = payload.description;
     if (typeof value !== "string") {
-      throw new SkillValidationError("description must be a string", "description");
+      throw new SkillValidationError(tr("errors.skills.descriptionType"), "description");
     }
     patch.description = value;
   }
   if (hasOwn(payload, "content")) {
     const value = payload.content;
     if (typeof value !== "string") {
-      throw new SkillValidationError("content must be a string", "content");
+      throw new SkillValidationError(tr("errors.skills.contentType"), "content");
     }
     patch.content = value;
   }
   if (hasOwn(payload, "enabled")) {
-    patch.enabled = enabledFrom(payload.enabled);
+    patch.enabled = enabledFrom(payload.enabled, tr);
   }
   if (parsed.license !== undefined) {
     patch.license = parsed.license;
@@ -620,7 +630,7 @@ function updatePatch(payload: Record<string, unknown>, parsed: ParsedBundle): Sk
     patch.files = parsed.files;
   }
   if (Object.keys(patch).length === 0) {
-    throw new SkillsBodyError("update requires at least one field");
+    throw new SkillsBodyError(tr("errors.skills.updateRequiresField"));
   }
   return patch;
 }
@@ -629,14 +639,16 @@ function mutationError(
   error: unknown,
   browser: boolean,
   returnTo: string,
+  tr: ServerTranslator,
 ): HttpResponse | undefined {
   if (error instanceof SkillValidationError) {
     if (error.message === "invalid_override_source") {
+      const message = tr("errors.skills.invalidOverrideSource");
       if (browser) {
-        return redirectNotice(returnTo, "invalid_override_source", "error");
+        return redirectNotice(returnTo, message, "error");
       }
       return errorJson(400, {
-        error: "invalid_override_source",
+        error: message,
         code: "invalid_override_source",
       });
     }
@@ -650,10 +662,11 @@ function mutationError(
     });
   }
   if (error instanceof SkillsConfirmError) {
+    const message = tr("errors.skills.confirmNameMismatch");
     if (browser) {
-      return redirectNotice(returnTo, error.message, "error");
+      return redirectNotice(returnTo, message, "error");
     }
-    return errorJson(400, { error: error.message, code: error.code, field: error.field });
+    return errorJson(400, { error: message, code: error.code, field: error.field });
   }
   if (error instanceof SkillConflictError) {
     if (browser) {
@@ -668,10 +681,11 @@ function mutationError(
     return errorJson(400, { error: error.message, code: error.code });
   }
   if (error instanceof SkillsOverrideError) {
+    const message = tr("errors.skills.invalidOverrideSource");
     if (browser) {
-      return redirectNotice(returnTo, "invalid_override_source", "error");
+      return redirectNotice(returnTo, message, "error");
     }
-    return errorJson(400, { error: "invalid_override_source", code: "invalid_override_source" });
+    return errorJson(400, { error: message, code: "invalid_override_source" });
   }
   if (error instanceof SkillsBodyError) {
     if (browser) {
@@ -682,8 +696,8 @@ function mutationError(
   return undefined;
 }
 
-function notFound(_browser: boolean): HttpResponse {
-  return errorJson(404, { error: "not found", code: "not_found" });
+function notFound(tr: ServerTranslator): HttpResponse {
+  return errorJson(404, { error: tr("errors.api.notFound"), code: "not_found" });
 }
 
 /* ------------------------------------------------------------------------- */
@@ -703,11 +717,12 @@ export function isSkillsRoute(method: string, pathname: string): boolean {
 }
 
 export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const { tr } = httpLocale(deps.settings);
   let skills: SkillService;
   try {
     skills = deps.skills ?? new SkillService({ db: deps.db });
   } catch {
-    return errorJson(503, { error: "skills are not available", code: "skills_unavailable" });
+    return errorJson(503, { error: tr("errors.skills.notAvailable"), code: "skills_unavailable" });
   }
   const effective: SkillSource = deps.effectiveSkills ?? skills;
 
@@ -715,18 +730,18 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
   const mutation = request.method === "POST" || request.method === "DELETE";
 
   if (mutation && !originAllowed(request)) {
-    return errorJson(403, { error: "cross-site request rejected", code: "cross_origin" });
+    return errorJson(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_origin" });
   }
 
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
     return browser
       ? redirect(`/login?next=${encodeURIComponent(requestPath(request))}`)
-      : errorJson(401, { error: "sign in required", code: "unauthorized" });
+      : errorJson(401, { error: tr("errors.api.signInRequired"), code: "unauthorized" });
   }
   if (principal.kind !== "human") {
     return errorJson(403, {
-      error: "only a human principal may manage skills",
+      error: tr("errors.skills.humanOnly"),
       code: "human_only",
     });
   }
@@ -736,7 +751,7 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
     if (request.path === "/api/skills" && request.method === "GET") {
       const { scope, target } = targetFromQuery(request.query ?? {});
       if (!targetExists(deps, scope, target)) {
-        return notFound(browser);
+        return notFound(tr);
       }
       const resolved = effective.resolve(target);
       const preview = previewFor(deps, effective, scope, target);
@@ -756,35 +771,38 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
       let scope: SkillScope = "global";
       let target: SkillTarget = {};
       try {
-        payload = parseObjectBody(request);
+        payload = parseObjectBody(request, tr);
         const parsedTarget = parseExplicitTarget(payload);
         scope = parsedTarget.scope;
         target = parsedTarget.target;
         returnTo = safeSkillReturn(stringValue(payload.return_to), skillsPagePath(scope, target));
       } catch (error) {
-        const mapped = mutationError(error, browser, returnTo);
+        const mapped = mutationError(error, browser, returnTo, tr);
         if (mapped !== undefined) {
           return mapped;
         }
         throw error;
       }
       if (!targetExists(deps, scope, target)) {
-        return notFound(browser);
+        return notFound(tr);
       }
       const action = stringValue(payload.action) ?? "";
       if (action === "discard") {
         if (browser) {
-          return redirectNotice(returnTo, "Changes discarded.", "success");
+          return redirectNotice(returnTo, tr("notices.skills.changesDiscarded"), "success");
         }
         return json(200, { discarded: true });
       }
       if (action === "create") {
         let selected: WorkspaceValues | undefined;
         try {
-          const parsed = parseBundlePayload(payload);
-          selected = valuesFromCreatePayload(payload, parsed);
+          const parsed = parseBundlePayload(payload, tr);
+          selected = valuesFromCreatePayload(payload, parsed, tr);
           if (selected.bundle.metadataRaw !== null) {
-            throw new SkillValidationError("metadata must be valid JSON", "metadata");
+            throw new SkillValidationError(
+              tr("errors.skills.jsonFieldValid", { label: "metadata" }),
+              "metadata",
+            );
           }
           const skill = skills.create(
             scope,
@@ -803,11 +821,15 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
             actor,
           );
           if (browser) {
-            return redirectNotice(workspacePath(skill, returnTo), "Skill created.", "success");
+            return redirectNotice(
+              workspacePath(skill, returnTo),
+              tr("notices.skills.created"),
+              "success",
+            );
           }
           return json(200, { skill: detailOf(skill) });
         } catch (error) {
-          const mapped = mutationError(error, browser, returnTo);
+          const mapped = mutationError(error, browser, returnTo, tr);
           if (mapped !== undefined) {
             return mapped;
           }
@@ -820,18 +842,20 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
           if (fromId === undefined) {
             throw new SkillsOverrideError();
           }
-          const enabled = enabledFrom(payload.enabled);
+          const enabled = enabledFrom(payload.enabled, tr);
           const skill = skills.override(fromId, scope, target, enabled, actor);
           if (browser) {
             return redirectNotice(
               returnTo,
-              enabled === false ? "Skill disabled here." : "Skill overridden here.",
+              enabled === false
+                ? tr("notices.skills.disabledHere")
+                : tr("notices.skills.overriddenHere"),
               "success",
             );
           }
           return json(200, { skill: detailOf(skill) });
         } catch (error) {
-          const mapped = mutationError(error, browser, returnTo);
+          const mapped = mutationError(error, browser, returnTo, tr);
           if (mapped !== undefined) {
             return mapped;
           }
@@ -839,7 +863,7 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
         }
       }
       return errorJson(400, {
-        error: "action must be create or override",
+        error: tr("errors.skills.actionMustCreateOrOverride"),
         code: "invalid_body",
       });
     }
@@ -849,12 +873,12 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
       const id = parseId(safeDecode(deleteMatch[1] ?? ""));
       const row = id === undefined ? undefined : skills.get(id);
       if (id === undefined || row === undefined) {
-        return notFound(browser);
+        return notFound(tr);
       }
       let returnTo = rowPagePath(row);
       let payload: Record<string, unknown> = {};
       try {
-        payload = parseObjectBody(request);
+        payload = parseObjectBody(request, tr);
         returnTo = safeSkillReturn(stringValue(payload.return_to), returnTo);
         const confirm = stringValue(payload.confirm_name);
         if (confirm !== undefined && confirm !== row.name) {
@@ -864,13 +888,13 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
         if (browser) {
           return redirectNotice(
             returnTo,
-            row.enabled ? "Skill deleted." : "Skill reverted to inherited.",
+            row.enabled ? tr("notices.skills.deleted") : tr("notices.skills.reverted"),
             "success",
           );
         }
         return json(200, { deleted: true });
       } catch (error) {
-        const mapped = mutationError(error, browser, returnTo);
+        const mapped = mutationError(error, browser, returnTo, tr);
         if (mapped !== undefined) {
           return mapped;
         }
@@ -883,7 +907,7 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
       const id = parseId(safeDecode(idMatch[1] ?? ""));
       const row = id === undefined ? undefined : skills.get(id);
       if (id === undefined || row === undefined) {
-        return notFound(browser);
+        return notFound(tr);
       }
       if (request.method === "GET") {
         return json(200, { skill: detailOf(row) });
@@ -896,10 +920,10 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
         let returnTo = workspacePath(row);
         let payload: Record<string, unknown>;
         try {
-          payload = parseObjectBody(request);
+          payload = parseObjectBody(request, tr);
           returnTo = safeSkillReturn(stringValue(payload.return_to), returnTo);
         } catch (error) {
-          const mapped = mutationError(error, browser, returnTo);
+          const mapped = mutationError(error, browser, returnTo, tr);
           if (mapped !== undefined) {
             return mapped;
           }
@@ -917,13 +941,13 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
             if (browser) {
               return redirectNotice(
                 deleteReturnTo,
-                row.enabled ? "Skill deleted." : "Skill reverted to inherited.",
+                row.enabled ? tr("notices.skills.deleted") : tr("notices.skills.reverted"),
                 "success",
               );
             }
             return json(200, { deleted: true });
           } catch (error) {
-            const mapped = mutationError(error, browser, returnTo);
+            const mapped = mutationError(error, browser, returnTo, tr);
             if (mapped !== undefined) {
               return mapped;
             }
@@ -932,18 +956,21 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
         }
         if (action === "discard") {
           if (browser) {
-            return redirectNotice(returnTo, "Changes discarded.", "success");
+            return redirectNotice(returnTo, tr("notices.skills.changesDiscarded"), "success");
           }
           return json(200, { discarded: true });
         }
         if (action !== "update") {
-          return errorJson(400, { error: "action must be update or delete", code: "invalid_body" });
+          return errorJson(400, {
+            error: tr("errors.skills.actionMustUpdateOrDelete"),
+            code: "invalid_body",
+          });
         }
-        let _values: WorkspaceValues | undefined = valuesFromUpdatePayload(payload, {}, row);
+        let _values: WorkspaceValues | undefined = valuesFromUpdatePayload(payload, {}, row, tr);
         try {
-          const parsed = parseBundlePayload(payload);
-          _values = valuesFromUpdatePayload(payload, parsed, row);
-          const patch = updatePatch(payload, parsed);
+          const parsed = parseBundlePayload(payload, tr);
+          _values = valuesFromUpdatePayload(payload, parsed, row, tr);
+          const patch = updatePatch(payload, parsed, tr);
           let skill: SkillRow;
           try {
             skill = skills.update(id, patch, actor);
@@ -972,31 +999,33 @@ export async function handleSkills(deps: HttpDeps, request: HttpRequest): Promis
           if (browser) {
             return redirectNotice(
               returnTo,
-              patch.enabled === false ? "Skill disabled here." : "Skill saved.",
+              patch.enabled === false
+                ? tr("notices.skills.disabledHere")
+                : tr("notices.skills.saved"),
               "success",
             );
           }
           return json(200, { skill: detailOf(skill) });
         } catch (error) {
-          const mapped = mutationError(error, browser, returnTo);
+          const mapped = mutationError(error, browser, returnTo, tr);
           if (mapped !== undefined) {
             return mapped;
           }
           throw error;
         }
       }
-      return notFound(browser);
+      return notFound(tr);
     }
 
-    return notFound(browser);
+    return notFound(tr);
   } catch (error) {
     if (error instanceof SkillsTargetError || error instanceof SkillsBodyError) {
-      const mapped = mutationError(error, browser, "/skills");
+      const mapped = mutationError(error, browser, "/skills", tr);
       if (mapped !== undefined) {
         return mapped;
       }
     }
-    return errorJson(500, { error: "internal error", code: "internal_error" });
+    return errorJson(500, { error: tr("errors.skills.internalError"), code: "internal_error" });
   }
 }
 

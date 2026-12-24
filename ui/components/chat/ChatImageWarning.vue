@@ -2,18 +2,21 @@
 /** App-level image warning banner for a running app. */
 import { computed } from "vue";
 import { imageActionLabel, imageWarningFromView } from "../../../assets/chat-core.js";
+import { translate } from "../../i18n/index.js";
 
 const props = defineProps<{ view: unknown; blocked?: boolean; busy?: boolean }>();
 const notify = defineEmits<{ action: [action: string] }>();
 
-const warning = computed(() => (props.blocked === true ? null : imageWarningFromView(props.view)));
+const warning = computed(() =>
+  props.blocked === true ? null : imageWarningFromView(props.view, translate),
+);
 const actionLabel = computed(() =>
-  warning.value === null ? "" : imageActionLabel(warning.value.action),
+  warning.value === null ? "" : imageActionLabel(warning.value.action, translate),
 );
 const secondaryLabel = computed(() =>
   warning.value?.secondaryAction === undefined
     ? ""
-    : imageActionLabel(warning.value.secondaryAction),
+    : imageActionLabel(warning.value.secondaryAction, translate),
 );
 </script>
 

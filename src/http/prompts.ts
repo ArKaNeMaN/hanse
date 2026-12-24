@@ -46,7 +46,7 @@ import { appDir, type FoundApp, findApp, toManagedApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
 import { agentStoppedResponse } from "./chat.js";
 import { registerSseDrain } from "./deploy.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpTranslator, lifecycleErrorResponse, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const MAX_ANSWER_BYTES = 32 * 1024;
@@ -161,44 +161,46 @@ type ParsedBody =
   | { ok: true; body: Record<string, unknown> }
   | { ok: false; response: HttpResponse };
 
-function parseBody(request: HttpRequest): ParsedBody {
+function parseBody(request: HttpRequest, tr: ServerTranslator): ParsedBody {
   if (!isJsonContentType(request.headers["content-type"])) {
     return {
       ok: false,
-      response: errorResponse(415, "content-type must be application/json"),
+      response: errorResponse(415, tr("errors.git.contentTypeJson")),
     };
   }
   let value: unknown;
   try {
     value = JSON.parse(request.body ?? "");
   } catch {
-    return { ok: false, response: errorResponse(400, "request body must be valid JSON") };
+    return { ok: false, response: errorResponse(400, tr("errors.skillSources.bodyValidJson")) };
   }
   const body = asRecord(value);
   if (body === undefined) {
-    return { ok: false, response: errorResponse(400, "request body must be a JSON object") };
+    return { ok: false, response: errorResponse(400, tr("errors.api.bodyMustBeObject")) };
   }
   return { ok: true, body };
 }
 
-function startFailureMessage(error: unknown): string {
-  return `agent failed to start: ${error instanceof Error ? error.message : String(error)}`;
+function startFailureMessage(error: unknown, tr: ServerTranslator): string {
+  return tr("errors.api.agentFailedToStartDetail", {
+    message: error instanceof Error ? error.message : String(error),
+  });
 }
 
-function startFailure(error: unknown): HttpResponse {
+function startFailure(error: unknown, tr: ServerTranslator): HttpResponse {
   if (error instanceof DeletionPendingError) {
     return errorResponse(409, error.message, error.code);
   }
-  const mapped = lifecycleErrorResponse(error);
+  const mapped = lifecycleErrorResponse(error, tr);
   if (mapped !== undefined) {
     return mapped;
   }
-  return errorResponse(502, startFailureMessage(error));
+  return errorResponse(502, startFailureMessage(error, tr));
 }
 
-function promptFailure(error: unknown): HttpResponse {
+function promptFailure(error: unknown, tr: ServerTranslator): HttpResponse {
   if (error instanceof UpstreamError && error.status === 404) {
-    return errorResponse(404, "prompt expired", "prompt_expired");
+    return errorResponse(404, tr("errors.prompts.expired"), "prompt_expired");
   }
   return errorResponse(502, error instanceof Error ? error.message : String(error));
 }
@@ -259,30 +261,36 @@ async function locatePermission(
 
 type AnswersCheck = { ok: true; answers: string[][] } | { ok: false; message: string };
 
-function parseAnswers(value: unknown): AnswersCheck {
+function parseAnswers(value: unknown, tr: ServerTranslator): AnswersCheck {
   if (!Array.isArray(value)) {
-    return { ok: false, message: "answers must be an array of string arrays" };
+    return { ok: false, message: tr("errors.prompts.answersArray") };
   }
   if (value.length > MAX_QUESTIONS) {
-    return { ok: false, message: `answers may not exceed ${MAX_QUESTIONS} questions` };
+    return {
+      ok: false,
+      message: tr("errors.prompts.answersMaxQuestions", { max: MAX_QUESTIONS }),
+    };
   }
   const answers: string[][] = [];
   for (const answer of value) {
     if (!Array.isArray(answer)) {
-      return { ok: false, message: "answers must be an array of string arrays" };
+      return { ok: false, message: tr("errors.prompts.answersArray") };
     }
     if (answer.length > MAX_LABELS) {
-      return { ok: false, message: `each answer may not exceed ${MAX_LABELS} labels` };
+      return {
+        ok: false,
+        message: tr("errors.prompts.answerMaxLabels", { max: MAX_LABELS }),
+      };
     }
     const labels: string[] = [];
     for (const label of answer) {
       if (typeof label !== "string") {
-        return { ok: false, message: "answer labels must be strings" };
+        return { ok: false, message: tr("errors.prompts.answerLabelsStrings") };
       }
       if (label.length > MAX_LABEL_LENGTH) {
         return {
           ok: false,
-          message: `answer labels may not exceed ${MAX_LABEL_LENGTH} characters`,
+          message: tr("errors.prompts.answerLabelsMaxLength", { max: MAX_LABEL_LENGTH }),
         };
       }
       labels.push(label);
@@ -290,7 +298,10 @@ function parseAnswers(value: unknown): AnswersCheck {
     answers.push(labels);
   }
   if (Buffer.byteLength(JSON.stringify(answers), "utf8") > MAX_ANSWER_BYTES) {
-    return { ok: false, message: `answers may not exceed ${MAX_ANSWER_BYTES} bytes` };
+    return {
+      ok: false,
+      message: tr("errors.prompts.answersMaxBytes", { max: MAX_ANSWER_BYTES }),
+    };
   }
   return { ok: true, answers };
 }
@@ -298,25 +309,26 @@ function parseAnswers(value: unknown): AnswersCheck {
 function validateAnswers(
   answers: string[][],
   questions: NormalizedQuestion[],
+  tr: ServerTranslator,
 ): { ok: true; answers: string[][] } | { ok: false; message: string } {
   if (answers.length !== questions.length) {
     return {
       ok: false,
-      message: `answers must contain one entry per question (${questions.length})`,
+      message: tr("errors.prompts.answersEntryPerQuestion", { count: questions.length }),
     };
   }
   const output: string[][] = [];
   for (const [index, rawLabels] of answers.entries()) {
     const question = questions[index];
     if (question === undefined) {
-      return { ok: false, message: "answers do not match the pending questions" };
+      return { ok: false, message: tr("errors.prompts.answersMismatch") };
     }
     const seen = new Set<string>();
     const labels: string[] = [];
     for (const rawLabel of rawLabels) {
       const label = rawLabel.trim();
       if (label.length === 0) {
-        return { ok: false, message: "answer labels may not be empty" };
+        return { ok: false, message: tr("errors.prompts.answerLabelsEmpty") };
       }
       if (!seen.has(label)) {
         seen.add(label);
@@ -327,10 +339,10 @@ function validateAnswers(
       const optionLabels = new Set(question.options.map((option) => option.label));
       const hasCustom = labels.some((label) => !optionLabels.has(label));
       if (!question.custom && hasCustom) {
-        return { ok: false, message: "this question does not accept a custom answer" };
+        return { ok: false, message: tr("errors.prompts.noCustomAnswer") };
       }
       if (!question.multiple && labels.length !== 1) {
-        return { ok: false, message: "this question accepts exactly one answer" };
+        return { ok: false, message: tr("errors.prompts.singleAnswer") };
       }
     }
     output.push(labels);
@@ -343,16 +355,17 @@ async function handleQuestionReply(
   match: RouteMatch,
   found: FoundApp,
   endpoint: string,
+  tr: ServerTranslator,
 ): Promise<HttpResponse> {
-  const parsed = parseBody(request);
+  const parsed = parseBody(request, tr);
   if (!parsed.ok) {
     return parsed.response;
   }
   const source = sourceFrom(parsed.body.source);
   if (source === undefined) {
-    return errorResponse(400, "source must be v1 or v2", "invalid_source");
+    return errorResponse(400, tr("errors.prompts.invalidSource"), "invalid_source");
   }
-  const answers = parseAnswers(parsed.body.answers);
+  const answers = parseAnswers(parsed.body.answers, tr);
   if (!answers.ok) {
     return errorResponse(400, answers.message, "invalid_answers");
   }
@@ -360,20 +373,20 @@ async function handleQuestionReply(
   try {
     const located = await locateQuestion(endpoint, directory, source, match.id ?? "");
     if (located.mismatch === true) {
-      return errorResponse(400, "source does not match the pending request", "invalid_source");
+      return errorResponse(400, tr("errors.prompts.sourceMismatch"), "invalid_source");
     }
     if (located.request === undefined) {
-      return errorResponse(404, "prompt expired", "prompt_expired");
+      return errorResponse(404, tr("errors.prompts.expired"), "prompt_expired");
     }
     const pending = located.request;
     if (pending.tooLarge) {
       return errorResponse(
         400,
-        pending.tooLargeReason ?? "this prompt is too large to answer",
+        pending.tooLargeReason ?? tr("errors.prompts.tooLarge"),
         "invalid_answers",
       );
     }
-    const validated = validateAnswers(answers.answers, pending.questions);
+    const validated = validateAnswers(answers.answers, pending.questions, tr);
     if (!validated.ok) {
       return errorResponse(400, validated.message, "invalid_answers");
     }
@@ -384,7 +397,7 @@ async function handleQuestionReply(
     }
     return json(200, { ok: true });
   } catch (error) {
-    return promptFailure(error);
+    return promptFailure(error, tr);
   }
 }
 
@@ -393,23 +406,24 @@ async function handleQuestionReject(
   match: RouteMatch,
   found: FoundApp,
   endpoint: string,
+  tr: ServerTranslator,
 ): Promise<HttpResponse> {
-  const parsed = parseBody(request);
+  const parsed = parseBody(request, tr);
   if (!parsed.ok) {
     return parsed.response;
   }
   const source = sourceFrom(parsed.body.source);
   if (source === undefined) {
-    return errorResponse(400, "source must be v1 or v2", "invalid_source");
+    return errorResponse(400, tr("errors.prompts.invalidSource"), "invalid_source");
   }
   const directory = appDir(found.project, found.app);
   try {
     const located = await locateQuestion(endpoint, directory, source, match.id ?? "");
     if (located.mismatch === true) {
-      return errorResponse(400, "source does not match the pending request", "invalid_source");
+      return errorResponse(400, tr("errors.prompts.sourceMismatch"), "invalid_source");
     }
     if (located.request === undefined) {
-      return errorResponse(404, "prompt expired", "prompt_expired");
+      return errorResponse(404, tr("errors.prompts.expired"), "prompt_expired");
     }
     const pending = located.request;
     if (source === "v1") {
@@ -419,7 +433,7 @@ async function handleQuestionReject(
     }
     return json(200, { ok: true });
   } catch (error) {
-    return promptFailure(error);
+    return promptFailure(error, tr);
   }
 }
 
@@ -428,39 +442,36 @@ async function handlePermissionReply(
   match: RouteMatch,
   found: FoundApp,
   endpoint: string,
+  tr: ServerTranslator,
 ): Promise<HttpResponse> {
-  const parsed = parseBody(request);
+  const parsed = parseBody(request, tr);
   if (!parsed.ok) {
     return parsed.response;
   }
   const source = sourceFrom(parsed.body.source);
   if (source === undefined) {
-    return errorResponse(400, "source must be v1 or v2", "invalid_source");
+    return errorResponse(400, tr("errors.prompts.invalidSource"), "invalid_source");
   }
   const reply = parsed.body.reply;
   const validReply: OpencodePermissionReply | undefined =
     reply === "once" || reply === "always" || reply === "reject" ? reply : undefined;
   if (validReply === undefined) {
-    return errorResponse(400, "reply must be once, always, or reject", "invalid_permission_reply");
+    return errorResponse(400, tr("errors.prompts.invalidReply"), "invalid_permission_reply");
   }
   const messageValue = parsed.body.message;
   if (messageValue !== undefined) {
     if (typeof messageValue !== "string") {
-      return errorResponse(400, "message must be a string", "invalid_permission_reply");
+      return errorResponse(400, tr("errors.prompts.messageString"), "invalid_permission_reply");
     }
     if (messageValue.length > MAX_FEEDBACK_LENGTH) {
       return errorResponse(
         400,
-        `message may not exceed ${MAX_FEEDBACK_LENGTH} characters`,
+        tr("errors.prompts.messageMaxLength", { max: MAX_FEEDBACK_LENGTH }),
         "invalid_permission_reply",
       );
     }
     if (validReply !== "reject") {
-      return errorResponse(
-        400,
-        "message is only valid with a reject reply",
-        "invalid_permission_reply",
-      );
+      return errorResponse(400, tr("errors.prompts.messageOnlyReject"), "invalid_permission_reply");
     }
   }
   const message = typeof messageValue === "string" ? messageValue : undefined;
@@ -468,10 +479,10 @@ async function handlePermissionReply(
   try {
     const located = await locatePermission(endpoint, directory, source, match.id ?? "");
     if (located.mismatch === true) {
-      return errorResponse(400, "source does not match the pending request", "invalid_source");
+      return errorResponse(400, tr("errors.prompts.sourceMismatch"), "invalid_source");
     }
     if (located.request === undefined) {
-      return errorResponse(404, "prompt expired", "prompt_expired");
+      return errorResponse(404, tr("errors.prompts.expired"), "prompt_expired");
     }
     const pending = located.request;
     if (source === "v1") {
@@ -481,7 +492,7 @@ async function handlePermissionReply(
     }
     return json(200, { ok: true });
   } catch (error) {
-    return promptFailure(error);
+    return promptFailure(error, tr);
   }
 }
 
@@ -504,8 +515,10 @@ export async function readPendingPrompts(
   options: {
     shouldSuppressQuestion?: (appId: string, sessionId: string) => Promise<boolean>;
     timeoutMs?: number;
+    tr?: ServerTranslator;
   } = {},
 ): Promise<PendingPromptsRead> {
+  const tr = options.tr ?? httpTranslator();
   const directory = appDir(found.project, found.app);
   const requestOptions =
     options.timeoutMs === undefined ? undefined : { timeoutMs: options.timeoutMs };
@@ -528,7 +541,7 @@ export async function readPendingPrompts(
     truncated = truncated || list.truncated;
   } else {
     failed += 1;
-    warnings.push("v1 questions are unavailable");
+    warnings.push(tr("errors.prompts.v1QuestionsUnavailable"));
   }
   if (v1Permissions.status === "fulfilled") {
     const list = normalizePermissionList(v1Permissions.value, "v1");
@@ -536,7 +549,7 @@ export async function readPendingPrompts(
     truncated = truncated || list.truncated;
   } else {
     failed += 1;
-    warnings.push("v1 permissions are unavailable");
+    warnings.push(tr("errors.prompts.v1PermissionsUnavailable"));
   }
   if (v2Questions.status === "fulfilled") {
     const list = normalizeQuestionList(v2Questions.value, "v2");
@@ -544,7 +557,7 @@ export async function readPendingPrompts(
     truncated = truncated || list.truncated;
   } else {
     failed += 1;
-    warnings.push("v2 questions are unavailable");
+    warnings.push(tr("errors.prompts.v2QuestionsUnavailable"));
   }
   if (v2Permissions.status === "fulfilled") {
     const list = normalizePermissionList(v2Permissions.value, "v2");
@@ -552,7 +565,7 @@ export async function readPendingPrompts(
     truncated = truncated || list.truncated;
   } else {
     failed += 1;
-    warnings.push("v2 permissions are unavailable");
+    warnings.push(tr("errors.prompts.v2PermissionsUnavailable"));
   }
 
   if (options.shouldSuppressQuestion !== undefined) {
@@ -571,9 +584,11 @@ async function handlePromptsList(
   deps: HttpDeps,
   found: FoundApp,
   endpoint: string,
+  tr: ServerTranslator,
 ): Promise<HttpResponse> {
   const dispatcher = deps.dispatcher;
   const read = await readPendingPrompts(found, endpoint, {
+    tr,
     ...(dispatcher === undefined
       ? {}
       : {
@@ -582,7 +597,7 @@ async function handlePromptsList(
         }),
   });
   if (read.failed === 4) {
-    return errorResponse(502, "prompt sources are unavailable", "prompts_unavailable");
+    return errorResponse(502, tr("errors.prompts.sourcesUnavailable"), "prompts_unavailable");
   }
   const warnings = [...read.warnings, ...(deps.manager?.policyWarnings(found.app.id) ?? [])];
   const visibleWarnings = warnings.filter(
@@ -598,29 +613,30 @@ async function handlePromptsList(
 
 /** Handle the human-only prompt, Todo, and saved-permission routes for one app. */
 export async function handlePrompts(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const match = routeFor(request.path);
   if (match === undefined) {
-    return errorResponse(404, "not found");
+    return errorResponse(404, tr("errors.api.notFound"));
   }
   if (request.method !== match.method) {
-    return errorResponse(405, "method not allowed");
+    return errorResponse(405, tr("errors.api.methodNotAllowed"));
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return errorResponse(401, "sign in required");
+    return errorResponse(401, tr("errors.api.signInRequired"));
   }
   if (principal.kind !== "human") {
-    return errorResponse(403, "only a human principal may manage prompts");
+    return errorResponse(403, tr("errors.prompts.humanOnly"));
   }
   if (deps.manager === undefined) {
-    return errorResponse(503, "agent runtime is not configured");
+    return errorResponse(503, tr("errors.settings.agentRuntimeNotConfigured"));
   }
   const found = findApp(deps, projectParam(request), match.appKey);
   if (found === undefined) {
-    return errorResponse(404, `unknown application: ${match.appKey}`);
+    return errorResponse(404, tr("errors.api.unknownApplication", { appKey: match.appKey }));
   }
   if (found.app.deleting || found.project.deleting) {
-    return errorResponse(409, "application is pending deletion", "deletion_pending");
+    return errorResponse(409, tr("errors.api.applicationDeletionPending"), "deletion_pending");
   }
 
   let endpoint: string;
@@ -629,7 +645,7 @@ export async function handlePrompts(deps: HttpDeps, request: HttpRequest): Promi
   if (readKind) {
     // Reads never start a stopped app; mutation kinds below keep the explicit start path.
     const attached = deps.manager.endpointFor?.(found.app.id);
-    if (attached === undefined) return agentStoppedResponse();
+    if (attached === undefined) return agentStoppedResponse(tr);
     endpoint = attached;
   } else {
     try {
@@ -638,25 +654,25 @@ export async function handlePrompts(deps: HttpDeps, request: HttpRequest): Promi
         reason: "prompt",
       });
     } catch (error) {
-      return startFailure(error);
+      return startFailure(error, tr);
     }
   }
 
   switch (match.kind) {
     case "prompts":
-      return handlePromptsList(deps, found, endpoint);
+      return handlePromptsList(deps, found, endpoint, tr);
     case "question-reply": {
-      const response = await handleQuestionReply(request, match, found, endpoint);
+      const response = await handleQuestionReply(request, match, found, endpoint, tr);
       if (response.status === 200) deps.manager.noteActivity?.(found.app.id, "answer");
       return response;
     }
     case "question-reject": {
-      const response = await handleQuestionReject(request, match, found, endpoint);
+      const response = await handleQuestionReject(request, match, found, endpoint, tr);
       if (response.status === 200) deps.manager.noteActivity?.(found.app.id, "answer");
       return response;
     }
     case "permission-reply": {
-      const response = await handlePermissionReply(request, match, found, endpoint);
+      const response = await handlePermissionReply(request, match, found, endpoint, tr);
       if (response.status === 200) deps.manager.noteActivity?.(found.app.id, "answer");
       return response;
     }
@@ -681,7 +697,7 @@ export async function handlePrompts(deps: HttpDeps, request: HttpRequest): Promi
         return json(200, normalizeTodos(await listTodos(endpoint, sessionId)));
       } catch (error) {
         if (error instanceof UpstreamError && error.status === 404) {
-          return errorResponse(404, "session not found", "session_not_found");
+          return errorResponse(404, tr("errors.api.sessionNotFound"), "session_not_found");
         }
         return errorResponse(502, error instanceof Error ? error.message : String(error));
       }
@@ -728,50 +744,51 @@ export async function streamAppEvents(
   request: HttpRequest,
   response: ServerResponse,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const match = /^\/api\/apps\/([^/]+)\/events$/.exec(request.path);
   if (match === null) {
-    writeJson(response, 404, { error: "not found" });
+    writeJson(response, 404, { error: tr("errors.api.notFound") });
     return;
   }
   if (request.method !== "GET") {
-    writeJson(response, 405, { error: "method not allowed" });
+    writeJson(response, 405, { error: tr("errors.api.methodNotAllowed") });
     return;
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    writeJson(response, 401, { error: "sign in required" });
+    writeJson(response, 401, { error: tr("errors.api.signInRequired") });
     return;
   }
   if (principal.kind !== "human") {
-    writeJson(response, 403, { error: "only a human principal may read app events" });
+    writeJson(response, 403, { error: tr("errors.prompts.humanOnlyReadEvents") });
     return;
   }
   if (deps.manager === undefined) {
-    writeJson(response, 503, { error: "agent runtime is not configured" });
+    writeJson(response, 503, { error: tr("errors.settings.agentRuntimeNotConfigured") });
     return;
   }
   const appKey = safeDecode(match[1] ?? "");
   const found = findApp(deps, projectParam(request), appKey);
   if (found === undefined) {
-    writeJson(response, 404, { error: `unknown application: ${appKey}` });
+    writeJson(response, 404, { error: tr("errors.api.unknownApplication", { appKey }) });
     return;
   }
   if (found.app.deleting || found.project.deleting) {
     writeJson(response, 409, {
-      error: "application is pending deletion",
+      error: tr("errors.api.applicationDeletionPending"),
       code: "deletion_pending",
     });
     return;
   }
   const endpoint = deps.manager.endpointFor?.(found.app.id);
   if (endpoint === undefined) {
-    writeJson(response, 503, { error: "agent is stopped", code: "agent_stopped" });
+    writeJson(response, 503, { error: tr("errors.api.agentStopped"), code: "agent_stopped" });
     return;
   }
   const releaseSlot = appStreams.acquireBrowser(found.app.id);
   if (releaseSlot === undefined) {
     writeJson(response, 429, {
-      error: "too many event streams for this application",
+      error: tr("errors.api.tooManyEventStreams"),
       code: "stream_limit",
     });
     return;
@@ -829,7 +846,9 @@ export async function streamAppEvents(
     });
     if (!upstream.ok || upstream.body === null) {
       cleanup();
-      writeJson(response, 502, { error: `event stream failed with status ${upstream.status}` });
+      writeJson(response, 502, {
+        error: tr("errors.prompts.eventStreamFailed", { status: upstream.status }),
+      });
       releaseOnce();
       return;
     }
@@ -898,7 +917,7 @@ export async function streamAppEvents(
     await queue;
   } catch {
     if (!response.headersSent) {
-      writeJson(response, 502, { error: "event stream is unavailable" });
+      writeJson(response, 502, { error: tr("errors.prompts.eventStreamUnavailable") });
     }
   } finally {
     cleanup();

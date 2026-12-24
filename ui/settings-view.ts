@@ -6,6 +6,7 @@
  * shape. Every function is pure so the page and the unit tests share one source of truth.
  */
 
+import { translate } from "./i18n/index.js";
 import type {
   SettingsProps,
   SettingsRowProps,
@@ -14,6 +15,7 @@ import type {
 } from "./settings-types.js";
 
 export type SettingsSectionId =
+  | "interface"
   | "agent"
   | "web"
   | "context"
@@ -33,47 +35,52 @@ export interface SettingsSectionEntry {
 /** The six real settings sections, ordered as the rail renders them. */
 export const SETTINGS_SECTIONS: readonly SettingsSectionEntry[] = [
   {
+    id: "interface",
+    icon: "settings",
+    order: -1,
+    description: "settings.interface.description",
+  },
+  {
     id: "agent",
     icon: "cpu",
     order: 0,
-    description: "Choose the model new sessions use, and manage the provider key that backs it.",
+    description: "settings.sectionDescriptions.agent",
   },
   {
     id: "web",
     icon: "globe",
     order: 1,
-    description:
-      "Route web search and fetch through the built-in tools or the managed DeepSeek driver.",
+    description: "settings.sectionDescriptions.web",
   },
   {
     id: "context",
     icon: "layers",
     order: 2,
-    description: "Auto-compaction keeps long sessions within the model context window.",
+    description: "settings.sectionDescriptions.context",
   },
   {
     id: "notifications",
     icon: "bell",
     order: 3,
-    description: "Telegram delivery for turn completion and attention events.",
+    description: "settings.sectionDescriptions.notifications",
   },
   {
     id: "git",
     icon: "git",
     order: 4,
-    description: "Commit identity and credentials for remotes.",
+    description: "settings.sectionDescriptions.git",
   },
   {
     id: "sources",
     icon: "external",
     order: 5,
-    description: "Connect skills-hubs and review the external skills they provide.",
+    description: "settings.sectionDescriptions.sources",
   },
   {
     id: "restart",
     icon: "refresh",
     order: 6,
-    description: "Settings apply on the next start; restart a waiting agent here.",
+    description: "settings.sectionDescriptions.restart",
   },
 ] as const;
 
@@ -111,11 +118,14 @@ const SCOPE_LETTER: Readonly<Record<SettingsScope, string>> = {
   project: "P",
   app: "A",
 };
-const SCOPE_LABEL: Readonly<Record<SettingsScope, string>> = {
-  global: "Global",
-  project: "Project",
-  app: "Application",
-};
+function scopeTraceLabel(scope: SettingsScope): string {
+  if (scope === "global") {
+    return translate("settings.scope.global");
+  }
+  return scope === "project"
+    ? translate("settings.scope.project")
+    : translate("settings.scope.app");
+}
 const GIT_KINDS = ["ssh", "https"] as const;
 
 /** Scopes that exist for a page at the given scope. */
@@ -171,18 +181,27 @@ function traceState(state: SettingsScopeState): TraceStepState {
 }
 
 function traceStep(scope: SettingsScope, state: TraceStepState, winning: boolean): TraceStep {
-  return { scope, letter: SCOPE_LETTER[scope], label: SCOPE_LABEL[scope], state, winning };
+  return { scope, letter: SCOPE_LETTER[scope], label: scopeTraceLabel(scope), state, winning };
 }
 
-function traceStateWord(state: TraceStepState): string {
-  return state === "filled" ? "set" : state === "cleared" ? "cleared" : "not set";
+function traceStepText(step: TraceStep): string {
+  const key =
+    step.state === "filled"
+      ? step.winning
+        ? "settings.view.trace.step.setWins"
+        : "settings.view.trace.step.set"
+      : step.state === "cleared"
+        ? step.winning
+          ? "settings.view.trace.step.clearedWins"
+          : "settings.view.trace.step.cleared"
+        : step.winning
+          ? "settings.view.trace.step.notSetWins"
+          : "settings.view.trace.step.notSet";
+  return translate(key, { scope: step.label });
 }
 
 function traceText(steps: readonly TraceStep[]): string {
-  const parts = steps.map(
-    (step) => `${step.label} ${traceStateWord(step.state)}${step.winning ? " and wins" : ""}`,
-  );
-  return `Scope trace: ${parts.join("; ")}.`;
+  return translate("settings.view.trace.text", { steps: steps.map(traceStepText).join("; ") });
 }
 
 /**
@@ -349,8 +368,12 @@ function overridesHere(rows: readonly SettingsRowProps[]): number {
   return rows.filter((row) => row.own.state === "set").length;
 }
 
-function plural(count: number, singular: string, pluralForm: string): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
+function overridesSummary(value: string, count: number): string {
+  return count > 0 ? translate("settings.view.overrides", { value, count }, count) : value;
+}
+
+function localeName(value: string | undefined): string {
+  return translate(value === "ru" ? "settings.languageNames.ru" : "settings.languageNames.en");
 }
 
 /** Short, data-driven rail summary for each section. */
@@ -359,7 +382,9 @@ export function sectionSummaries(props: SettingsProps): Record<SettingsSectionId
   const modelOverrides = overridesHere([props.rows.model, props.rows.runtimeMemory]);
   const web = props.rows.webSearch.effectiveText;
   const webOverrides = overridesHere([props.rows.webSearch, props.rows.webFetch]);
-  const contextOn = props.rows.contextEnabled.effectiveText === "On";
+  const contextOn =
+    props.rows.contextEnabled.effective.value === true ||
+    props.rows.contextEnabled.effectiveText === translate("settings.values.on");
   const notificationIssue =
     props.notifications.warning !== null ||
     props.notifications.rows.mode.warnings.length > 0 ||
@@ -367,20 +392,35 @@ export function sectionSummaries(props: SettingsProps): Record<SettingsSectionId
   const gitOverrides = overridesHere([props.rows.gitName, props.rows.gitEmail]);
   const gitMissing = GIT_KINDS.filter((kind) => props.git[kind].status.state === "missing").length;
   const pending = props.restart.pending.length;
+  const gitSummary =
+    gitOverrides > 0 || gitMissing > 0
+      ? gitMissing > 0
+        ? translate(
+            "settings.view.gitOverridesMissing",
+            { count: gitOverrides, missing: gitMissing },
+            gitOverrides,
+          )
+        : translate("settings.view.gitOverrides", { count: gitOverrides }, gitOverrides)
+      : translate("settings.view.gitNoOverrides");
   return {
-    agent:
-      modelOverrides > 0 ? `${model} · ${plural(modelOverrides, "override", "overrides")}` : model,
-    web: webOverrides > 0 ? `${web} · ${plural(webOverrides, "override", "overrides")}` : web,
-    context: contextOn ? "Auto-compaction on" : "Auto-compaction off",
+    interface: localeName(props.interface?.locale),
+    agent: overridesSummary(model, modelOverrides),
+    web: overridesSummary(web, webOverrides),
+    context: contextOn
+      ? translate("settings.view.contextOn")
+      : translate("settings.view.contextOff"),
     notifications: props.notifications.enabled
-      ? `Telegram on${notificationIssue ? " · issue" : ""}`
-      : "Telegram off",
-    git:
-      gitOverrides > 0 || gitMissing > 0
-        ? `${plural(gitOverrides, "override", "overrides")}${gitMissing > 0 ? ` · ${gitMissing} missing` : ""}`
-        : "No overrides",
-    sources: props.scope.scope === "global" ? "Global source registry" : "Global only",
-    restart: pending > 0 ? `${plural(pending, "agent", "agents")} waiting` : "Nothing pending",
+      ? translate(notificationIssue ? "settings.view.telegramOnIssue" : "settings.view.telegramOn")
+      : translate("settings.view.telegramOff"),
+    git: gitSummary,
+    sources:
+      props.scope.scope === "global"
+        ? translate("settings.view.sourcesGlobal")
+        : translate("settings.view.sourcesGlobalOnly"),
+    restart:
+      pending > 0
+        ? translate("settings.view.restartWaiting", { count: pending }, pending)
+        : translate("settings.view.nothingPending"),
   };
 }
 

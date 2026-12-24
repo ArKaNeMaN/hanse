@@ -36,6 +36,7 @@ import type {
   HanseEvent,
 } from "../opencode/events.js";
 import type { EffectiveValue, NotificationMode, SettingsTarget } from "../settings/types.js";
+import { normalizeUiLocale, type UiLocale } from "../shared/i18n/locale.js";
 import type { SqliteDatabase } from "../store/index.js";
 import {
   decideWatermark,
@@ -85,10 +86,14 @@ export interface NotificationEffectiveSettings {
     telegram: {
       enabled: EffectiveValue<boolean>;
       chatId: EffectiveValue<string>;
+      locale?: EffectiveValue<UiLocale>;
       apiBaseUrl: EffectiveValue<string>;
     };
     publicBaseUrl: EffectiveValue<string>;
     includeAnswer: EffectiveValue<boolean>;
+  };
+  ui?: {
+    fallbackLocale?: EffectiveValue<UiLocale>;
   };
 }
 
@@ -126,6 +131,8 @@ interface ChannelGate {
   enabledAt?: string;
   publicBaseUrl: string | null;
   includeAnswer: boolean;
+  locale: UiLocale;
+  fallbackLocale: UiLocale;
 }
 
 interface EvaluationContext {
@@ -671,6 +678,8 @@ export class NotificationRouter {
       projectName: input.projectName,
       appName: input.appName ?? null,
       publicBaseUrl: input.gate.publicBaseUrl,
+      locale: input.gate.locale,
+      fallbackLocale: input.gate.fallbackLocale,
       projectId: input.projectId ?? null,
       appKey: input.appKey ?? null,
       sessionId: input.sessionId ?? null,
@@ -923,6 +932,8 @@ export class NotificationRouter {
       answer: answerText,
       includeAnswer: gate.includeAnswer,
       publicBaseUrl: gate.publicBaseUrl,
+      locale: gate.locale,
+      fallbackLocale: gate.fallbackLocale,
       projectId: app.projectId,
       appKey: app.appKey,
       sessionId: session.id,
@@ -1022,6 +1033,8 @@ export class NotificationRouter {
       ...(enabledAt === undefined ? {} : { enabledAt }),
       publicBaseUrl: notifications.publicBaseUrl.value,
       includeAnswer: notifications.includeAnswer.value !== false,
+      locale: normalizeUiLocale(notifications.telegram.locale?.value ?? "en"),
+      fallbackLocale: normalizeUiLocale(resolved.effective.ui?.fallbackLocale?.value ?? "en"),
     };
   }
 

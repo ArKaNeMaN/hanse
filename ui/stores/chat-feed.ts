@@ -36,6 +36,7 @@ import type {
   SessionErrorAction,
 } from "../chat/event-reducer.js";
 import { createThreadStore, isOptimisticMessage } from "../chat/feed-store.js";
+import { translate } from "../i18n/index.js";
 
 export interface NoticeView {
   id: string;
@@ -832,7 +833,7 @@ export const useChatFeedStore = defineStore("chat-feed", () => {
         data: {
           id: partID,
           type: "text",
-          text: `**Agent error:** ${action.message}`,
+          text: translate("chat.message.agentErrorMarkdown", { message: action.message }),
         },
         provisional: false,
         partial: false,

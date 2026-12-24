@@ -1,0 +1,236 @@
+{
+  "labels": {
+    "title": "SSH hosts",
+    "description": "Coordinator-held keys, host-key pinning, per-application grants, approvals, and audit.",
+    "nav": {
+      "ariaLabel": "SSH console",
+      "sectionsLabel": "SSH sections",
+      "hosts": "Hosts",
+      "access": "Access",
+      "approvals": "Approvals",
+      "audit": "Audit",
+      "scope": "Application scope",
+      "apply": "Apply",
+      "allApplications": "All applications"
+    },
+    "actions": {
+      "addHost": "Add host",
+      "editHost": "Edit host",
+      "test": "Test connection",
+      "prepareRePin": "Prepare re-pin",
+      "rePin": "Re-pin host key",
+      "refresh": "Refresh",
+      "saveAllowlist": "Save allowlist",
+      "revoke": "Revoke",
+      "approve": "Approve",
+      "reject": "Reject",
+      "saveHost": "Save host",
+      "deleteHost": "Delete host",
+      "cancel": "Cancel"
+    },
+    "empty": {
+      "hosts": {
+        "iconName": "terminal",
+        "title": "No SSH hosts yet",
+        "body": "Add a host to hold its key in the coordinator, pin its host key, and grant access per application.",
+        "actionLabel": "Add host"
+      },
+      "grants": "No grants yet. Approving a pending request creates an idle grant.",
+      "chooseApplication": {
+        "iconName": "lock",
+        "title": "Choose an application",
+        "body": "Access is scoped to one application. Use the Application scope picker above to view its allowlist, grants, approvals, and audit."
+      },
+      "approvals": {
+        "iconName": "inbox",
+        "title": "No pending approvals",
+        "body": "Requests appear here and in chat. Each request expires after 5 minutes."
+      },
+      "audit": {
+        "iconName": "activity",
+        "title": "No SSH activity yet",
+        "body": "Tests, commands, uploads, and downloads are recorded here with their result."
+      }
+    }
+  },
+  "unknownHost": "Unknown host",
+  "page": {
+    "overline": "Access",
+    "updating": "Updating SSH console…",
+    "loading": "Loading SSH console…",
+    "errorTitle": "SSH console could not be loaded",
+    "loadError": "Could not load the SSH console."
+  },
+  "summary": {
+    "hosts": "Hosts",
+    "pinned": "Host keys pinned",
+    "pendingApprovals": "Pending approvals",
+    "activeGrants": "Active grants",
+    "activeGrantsUnscoped": "Active grants (choose a scope)",
+    "mismatch": "{count} mismatch",
+    "unpinned": "{count} unpinned"
+  },
+  "hosts": {
+    "title": "Hosts",
+    "note": "One coordinator-held key per host. Host keys are pinned on first use (TOFU) and fail closed on a mismatch.",
+    "approvalBadge": "Approval",
+    "directBadge": "Direct",
+    "remoteRoot": "Remote root",
+    "unrestricted": "Unrestricted",
+    "hostKey": "Host key",
+    "clientKey": "Client key",
+    "notSet": "Not set",
+    "approvalIdle": "Approval idle",
+    "notRequired": "Not required",
+    "allowed": "Allowed",
+    "notAllowed": "Not allowed",
+    "pending": "{count} pending",
+    "grantActive": "Grant active · idle expires"
+  },
+  "test": {
+    "authenticated": "Authenticated",
+    "failed": "Test failed",
+    "unreachable": "The host could not be reached.",
+    "presented": "Presented",
+    "previous": "Previously pinned",
+    "mismatch": "The presented host key does not match the pin. The connection failed closed. Verify the change out-of-band before preparing a re-pin.",
+    "repinObserved": "A 10-minute re-pin observation was recorded. Verify this fingerprint out-of-band (provider console or a trusted network path), then submit the re-pin form below with the exact value."
+  },
+  "key": {
+    "summary": "Host key",
+    "pinnedFingerprint": "Pinned fingerprint",
+    "notPinned": "Not pinned",
+    "tofuHint": "This host is not pinned yet; the first successful test pins it (TOFU).",
+    "pinnedAt": "Pinned {time}",
+    "mismatchAt": "A presented key did not match at {time}. Connections fail closed until you re-pin.",
+    "observedFingerprint": "Observed fingerprint",
+    "placeholder": "SHA256:...",
+    "repinHint": "Run Prepare re-pin first, verify the fingerprint independently, then submit the exact observed value."
+  },
+  "access": {
+    "titleScoped": "Access for {project} / {app}",
+    "titleUnscoped": "Application access",
+    "noteScoped": "{allowed} of {total} hosts allowed",
+    "noteUnscoped": "Per-application allowlists and grants.",
+    "noHosts": "No hosts are configured. Add a host before granting access.",
+    "uncheckHint": "Unchecking a host removes the application's access and revokes any active grant for that host.",
+    "grantsTitle": "Grants",
+    "grantsHint": "Active, expired, and revoked approvals for this application.",
+    "host": "Host",
+    "grantedBy": "Granted by",
+    "idleExpires": "Idle expires",
+    "state": "State",
+    "actions": "Actions"
+  },
+  "approvals": {
+    "title": "Pending approvals",
+    "scopedNote": "Scoped to {project} / {app}",
+    "allApplications": "All applications",
+    "requested": "requested",
+    "expires": "expires",
+    "hint": "Approving creates an idle grant for this host."
+  },
+  "audit": {
+    "title": "Audit",
+    "time": "Time",
+    "action": "Action",
+    "host": "Host",
+    "application": "Application",
+    "command": "Command",
+    "result": "Result",
+    "limit": "Showing the {limit} most recent events."
+  },
+  "pills": {
+    "pin": {
+      "changed": "Host key changed",
+      "unpinned": "Not pinned",
+      "pinned": "Pinned"
+    },
+    "grant": {
+      "revoked": "Revoked",
+      "expired": "Expired",
+      "active": "Active"
+    },
+    "audit": {
+      "running": "running",
+      "error": "error",
+      "ok": "ok",
+      "exit": "exit {code}",
+      "recorded": "recorded"
+    }
+  },
+  "time": {
+    "unknown": "unknown",
+    "inMoment": "in a moment",
+    "inMinutes": "in {count} min",
+    "inHours": "in {count} hour | in {count} hours",
+    "inDays": "in {count} day | in {count} days"
+  },
+  "duration": {
+    "minutes": "{count} min",
+    "seconds": "{count} sec"
+  },
+  "toasts": {
+    "repinObserved": "Re-pin observation recorded.",
+    "authenticated": "Connection authenticated.",
+    "testError": "Could not test the host.",
+    "repinEmpty": "Prepare a re-pin and enter the observed fingerprint.",
+    "hostRepinned": "Host key re-pinned.",
+    "repinError": "Could not re-pin the host key.",
+    "allowlistSaved": "Allowlist saved.",
+    "allowlistError": "Could not save the allowlist.",
+    "grantRevoked": "Grant revoked.",
+    "grantRevokeError": "Could not revoke the grant.",
+    "approvalRecorded": "Approval recorded.",
+    "approvalError": "Could not record the approval."
+  },
+  "dialog": {
+    "addTitle": "Add SSH host",
+    "editTitle": "Edit {name}",
+    "addMeta": "Coordinator-held key · per-application access",
+    "saving": "Saving…",
+    "saveError": "Could not save the host.",
+    "deleteError": "Could not delete the host.",
+    "requiredNameAddress": "Name and address are required.",
+    "requiredUser": "User is required.",
+    "requiredKey": "A private key is required.",
+    "added": "Host added.",
+    "updated": "Host updated.",
+    "deleted": "Host deleted.",
+    "publicKeyCopied": "Public key copied.",
+    "publicKeyCopyError": "Could not copy the public key.",
+    "copyPublicKeyAria": "Copy public key",
+    "copy": "Copy",
+    "connectionLegend": "Connection",
+    "nameLabel": "Name (required)",
+    "addressLabel": "Address (required)",
+    "addressPlaceholder": "203.0.113.10",
+    "addressHint": "Hostname or IP reachable from the coordinator.",
+    "portLabel": "Port",
+    "userLabel": "User (required)",
+    "userPlaceholder": "deploy",
+    "remoteRootLabel": "Remote root (optional)",
+    "remoteRootPlaceholder": "/srv/app",
+    "remoteRootHint": "Confines SFTP transfers only. Commands are not confined to this directory.",
+    "warningAdd": "Never target the coordinator host, a host that can read coordinator state, the Docker socket, or any host whose compromise grants control of this deployment.",
+    "privateKeyLegend": "Private key",
+    "clientPublicKey": "Client public key",
+    "publicKeyHint": "Install this public key on the remote account before testing.",
+    "privateKeyAddLabel": "Private key (required)",
+    "privateKeyReplaceLabel": "Replace private key (optional)",
+    "privateKeyHint": "Unencrypted OpenSSH key. It is sealed in the coordinator and never shown again; only the derived public key is displayed.",
+    "keyFileAddLabel": "Load from file (optional)",
+    "keyFileReplaceLabel": "Load replacement from file (optional)",
+    "bits": "{count} bits",
+    "accessPolicyLegend": "Access policy",
+    "requireApproval": "Ask for approval before each session",
+    "idleGrantLabel": "Idle grant",
+    "idleGrantHint": "How long an approved session stays usable without another request. The absolute cap is 8 hours.",
+    "nextTestPins": "The next successful test pins it (TOFU).",
+    "mismatchWarning": "A mismatch was observed. Connections fail closed until the host is re-pinned.",
+    "changePinHint": "Changing the address or port clears the pin. Use Test connection and Prepare re-pin on the host card to change it.",
+    "dangerLegend": "Danger zone",
+    "dangerHint": "Deleting this host removes its sealed key and every per-application grant. Audit history is kept.",
+    "confirmDelete": "Click Delete host again to confirm. This cannot be undone."
+  }
+}

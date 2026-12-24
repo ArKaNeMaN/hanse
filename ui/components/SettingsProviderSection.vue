@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import type { SettingsProps, SettingsProviderRowProps } from "../settings-types.js";
 import type { PillSpec } from "../status.js";
@@ -12,6 +13,7 @@ import StatusPill from "./StatusPill.vue";
 const props = defineProps<{ settings: SettingsProps }>();
 const emit = defineEmits<{ changed: [message: string] }>();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 const busy = ref<string | null>(null);
 const pendingClear = ref<{ provider: string } | null>(null);
@@ -23,15 +25,40 @@ const existingProviderIds = computed(() => props.settings.providers.map((row) =>
 function providerPill(row: SettingsProviderRowProps): PillSpec {
   switch (row.status.state) {
     case "set":
-      return { variant: "status", dataState: "delivered", icon: "check", label: "Set" };
+      return {
+        variant: "status",
+        dataState: "delivered",
+        icon: "check",
+        label: t("settings.providerSection.pillSet"),
+      };
     case "cleared":
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Cleared" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.providerSection.pillCleared"),
+      };
     case "host":
-      return { variant: "status", dataState: "in_progress", icon: "lock", label: "Host auth" };
+      return {
+        variant: "status",
+        dataState: "in_progress",
+        icon: "lock",
+        label: t("settings.providerSection.pillHostAuth"),
+      };
     case "error":
-      return { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Error" };
+      return {
+        variant: "status",
+        dataState: "failed",
+        icon: "alert-triangle",
+        label: t("settings.providerSection.pillError"),
+      };
     default:
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Missing" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.providerSection.pillMissing"),
+      };
   }
 }
 
@@ -78,12 +105,12 @@ async function submit(
     return;
   }
   if (action === "set" && provider.trim().length === 0) {
-    toasts.push("Provider is required.", "error");
+    toasts.push(t("settings.providerSection.providerRequired"), "error");
     return;
   }
   const key = action === "set" ? keyFrom(form) : "";
   if (action === "set" && key.trim().length === 0) {
-    toasts.push("API key is required.", "error");
+    toasts.push(t("settings.providerSection.apiKeyRequired"), "error");
     return;
   }
   busy.value = `${provider}:${action}`;
@@ -97,9 +124,9 @@ async function submit(
       },
     });
     clearKey(form);
-    emit("changed", "Provider key updated.");
+    emit("changed", t("settings.notices.providerKeyUpdated"));
   } catch (error) {
-    toasts.push(failure(error, "Could not update the provider key."), "error");
+    toasts.push(failure(error, t("settings.providerSection.updateError")), "error");
   } finally {
     busy.value = null;
   }
@@ -113,7 +140,7 @@ async function addProvider(event: Event): Promise<void> {
   const provider = form.querySelector<HTMLInputElement>('input[name="provider"]')?.value ?? "";
   const key = keyFrom(form);
   if (provider.trim().length === 0 || key.trim().length === 0) {
-    toasts.push("Provider and API key are required.", "error");
+    toasts.push(t("settings.providerSection.bothRequired"), "error");
     return;
   }
   busy.value = "add";
@@ -123,9 +150,9 @@ async function addProvider(event: Event): Promise<void> {
     });
     clearKey(form);
     form.reset();
-    emit("changed", "Provider key updated.");
+    emit("changed", t("settings.notices.providerKeyUpdated"));
   } catch (error) {
-    toasts.push(failure(error, "Could not add the provider key."), "error");
+    toasts.push(failure(error, t("settings.providerSection.addError")), "error");
   } finally {
     busy.value = null;
   }
@@ -158,9 +185,9 @@ async function confirmClear(): Promise<void> {
       json: { ...targetBody(), provider: pending.provider, action: "clear" },
     });
     pendingClear.value = null;
-    emit("changed", "Provider key updated.");
+    emit("changed", t("settings.notices.providerKeyUpdated"));
   } catch (error) {
-    toasts.push(failure(error, "Could not clear the provider key."), "error");
+    toasts.push(failure(error, t("settings.providerSection.clearError")), "error");
   } finally {
     busy.value = null;
   }
@@ -173,7 +200,13 @@ async function confirmClear(): Promise<void> {
       <h3 class="card__title" id="providers-title">{{ settings.labels.providers.title }}</h3>
       <span class="badge">
         {{ settings.providers.length }}
-        {{ settings.providers.length === 1 ? "provider" : "providers" }}
+        {{
+          t(
+            "settings.counts.provider",
+            { count: settings.providers.length },
+            settings.providers.length,
+          )
+        }}
       </span>
     </div>
     <p class="hint providers__hint">{{ settings.labels.providers.hint }}</p>
@@ -203,7 +236,10 @@ async function confirmClear(): Promise<void> {
         <p v-if="row.warning !== null" class="field-error" role="alert">
           <AppIcon name="alert-triangle" />{{ row.warning }}
         </p>
-        <p class="hint">Key: <span class="mono">{{ row.masked }}</span></p>
+        <p class="hint">
+          {{ t("settings.providerSection.keyLabel") }}
+          <span class="mono">{{ row.masked }}</span>
+        </p>
         <form class="setting-row__form" @submit.prevent="submit($event, row.provider, 'set')">
           <div class="field">
             <label class="label" :for="`provider-key-${row.provider}`">
@@ -254,7 +290,8 @@ async function confirmClear(): Promise<void> {
 
     <details class="disclosure provider-add">
       <summary>
-        Add provider key<AppIcon name="chevron-down" class-name="disclosure__chevron" />
+        {{ settings.labels.providers.addTitle
+        }}<AppIcon name="chevron-down" class-name="disclosure__chevron" />
       </summary>
       <form class="setting-row__form provider-add__form" @submit.prevent="addProvider">
         <div class="field">
@@ -319,7 +356,11 @@ async function confirmClear(): Promise<void> {
   <SettingsConfirmDialog
     :open="pendingClear !== null"
     :title="settings.labels.actions.clearTitle"
-    :body="pendingClear !== null ? `Clear the ${pendingClear.provider} key at this scope?` : ''"
+    :body="
+      pendingClear !== null
+        ? t('settings.providerSection.clearBody', { provider: pendingClear.provider })
+        : ''
+    "
     :submit-label="settings.labels.actions.clearConfirm"
     :busy="busy !== null"
     @confirm="confirmClear"

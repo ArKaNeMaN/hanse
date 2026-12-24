@@ -6,6 +6,8 @@
  * path carries only the app key and project id; no runtime token is included.
  */
 
+import { t as serverT } from "../../i18n/server.js";
+import type { UiLocale } from "../../shared/i18n/locale.js";
 import { appDir } from "../apps.js";
 import type { SiteModel } from "../dashboard.js";
 import { type Crumb, ideFolderUrl, type RuntimeState } from "../ui.js";
@@ -49,6 +51,8 @@ export interface BuildTerminalPropsInput {
   readonly site: SiteModel;
   readonly projectId: string;
   readonly appKey: string;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
 function encoded(value: string): string {
@@ -68,11 +72,15 @@ export function buildTerminalProps(input: BuildTerminalPropsInput): TerminalProp
   const folder = appDir(project, app);
   const appHref = `/projects/${encoded(project.id)}/apps/${encoded(app.appKey)}`;
   const ideHref = ideFolderUrl(folder);
+  const locale = input.locale ?? "en";
+  const fallbackLocale = input.fallbackLocale ?? "en";
+  const tr = (key: string, params?: Readonly<Record<string, unknown>>): string =>
+    serverT(locale, key, params, undefined, fallbackLocale);
   const breadcrumb: Crumb[] = [
-    { label: "Projects", href: "/projects" },
+    { label: tr("terminal.props.projects"), href: "/projects" },
     { label: project.name, href: `/projects/${encoded(project.id)}` },
     { label: app.appKey, href: appHref },
-    { label: "Terminal" },
+    { label: tr("terminal.props.terminal") },
   ];
 
   return {
@@ -96,7 +104,7 @@ export function buildTerminalProps(input: BuildTerminalPropsInput): TerminalProp
     },
     deleting: app.deleting || project.deleting,
     breadcrumb,
-    title: `${app.appKey} terminal`,
+    title: tr("terminal.props.titleApp", { app: app.appKey }),
     topbar: { ideHref },
   };
 }

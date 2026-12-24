@@ -7,10 +7,12 @@
  * of appending a duplicate copy.
  */
 import { onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { renderMarkdown } from "../../assets/markdown.js";
 import { useThemeRevision } from "../composables/theme-revision.js";
 
 const props = defineProps<{ text: string; class?: string }>();
+const { t } = useI18n({ useScope: "global" });
 
 const container = ref<HTMLElement | null>(null);
 
@@ -20,7 +22,11 @@ function render(): void {
     return;
   }
   node.replaceChildren();
-  renderMarkdown(node, props.text, { diagrams: true, diagramDelayMs: 200 });
+  renderMarkdown(node, props.text, {
+    diagrams: true,
+    diagramDelayMs: 200,
+    t: (key: string) => t(key),
+  });
 }
 
 const themeRevision = useThemeRevision();

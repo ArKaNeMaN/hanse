@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Reasoning details with the legacy elapsed-time affordance and a text-only body. */
 import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { reasoningElapsedMs } from "../../../assets/chat-core.js";
 import { TRANSCRIPT_PART_BODY, type TranscriptPartBody } from "../../chat/part-body.js";
 import {
@@ -11,6 +12,7 @@ import type { ChatMessagePartView } from "../../chat/types.js";
 import AppIcon from "../AppIcon.vue";
 
 const props = defineProps<{ part: ChatMessagePartView }>();
+const { t } = useI18n({ useScope: "global" });
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
 const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
 const open = ref(scope?.isOpen(props.part.id) === true);
@@ -60,8 +62,11 @@ function formatElapsed(ms: number | null): string {
   if (ms === null) return "";
   const total = Math.max(0, Math.floor(ms / 1000));
   if (total < 1) return "";
-  if (total < 60) return `${total}s`;
-  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s`;
+  if (total < 60) return t("chat.process.elapsedSeconds", { seconds: total });
+  return t("chat.process.elapsedMinutesSeconds", {
+    minutes: Math.floor(total / 60),
+    seconds: String(total % 60).padStart(2, "0"),
+  });
 }
 
 const start = computed(() =>
@@ -105,11 +110,13 @@ onBeforeUnmount(() => {
   >
     <summary>
       <AppIcon name="activity" />
-      <span class="mono">Thinking</span>
+      <span class="mono">{{ t("chat.message.thinking") }}</span>
       <span v-if="elapsed.length > 0" class="tool-call__elapsed mono">{{ elapsed }}</span>
     </summary>
     <template v-if="open">
-      <p v-if="part.bodyPending" class="hint" data-reasoning-body-loading>Loading…</p>
+      <p v-if="part.bodyPending" class="hint" data-reasoning-body-loading>
+        {{ t("chat.tool.loading") }}
+      </p>
       <div v-else-if="part.bodyError" class="tool-error" data-reasoning-body-error>
         <p class="tool-error__message">{{ part.bodyError }}</p>
         <button
@@ -118,12 +125,12 @@ onBeforeUnmount(() => {
           data-reasoning-body-retry
           @click="retryBody"
         >
-          Retry
+          {{ t("chat.tool.retry") }}
         </button>
       </div>
       <template v-else>
         <pre class="chat-reasoning__text">{{
-          part.text.length > 0 ? part.text : "Reasoning"
+          part.text.length > 0 ? part.text : t("chat.message.reasoning")
         }}</pre>
         <button
           v-if="part.truncation !== undefined"
@@ -132,7 +139,7 @@ onBeforeUnmount(() => {
           data-reasoning-show-full
           @click="showFullBody"
         >
-          Show full
+          {{ t("chat.tool.showFull") }}
         </button>
       </template>
     </template>

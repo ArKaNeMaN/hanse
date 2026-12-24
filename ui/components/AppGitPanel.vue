@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { AppGitSummaryProps } from "../app-types.js";
 import type { GitCommitError, GitLoadFailure, GitNotice } from "../composables/useAppGit.js";
 import {
@@ -48,52 +49,74 @@ const emit = defineEmits<{
   "update:commitDraft": [value: string];
 }>();
 
+const { t } = useI18n({ useScope: "global" });
+
 const BUSY_LABEL: Record<GitMutation, string> = {
-  fetch: "Fetching",
-  update: "Updating",
-  push: "Pushing",
-  commit: "Committing",
-  switch: "Switching",
+  fetch: "app.git.busy.fetch",
+  update: "app.git.busy.update",
+  push: "app.git.busy.push",
+  commit: "app.git.busy.commit",
+  switch: "app.git.busy.switch",
 };
 
 const pill = computed<PillSpec>(() => {
   const summary = props.summary;
   if (!summary.loaded) {
-    return { variant: "status", dataState: "cancelled", icon: "slash", label: "Unavailable" };
+    return {
+      variant: "status",
+      dataState: "cancelled",
+      icon: "slash",
+      label: t("app.git.pill.unavailable"),
+    };
   }
   if (summary.conflicted) {
-    return { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Conflicts" };
+    return {
+      variant: "status",
+      dataState: "failed",
+      icon: "alert-triangle",
+      label: t("app.git.pill.conflicts"),
+    };
   }
   if (summary.operation !== null && summary.operation.length > 0) {
     return {
       variant: "status",
       dataState: "in_progress",
       icon: "activity",
-      label: "In progress",
+      label: t("app.git.pill.inProgress"),
     };
   }
   if (summary.detached) {
-    return { variant: "status", dataState: "cancelled", icon: "slash", label: "Detached" };
+    return {
+      variant: "status",
+      dataState: "cancelled",
+      icon: "slash",
+      label: t("app.git.pill.detached"),
+    };
   }
   if (summary.clean) {
-    return { variant: "status", dataState: "delivered", icon: "check", label: "Clean" };
+    return {
+      variant: "status",
+      dataState: "delivered",
+      icon: "check",
+      label: t("app.git.pill.clean"),
+    };
   }
   return {
     variant: "status",
     dataState: "awaiting_approval",
     icon: "stamp",
-    label: "Changes",
+    label: t("app.git.pill.changes"),
   };
 });
 
 const branchLabel = computed(() => {
-  if (props.summary.detached) return "Detached HEAD";
-  return props.summary.branch?.name ?? "Unknown branch";
+  if (props.summary.detached) return t("app.git.labels.detachedHead");
+  return props.summary.branch?.name ?? t("app.git.labels.unknownBranch");
 });
 
 const headLabel = computed(() => {
   const head = props.summary.branch?.head ?? null;
-  if (head === null || head.length === 0) return "No commits";
+  if (head === null || head.length === 0) return t("app.git.labels.noCommits");
   return head.slice(0, 12);
 });
 
@@ -133,11 +156,7 @@ const controlsDisabled = computed(() => props.loading || props.busyAction !== nu
 const showCommitForm = computed(
   () => props.status?.state === "ok" && files.value.length > 0 && props.failure === null,
 );
-const commitHint = computed(
-  () =>
-    props.rules.commitReason ??
-    "Commits all staged, unstaged, and untracked changes. Ignored files stay out.",
-);
+const commitHint = computed(() => props.rules.commitReason ?? t("app.git.commit.hint"));
 const commitIdeLink = computed(
   () => props.rules.commitReason !== null && (props.rules.conflicts || props.rules.operation),
 );
@@ -175,7 +194,7 @@ const branchSelectOptions = computed<readonly SelectorOption[]>(() =>
   branchChoices.value.map((branch) => ({ value: branch, label: branch, icon: "branch" })),
 );
 const branchPlaceholder = computed(() =>
-  needsPlaceholder.value || currentBranch.value === null ? "Choose a branch" : undefined,
+  needsPlaceholder.value || currentBranch.value === null ? t("app.git.branch.choose") : undefined,
 );
 
 watch(
@@ -193,7 +212,7 @@ const showSwitchForm = computed(
 );
 const onlyBranchLabel = computed(() => {
   const only = branchChoices.value.length === 1 ? branchChoices.value[0] : currentBranch.value;
-  return `Only local branch: ${only ?? "none"}.`;
+  return t("app.git.branch.only", { branch: only ?? t("app.git.branch.none") });
 });
 
 const noticeIcon = computed(() => {
@@ -203,15 +222,15 @@ const noticeIcon = computed(() => {
 });
 
 function labelFor(action: GitMutation): string {
-  if (action === "fetch") return "Fetch";
-  if (action === "update") return "Update branch";
+  if (action === "fetch") return t("app.git.actions.fetch");
+  if (action === "update") return t("app.git.actions.update");
   if (action === "push") return pushLabel(props.rules);
-  if (action === "commit") return "Commit all";
-  return "Switch";
+  if (action === "commit") return t("app.git.actions.commit");
+  return t("app.git.actions.switch");
 }
 
 function buttonLabel(action: GitMutation): string {
-  return props.busyAction === action ? BUSY_LABEL[action] : labelFor(action);
+  return props.busyAction === action ? t(BUSY_LABEL[action]) : labelFor(action);
 }
 
 function run(action: GitMutation): void {
@@ -261,7 +280,7 @@ function submitSwitch(): void {
 
     <section class="card" id="repository-card" aria-labelledby="repository-title">
       <div class="card__head">
-        <h2 class="card__title" id="repository-title">Repository</h2>
+        <h2 class="card__title" id="repository-title">{{ t("app.git.repository.title") }}</h2>
         <div class="cluster">
           <span class="mono" id="git-refreshed">{{ refreshedLabel }}</span>
           <button
@@ -270,8 +289,8 @@ function submitSwitch(): void {
             id="git-refresh"
             :disabled="loading || busyAction !== null"
             :aria-busy="loading ? 'true' : undefined"
-            aria-label="Refresh repository status"
-            title="Refresh repository status"
+            :aria-label="t('app.git.repository.refreshAria')"
+            :title="t('app.git.repository.refreshAria')"
             @click="refresh"
           >
             <span v-if="loading" class="spinner" aria-hidden="true" />
@@ -288,10 +307,10 @@ function submitSwitch(): void {
             <h3 class="error-state__title">{{ failure.title }}</h3>
             <p class="error-state__body">{{ failure.message }}</p>
             <SmartLink v-if="failure.outside" class="btn btn-secondary btn-sm" :to="projectHref">
-              <AppIcon name="folder" />Open project
+              <AppIcon name="folder" />{{ t("app.git.actions.openProject") }}
             </SmartLink>
             <button v-else class="btn btn-secondary btn-sm" type="button" @click="refresh">
-              Retry
+              {{ t("common.retry") }}
             </button>
           </div>
         </div>
@@ -310,25 +329,25 @@ function submitSwitch(): void {
             target="_blank"
             rel="noreferrer"
           >
-            <AppIcon name="external" />Open IDE
+            <AppIcon name="external" />{{ t("app.git.actions.openIde") }}
           </a>
           <SmartLink
             v-else-if="repositoryState.action === 'project'"
             class="btn btn-secondary btn-sm"
             :to="projectHref"
           >
-            <AppIcon name="folder" />Open project
+            <AppIcon name="folder" />{{ t("app.git.actions.openProject") }}
           </SmartLink>
         </div>
 
         <p v-else-if="!summary.loaded" class="hint" id="git-unavailable">
-          {{ summary.message ?? "Repository status is unavailable." }}
+          {{ summary.message ?? t("app.git.repository.statusUnavailable") }}
         </p>
 
         <template v-else>
           <div class="git-status__row">
             <div class="stack--tight">
-              <span class="overline">Current branch</span>
+              <span class="overline">{{ t("app.git.labels.currentBranch") }}</span>
               <div class="git-branch" id="git-branch">
                 <AppIcon name="branch" />
                 <span class="mono" :title="summary.branch?.name ?? undefined">{{
@@ -336,22 +355,20 @@ function submitSwitch(): void {
                 }}</span>
               </div>
               <div class="cluster" id="git-upstream">
-                <span class="caption">Upstream</span>
+                <span class="caption">{{ t("app.git.labels.upstream") }}</span>
                 <template v-if="summary.upstream !== null">
                   <span class="mono">{{ summary.upstream.name }}</span>
                   <span v-if="summary.ahead > 0" class="badge badge--mono">
-                    {{ summary.ahead }}
-                    ahead
+                    {{ t("app.git.labels.ahead", { count: summary.ahead }) }}
                   </span>
                   <span v-if="summary.behind > 0" class="badge badge--mono">
-                    {{ summary.behind }}
-                    behind
+                    {{ t("app.git.labels.behind", { count: summary.behind }) }}
                   </span>
                 </template>
-                <span v-else class="mono">No upstream</span>
+                <span v-else class="mono">{{ t("app.git.labels.noUpstream") }}</span>
               </div>
               <div class="cluster">
-                <span class="caption">HEAD</span>
+                <span class="caption">{{ t("app.git.labels.head") }}</span>
                 <span class="mono" id="git-head">{{ headLabel }}</span>
               </div>
             </div>
@@ -419,7 +436,9 @@ function submitSwitch(): void {
             @submit.prevent="submitSwitch"
           >
             <div class="field">
-              <label class="label" for="git-branch-select">Switch branch</label>
+              <label class="label" for="git-branch-select">{{
+                t("app.git.branch.switchLabel")
+              }}</label>
               <TargetSelector
                 id="git-branch-select"
                 :options="branchSelectOptions"
@@ -441,7 +460,7 @@ function submitSwitch(): void {
             </button>
           </form>
           <p v-else class="hint">
-            {{ noBranches ? "No local branches available." : onlyBranchLabel }}
+            {{ noBranches ? t("app.git.branch.noneAvailable") : onlyBranchLabel }}
           </p>
         </template>
       </div>
@@ -449,9 +468,13 @@ function submitSwitch(): void {
 
     <section class="card" id="changes-card" aria-labelledby="changes-title">
       <div class="card__head">
-        <h2 class="card__title" id="changes-title" tabindex="-1">Changes</h2>
+        <h2 class="card__title" id="changes-title" tabindex="-1">
+          {{ t("app.git.changes.title") }}
+        </h2>
         <div class="cluster" id="git-change-counts">
-          <span v-if="changeTotal === 0 || failure !== null" class="mono">0 files</span>
+          <span v-if="changeTotal === 0 || failure !== null" class="mono">
+            {{ t("app.git.changes.fileCount", { count: 0 }, 0) }}
+          </span>
           <template v-else>
             <span
               v-for="group in counts.filter((entry) => entry.count > 0)"
@@ -465,17 +488,17 @@ function submitSwitch(): void {
       </div>
       <div class="card__body stack--tight" id="git-changes-body">
         <p v-if="failure !== null || (status !== null && status.state !== 'ok')" class="hint">
-          Changes are unavailable for this repository.
+          {{ t("app.git.changes.unavailable") }}
         </p>
         <p v-else-if="!summary.loaded" class="hint">
-          {{ loading ? "Loading changes." : "Changes are unavailable for this repository." }}
+          {{ loading ? t("app.git.changes.loading") : t("app.git.changes.unavailable") }}
         </p>
         <div v-else-if="changeTotal === 0" class="empty-state" id="git-clean">
           <span class="empty-state__mark"><AppIcon name="check" class-name="icon--lg" /></span>
-          <h3 class="empty-state__title">Working tree clean</h3>
-          <p class="empty-state__body">No staged, unstaged, untracked, or conflicted files.</p>
+          <h3 class="empty-state__title">{{ t("app.git.changes.cleanTitle") }}</h3>
+          <p class="empty-state__body">{{ t("app.git.changes.cleanBody") }}</p>
         </div>
-        <p v-else-if="files.length === 0" class="hint">Loading changes.</p>
+        <p v-else-if="files.length === 0" class="hint">{{ t("app.git.changes.loading") }}</p>
         <template v-else>
           <div class="stack">
             <section
@@ -518,7 +541,7 @@ function submitSwitch(): void {
             @submit.prevent="commit"
           >
             <div class="field">
-              <label class="label" for="git-commit-message">Commit message (required)</label>
+              <label class="label" for="git-commit-message">{{ t("app.git.commit.label") }}</label>
               <textarea
                 class="textarea"
                 id="git-commit-message"
@@ -534,9 +557,9 @@ function submitSwitch(): void {
               />
               <p class="hint" id="git-commit-hint">
                 {{ commitHint }}
-                <a v-if="commitIdeLink" :href="ideHref" target="_blank" rel="noreferrer"
-                  >Open IDE</a
-                >
+                <a v-if="commitIdeLink" :href="ideHref" target="_blank" rel="noreferrer">{{
+                  t("app.git.actions.openIde")
+                }}</a>
               </p>
               <p v-if="commitError !== null" class="field-error" id="git-commit-error" role="alert">
                 {{ commitError.title }} {{ commitError.message }}

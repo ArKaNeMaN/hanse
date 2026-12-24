@@ -10,7 +10,9 @@
  * (`SshCredentialStatus`) and never reads the sealed cipher/nonce or the original key material.
  */
 
+import { t as serverT } from "../../i18n/server.js";
 import type { AgentTokenIdentity } from "../../mcp/agent-tokens.js";
+import type { UiLocale } from "../../shared/i18n/locale.js";
 import {
   ABSOLUTE_GRANT_SEC,
   IDLE_DEFAULT_SEC,
@@ -375,6 +377,8 @@ export interface SshBuildInput {
   readonly error?: SshPageExtra["error"];
   readonly openAdd?: boolean;
   readonly now?: Date;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
 export function sshScopePath(projectId: string, appKey: string, hash?: string): string {
@@ -438,64 +442,67 @@ function appKeyFor(site: SiteModel, appId: string): string {
   return site.apps.get(appId)?.appKey ?? appId.split(":").pop() ?? appId;
 }
 
-const LABELS: SshLabelProps = {
-  title: "SSH hosts",
-  description:
-    "Coordinator-held keys, host-key pinning, per-application grants, approvals, and audit.",
-  nav: {
-    ariaLabel: "SSH console",
-    sectionsLabel: "SSH sections",
-    hosts: "Hosts",
-    access: "Access",
-    approvals: "Approvals",
-    audit: "Audit",
-    scope: "Application scope",
-    apply: "Apply",
-    allApplications: "All applications",
-  },
-  actions: {
-    addHost: "Add host",
-    editHost: "Edit host",
-    test: "Test connection",
-    prepareRePin: "Prepare re-pin",
-    rePin: "Re-pin host key",
-    refresh: "Refresh",
-    saveAllowlist: "Save allowlist",
-    revoke: "Revoke",
-    approve: "Approve",
-    reject: "Reject",
-    saveHost: "Save host",
-    deleteHost: "Delete host",
-    cancel: "Cancel",
-  },
-  empty: {
-    hosts: {
-      iconName: "terminal",
-      title: "No SSH hosts yet",
-      body: "Add a host to hold its key in the coordinator, pin its host key, and grant access per application.",
-      actionLabel: "Add host",
+function labelsFor(
+  tr: (key: string, params?: Readonly<Record<string, unknown>>) => string,
+): SshLabelProps {
+  return {
+    title: tr("ssh.labels.title"),
+    description: tr("ssh.labels.description"),
+    nav: {
+      ariaLabel: tr("ssh.labels.nav.ariaLabel"),
+      sectionsLabel: tr("ssh.labels.nav.sectionsLabel"),
+      hosts: tr("ssh.labels.nav.hosts"),
+      access: tr("ssh.labels.nav.access"),
+      approvals: tr("ssh.labels.nav.approvals"),
+      audit: tr("ssh.labels.nav.audit"),
+      scope: tr("ssh.labels.nav.scope"),
+      apply: tr("ssh.labels.nav.apply"),
+      allApplications: tr("ssh.labels.nav.allApplications"),
     },
-    grants: "No grants yet. Approving a pending request creates an idle grant.",
-    chooseApplication: {
-      iconName: "lock",
-      title: "Choose an application",
-      body: "Access is scoped to one application. Use the Application scope picker above to view its allowlist, grants, approvals, and audit.",
-      actionLabel: null,
+    actions: {
+      addHost: tr("ssh.labels.actions.addHost"),
+      editHost: tr("ssh.labels.actions.editHost"),
+      test: tr("ssh.labels.actions.test"),
+      prepareRePin: tr("ssh.labels.actions.prepareRePin"),
+      rePin: tr("ssh.labels.actions.rePin"),
+      refresh: tr("ssh.labels.actions.refresh"),
+      saveAllowlist: tr("ssh.labels.actions.saveAllowlist"),
+      revoke: tr("ssh.labels.actions.revoke"),
+      approve: tr("ssh.labels.actions.approve"),
+      reject: tr("ssh.labels.actions.reject"),
+      saveHost: tr("ssh.labels.actions.saveHost"),
+      deleteHost: tr("ssh.labels.actions.deleteHost"),
+      cancel: tr("ssh.labels.actions.cancel"),
     },
-    approvals: {
-      iconName: "inbox",
-      title: "No pending approvals",
-      body: "Requests appear here and in chat. Each request expires after 5 minutes.",
-      actionLabel: null,
+    empty: {
+      hosts: {
+        iconName: "terminal",
+        title: tr("ssh.labels.empty.hosts.title"),
+        body: tr("ssh.labels.empty.hosts.body"),
+        actionLabel: tr("ssh.labels.empty.hosts.actionLabel"),
+      },
+      grants: tr("ssh.labels.empty.grants"),
+      chooseApplication: {
+        iconName: "lock",
+        title: tr("ssh.labels.empty.chooseApplication.title"),
+        body: tr("ssh.labels.empty.chooseApplication.body"),
+        actionLabel: null,
+      },
+      approvals: {
+        iconName: "inbox",
+        title: tr("ssh.labels.empty.approvals.title"),
+        body: tr("ssh.labels.empty.approvals.body"),
+        actionLabel: null,
+      },
+      audit: {
+        iconName: "activity",
+        title: tr("ssh.labels.empty.audit.title"),
+        body: tr("ssh.labels.empty.audit.body"),
+        actionLabel: null,
+      },
     },
-    audit: {
-      iconName: "activity",
-      title: "No SSH activity yet",
-      body: "Tests, commands, uploads, and downloads are recorded here with their result.",
-      actionLabel: null,
-    },
-  },
-};
+  };
+}
 
 function buildScope(site: SiteModel, selection: SshScopeSelection): SshScopeProps {
   const scoped = selection.appId !== null;
@@ -531,6 +538,11 @@ function buildScope(site: SiteModel, selection: SshScopeSelection): SshScopeProp
 
 export function buildSshProps(input: SshBuildInput): SshProps {
   const { ssh, site, scope: selection } = input;
+  const locale = input.locale ?? "en";
+  const fallbackLocale = input.fallbackLocale ?? "en";
+  const tr = (key: string, params?: Readonly<Record<string, unknown>>): string =>
+    serverT(locale, key, params, undefined, fallbackLocale);
+  const labels = labelsFor(tr);
   const nowMs = (input.now ?? new Date()).getTime();
   const scope = buildScope(site, selection);
   const found = selection.appId;
@@ -557,7 +569,7 @@ export function buildSshProps(input: SshBuildInput): SshProps {
     appKey: appKeyFor(site, grant.appId),
     projectId: site.apps.get(grant.appId)?.projectId ?? "",
     hostId: grant.hostId,
-    hostName: hostNames.get(grant.hostId) ?? "Unknown host",
+    hostName: hostNames.get(grant.hostId) ?? tr("ssh.unknownHost"),
     approvalId: grant.approvalId,
     grantedBy: grant.grantedBy,
     grantedAt: grant.grantedAt,
@@ -775,7 +787,7 @@ export function buildSshProps(input: SshBuildInput): SshProps {
       form: { createHost: "/ssh/hosts", saveGrants: "/ssh/grants" },
       api,
     },
-    labels: LABELS,
+    labels,
     test,
     error:
       input.error === undefined

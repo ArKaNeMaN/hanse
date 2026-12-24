@@ -21,7 +21,7 @@ Mermaid client bundle is a client devDependency, so the final image does not con
 
 The Vue client is built with Vite and bundles:
 
-- Vue, Vue Router, Pinia, and `@tanstack/vue-query` — MIT
+- Vue, Vue Router, Pinia, Vue I18n and `@tanstack/vue-query` — MIT
 - Tailwind CSS and daisyUI — MIT
 - Mermaid 12.3.0 and its bundled dependency tree — see [`licenses/components.md`](licenses/components.md)
   and the per-package texts under [`licenses/packages/`](licenses/packages/). The tree includes MIT,
@@ -38,6 +38,7 @@ The Vue client is built with Vite and bundles:
 | xterm.js addon-fit | 0.11.0 | MIT | [`assets/vendor/xterm/LICENSE.addon-fit`](assets/vendor/xterm/LICENSE.addon-fit) |
 | xterm.js addon-unicode11 | 0.9.0 | MIT | [`assets/vendor/xterm/LICENSE.addon-unicode11`](assets/vendor/xterm/LICENSE.addon-unicode11) |
 | xterm.js addon-unicode-graphemes | 0.4.0 | MIT | [`assets/vendor/xterm/LICENSE.addon-unicode-graphemes`](assets/vendor/xterm/LICENSE.addon-unicode-graphemes) |
+| Fira Code (variable, woff2 subsets; fontsource 5.3.1) | 5.3.1 / v27 | SIL Open Font License 1.1 | [`assets/vendor/firacode/5.3.1/LICENSE`](assets/vendor/firacode/5.3.1/LICENSE) |
 
 ## Container images
 

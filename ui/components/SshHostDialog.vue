@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
+import { absoluteTime } from "../format.js";
 import type { SelectorOption } from "../selector-types.js";
 import type { SshHost, SshLabels } from "../ssh-types.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -19,6 +21,7 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: []; deleted: [] }>();
 
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const keyInput = ref<HTMLTextAreaElement | null>(null);
 const name = ref("");
@@ -36,7 +39,11 @@ const editing = computed(() => props.mode === "edit" && props.host !== null);
 const dialogId = computed(() =>
   props.host === null ? "ssh-add-dialog" : `ssh-edit-${props.host.id}`,
 );
-const title = computed(() => (props.host === null ? "Add SSH host" : `Edit ${props.host.name}`));
+const title = computed(() =>
+  props.host === null
+    ? t("ssh.dialog.addTitle")
+    : t("ssh.dialog.editTitle", { name: props.host.name }),
+);
 
 function chosenIdle(): number {
   const selected = Number(idle.value);
@@ -53,7 +60,9 @@ function idleOptionsFor(selected: number): number[] {
 }
 
 function idleLabel(seconds: number): string {
-  return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} sec`;
+  return seconds % 60 === 0
+    ? t("ssh.duration.minutes", { count: seconds / 60 })
+    : t("ssh.duration.seconds", { count: seconds });
 }
 
 const idleSelectOptions = computed<readonly SelectorOption[]>(() =>
@@ -126,8 +135,8 @@ async function loadKeyFile(event: Event): Promise<void> {
   keyInput.value.value = await file.text();
 }
 
-function failureMessage(fallback: string): string {
-  return fallback;
+function failureMessage(): string {
+  return t("ssh.dialog.saveError");
 }
 
 async function submit(): Promise<void> {
@@ -136,15 +145,15 @@ async function submit(): Promise<void> {
   }
   const privateKey = keyInput.value?.value.trim() ?? "";
   if (name.value.trim().length === 0 || address.value.trim().length === 0) {
-    error.value = "Name and address are required.";
+    error.value = t("ssh.dialog.requiredNameAddress");
     return;
   }
   if (username.value.trim().length === 0) {
-    error.value = "User is required.";
+    error.value = t("ssh.dialog.requiredUser");
     return;
   }
   if (props.mode === "add" && privateKey.length === 0) {
-    error.value = "A private key is required.";
+    error.value = t("ssh.dialog.requiredKey");
     return;
   }
   busy.value = true;
@@ -166,14 +175,12 @@ async function submit(): Promise<void> {
     if (keyInput.value !== null) {
       keyInput.value.value = "";
     }
-    toasts.push(props.mode === "add" ? "Host added." : "Host updated.", "success");
+    toasts.push(props.mode === "add" ? t("ssh.dialog.added") : t("ssh.dialog.updated"), "success");
     emit("saved");
     dialogEl.value?.close();
   } catch (caught) {
     const message =
-      caught instanceof ApiError || caught instanceof Error
-        ? caught.message
-        : failureMessage("Could not save the host.");
+      caught instanceof ApiError || caught instanceof Error ? caught.message : failureMessage();
     error.value = message;
     toasts.push(message, "error");
   } finally {
@@ -193,14 +200,14 @@ async function deleteHost(): Promise<void> {
   error.value = null;
   try {
     await apiMutation(props.host.actions.api.delete, { json: {} }, { method: "DELETE" });
-    toasts.push("Host deleted.", "success");
+    toasts.push(t("ssh.dialog.deleted"), "success");
     emit("deleted");
     dialogEl.value?.close();
   } catch (caught) {
     const message =
       caught instanceof ApiError || caught instanceof Error
         ? caught.message
-        : "Could not delete the host.";
+        : t("ssh.dialog.deleteError");
     error.value = message;
     toasts.push(message, "error");
   } finally {
@@ -215,9 +222,9 @@ async function copyPublicKey(): Promise<void> {
   }
   try {
     await navigator.clipboard.writeText(publicKey);
-    toasts.push("Public key copied.", "success");
+    toasts.push(t("ssh.dialog.publicKeyCopied"), "success");
   } catch {
-    toasts.push("Could not copy the public key.", "error");
+    toasts.push(t("ssh.dialog.publicKeyCopyError"), "error");
   }
 }
 
@@ -238,7 +245,7 @@ defineExpose({ open });
           <h2 :id="`${dialogId}-title`" class="dialog__title">{{ title }}</h2>
           <p class="dialog__meta">
             <template v-if="host === null">
-              Coordinator-held key · per-application access
+              {{ t("ssh.dialog.addMeta") }}
             </template>
             <template v-else> {{ host.username }}@{{ host.address }}:{{ host.port }} </template>
           </p>
@@ -248,10 +255,12 @@ defineExpose({ open });
             <AppIcon name="alert-triangle" />{{ error }}
           </p>
           <fieldset class="ssh-form__group">
-            <legend class="overline">Connection</legend>
+            <legend class="overline">{{ t("ssh.dialog.connectionLegend") }}</legend>
             <div class="ssh-form__grid">
               <div class="field">
-                <label class="label" :for="`${dialogId}-name`">Name (required)</label>
+                <label class="label" :for="`${dialogId}-name`">
+                  {{ t("ssh.dialog.nameLabel") }}
+                </label>
                 <input
                   :id="`${dialogId}-name`"
                   v-model="name"
@@ -262,23 +271,27 @@ defineExpose({ open });
                 >
               </div>
               <div class="field">
-                <label class="label" :for="`${dialogId}-address`">Address (required)</label>
+                <label class="label" :for="`${dialogId}-address`">
+                  {{ t("ssh.dialog.addressLabel") }}
+                </label>
                 <input
                   :id="`${dialogId}-address`"
                   v-model="address"
                   class="input"
                   name="address"
                   required
-                  placeholder="203.0.113.10"
+                  :placeholder="t('ssh.dialog.addressPlaceholder')"
                   :aria-describedby="`${dialogId}-address-hint`"
                   :disabled="busy"
                 >
                 <p :id="`${dialogId}-address-hint`" class="hint">
-                  Hostname or IP reachable from the coordinator.
+                  {{ t("ssh.dialog.addressHint") }}
                 </p>
               </div>
               <div class="field">
-                <label class="label" :for="`${dialogId}-port`">Port</label>
+                <label class="label" :for="`${dialogId}-port`">
+                  {{ t("ssh.dialog.portLabel") }}
+                </label>
                 <input
                   :id="`${dialogId}-port`"
                   v-model="port"
@@ -292,56 +305,57 @@ defineExpose({ open });
                 >
               </div>
               <div class="field">
-                <label class="label" :for="`${dialogId}-username`">User (required)</label>
+                <label class="label" :for="`${dialogId}-username`">
+                  {{ t("ssh.dialog.userLabel") }}
+                </label>
                 <input
                   :id="`${dialogId}-username`"
                   v-model="username"
                   class="input"
                   name="username"
                   required
-                  placeholder="deploy"
+                  :placeholder="t('ssh.dialog.userPlaceholder')"
                   :disabled="busy"
                 >
               </div>
               <div class="field ssh-form__full">
                 <label class="label" :for="`${dialogId}-remote-root`">
-                  Remote root (optional)
+                  {{ t("ssh.dialog.remoteRootLabel") }}
                 </label>
                 <input
                   :id="`${dialogId}-remote-root`"
                   v-model="remoteRoot"
                   class="input mono"
                   name="remoteRoot"
-                  placeholder="/srv/app"
+                  :placeholder="t('ssh.dialog.remoteRootPlaceholder')"
                   :aria-describedby="`${dialogId}-remote-root-hint`"
                   :disabled="busy"
                 >
                 <p :id="`${dialogId}-remote-root-hint`" class="hint">
-                  Confines SFTP transfers only. Commands are not confined to this directory.
+                  {{ t("ssh.dialog.remoteRootHint") }}
                 </p>
               </div>
             </div>
             <div v-if="mode === 'add'" class="ssh-warning">
               <AppIcon name="alert-triangle" />
               <p class="hint">
-                Never target the coordinator host, a host that can read coordinator state, the
-                Docker socket, or any host whose compromise grants control of this deployment.
+                {{ t("ssh.dialog.warningAdd") }}
               </p>
             </div>
           </fieldset>
 
           <fieldset class="ssh-form__group">
-            <legend class="overline">Private key</legend>
+            <legend class="overline">{{ t("ssh.dialog.privateKeyLegend") }}</legend>
             <div v-if="host?.credential" class="ssh-public-key">
               <div class="ssh-key-meta">
-                <span class="overline">Client public key</span>
+                <span class="overline">{{ t("ssh.dialog.clientPublicKey") }}</span>
                 <button
                   class="btn btn-ghost btn-sm"
                   type="button"
-                  aria-label="Copy public key"
+                  :aria-label="t('ssh.dialog.copyPublicKeyAria')"
                   @click="copyPublicKey"
                 >
-                  <AppIcon name="copy" />Copy
+                  <AppIcon name="copy" />{{ t("ssh.dialog.copy") }}
                 </button>
               </div>
               <code :id="`ssh-pub-${host.id}`" class="ssh-fingerprint">
@@ -350,16 +364,19 @@ defineExpose({ open });
               <div class="ssh-key-meta">
                 <span class="badge badge--mono">{{ host.credential.keyType }}</span>
                 <span v-if="host.credential.bits !== null" class="badge badge--mono">
-                  {{ host.credential.bits }}
-                  bits
+                  {{ t("ssh.dialog.bits", { count: host.credential.bits }) }}
                 </span>
                 <span class="mono">{{ host.credential.fingerprint }}</span>
               </div>
-              <p class="hint">Install this public key on the remote account before testing.</p>
+              <p class="hint">{{ t("ssh.dialog.publicKeyHint") }}</p>
             </div>
             <div class="field">
               <label class="label" :for="`${dialogId}-private-key`">
-                {{ mode === "add" ? "Private key (required)" : "Replace private key (optional)" }}
+                {{
+                  mode === "add"
+                    ? t("ssh.dialog.privateKeyAddLabel")
+                    : t("ssh.dialog.privateKeyReplaceLabel")
+                }}
               </label>
               <textarea
                 :id="`${dialogId}-private-key`"
@@ -373,16 +390,15 @@ defineExpose({ open });
                 :disabled="busy"
               />
               <p :id="`${dialogId}-private-key-hint`" class="hint">
-                Unencrypted OpenSSH key. It is sealed in the coordinator and never shown again; only
-                the derived public key is displayed.
+                {{ t("ssh.dialog.privateKeyHint") }}
               </p>
             </div>
             <div class="field">
               <label class="label" :for="`${dialogId}-key-file`">
                 {{
                   mode === "add"
-                    ? "Load from file (optional)"
-                    : "Load replacement from file (optional)"
+                    ? t("ssh.dialog.keyFileAddLabel")
+                    : t("ssh.dialog.keyFileReplaceLabel")
                 }}
               </label>
               <input
@@ -396,7 +412,7 @@ defineExpose({ open });
           </fieldset>
 
           <fieldset class="ssh-form__group">
-            <legend class="overline">Access policy</legend>
+            <legend class="overline">{{ t("ssh.dialog.accessPolicyLegend") }}</legend>
             <label class="check">
               <input
                 v-model="requireApproval"
@@ -406,10 +422,12 @@ defineExpose({ open });
                 value="1"
                 :disabled="busy"
               >
-              <span>Ask for approval before each session</span>
+              <span>{{ t("ssh.dialog.requireApproval") }}</span>
             </label>
             <div class="field">
-              <label class="label" :for="`${dialogId}-idle`">Idle grant</label>
+              <label class="label" :for="`${dialogId}-idle`">
+                {{ t("ssh.dialog.idleGrantLabel") }}
+              </label>
               <TargetSelector
                 :id="`${dialogId}-idle`"
                 :options="idleSelectOptions"
@@ -420,46 +438,47 @@ defineExpose({ open });
                 @select="onIdleSelect"
               />
               <p :id="`${dialogId}-idle-hint`" class="hint">
-                How long an approved session stays usable without another request. The absolute cap
-                is 8 hours.
+                {{ t("ssh.dialog.idleGrantHint") }}
               </p>
             </div>
           </fieldset>
 
           <fieldset v-if="editing && host !== null" class="ssh-form__group">
-            <legend class="overline">Host key</legend>
+            <legend class="overline">{{ t("ssh.key.summary") }}</legend>
             <div>
-              <p class="label">Pinned fingerprint</p>
+              <p class="label">{{ t("ssh.key.pinnedFingerprint") }}</p>
               <p class="ssh-fingerprint">
-                {{ host.hostKeyFingerprint === null ? "Not pinned" : host.hostKeyFingerprint }}
+                {{
+                  host.hostKeyFingerprint === null
+                    ? t("ssh.key.notPinned")
+                    : host.hostKeyFingerprint
+                }}
               </p>
             </div>
             <p class="hint">
               {{
                 host.hostKeyPinnedAt === null
-                  ? "The next successful test pins it (TOFU)."
-                  : `Pinned ${host.hostKeyPinnedAt}`
+                  ? t("ssh.dialog.nextTestPins")
+                  : t("ssh.key.pinnedAt", { time: absoluteTime(host.hostKeyPinnedAt) })
               }}
             </p>
             <p v-if="host.hostKeyMismatchAt !== null" class="field-error" role="alert">
               <AppIcon name="alert-triangle" />
-              A mismatch was observed. Connections fail closed until the host is re-pinned.
+              {{ t("ssh.dialog.mismatchWarning") }}
             </p>
             <p class="hint">
-              Changing the address or port clears the pin. Use Test connection and Prepare re-pin on
-              the host card to change it.
+              {{ t("ssh.dialog.changePinHint") }}
             </p>
           </fieldset>
 
           <fieldset v-if="editing" class="ssh-form__group ssh-form__group--danger">
-            <legend class="overline">Danger zone</legend>
+            <legend class="overline">{{ t("ssh.dialog.dangerLegend") }}</legend>
             <p class="hint">
-              Deleting this host removes its sealed key and every per-application grant. Audit
-              history is kept.
+              {{ t("ssh.dialog.dangerHint") }}
             </p>
             <p v-if="confirmingDelete" class="field-error" role="alert">
               <AppIcon name="alert-triangle" />
-              Click Delete host again to confirm. This cannot be undone.
+              {{ t("ssh.dialog.confirmDelete") }}
             </p>
             <div class="cluster">
               <button
@@ -468,7 +487,7 @@ defineExpose({ open });
                 :disabled="busy"
                 @click="deleteHost"
               >
-                <AppIcon name="trash" />{{ confirmingDelete ? "Delete host" : labels.deleteHost }}
+                <AppIcon name="trash" />{{ labels.deleteHost }}
               </button>
               <button
                 v-if="confirmingDelete"
@@ -498,7 +517,7 @@ defineExpose({ open });
             :disabled="busy"
             :aria-busy="busy ? 'true' : undefined"
           >
-            {{ busy ? "Saving…" : mode === "add" ? "Add host" : labels.saveHost }}
+            {{ busy ? t("ssh.dialog.saving") : mode === "add" ? labels.addHost : labels.saveHost }}
           </button>
         </footer>
       </form>

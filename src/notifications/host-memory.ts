@@ -1,4 +1,6 @@
+import { t as serverT } from "../i18n/server.js";
 import type { SettingsService } from "../settings/index.js";
+import { normalizeUiLocale, type UiLocale } from "../shared/i18n/locale.js";
 import type { SqliteDatabase } from "../store/index.js";
 import { insertNotificationGroup, type NotificationChunkInput } from "../store/notifications.js";
 import { formatTelegramMessage, type TelegramLink } from "./telegram/format.js";
@@ -23,14 +25,20 @@ function formatBytes(bytes: number): string {
   return `${Math.round(mib)} MiB`;
 }
 
-function alertBody(transition: HostMemoryAlertTransition): string {
+function alertBody(
+  transition: HostMemoryAlertTransition,
+  locale: UiLocale,
+  fallback: UiLocale,
+): string {
+  const tr = (key: string, params?: Record<string, unknown>): string =>
+    serverT(locale, key, params, undefined, fallback);
   const available = formatBytes(transition.availableBytes);
   const total = formatBytes(transition.totalBytes);
   if (transition.to === "ok") {
     return [
-      "**Host memory recovered**",
-      `Available: ${available} of ${total}`,
-      `Sampled: ${transition.sampledAt}`,
+      `**${tr("telegram.recovered")}**`,
+      tr("telegram.available", { available, total }),
+      tr("telegram.sampled", { sampled: transition.sampledAt }),
     ].join("\n");
   }
   const critical = transition.to === "critical";
@@ -38,18 +46,21 @@ function alertBody(transition: HostMemoryAlertTransition): string {
     critical ? transition.reclaimThresholdBytes : transition.warnThresholdBytes,
   );
   return [
-    `**Host memory ${critical ? "critical" : "low"}**`,
-    `Available: ${available} of ${total}`,
-    `${critical ? "Critical" : "Warning"} threshold: ${threshold}`,
-    `Sampled: ${transition.sampledAt}`,
+    `**${tr(critical ? "telegram.hostMemoryCritical" : "telegram.hostMemoryLow")}**`,
+    tr("telegram.available", { available, total }),
+    tr(critical ? "telegram.criticalThreshold" : "telegram.warningThreshold", { threshold }),
+    tr("telegram.sampled", { sampled: transition.sampledAt }),
   ].join("\n");
 }
 
-function overviewLink(publicBaseUrl: string | null | undefined): TelegramLink | undefined {
+function overviewLink(
+  publicBaseUrl: string | null | undefined,
+  text: string,
+): TelegramLink | undefined {
   const base = publicBaseUrl?.trim().replace(/\/+$/, "") ?? "";
   if (base.length === 0) return undefined;
   try {
-    return { text: "Open overview", url: `${new URL(base).toString().replace(/\/+$/, "")}/` };
+    return { text, url: `${new URL(base).toString().replace(/\/+$/, "")}/` };
   } catch {
     return undefined;
   }
@@ -74,12 +85,19 @@ export function enqueueHostMemoryAlert(input: {
 
   const transition = input.transition;
   const now = input.now ?? transition.sampledAt;
-  const link = overviewLink(notifications.publicBaseUrl.value);
+  const locale = normalizeUiLocale(notifications.telegram.locale.value ?? "en");
+  const fallback = normalizeUiLocale(resolved.effective.ui.fallbackLocale.value ?? "en");
+  const link = overviewLink(
+    notifications.publicBaseUrl.value,
+    serverT(locale, "telegram.openOverview", undefined, undefined, fallback),
+  );
   const formatted = formatTelegramMessage({
     kind: "host_memory",
     projectName: "Hanse",
-    message: alertBody(transition),
+    message: alertBody(transition, locale, fallback),
     publicBaseUrl: notifications.publicBaseUrl.value,
+    locale,
+    fallbackLocale: fallback,
     ...(link === undefined ? {} : { link }),
   });
   const chunks: NotificationChunkInput[] = formatted.chunks.map((chunk, index) => {

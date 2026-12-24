@@ -44,6 +44,7 @@ import type { ProjectContext } from "../http/handler.js";
 import { createHttpServer } from "../http/server.js";
 import { setTelegramTestTransport } from "../http/settings.js";
 import { TerminalSessionRegistry } from "../http/terminal.js";
+import { t as serverT } from "../i18n/server.js";
 import { upsertPrincipalWithToken } from "../identity/principals.js";
 import { RunnerImageClient } from "../images/client.js";
 import { ImageService, ImageServiceError } from "../images/service.js";
@@ -85,6 +86,7 @@ import {
 } from "../runtime/index.js";
 import { loadOrCreateKey } from "../secrets/index.js";
 import { SettingsService } from "../settings/index.js";
+import { normalizeUiLocale } from "../shared/i18n/locale.js";
 import { isRunnerCompatible, RUNNER_API_VERSION } from "../shared/runner-api.js";
 import { CompositeSkillSource, SkillSourceService } from "../skill-sources/index.js";
 import { SkillService } from "../skills/index.js";
@@ -1151,9 +1153,21 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
         proxyUrl: message.proxyUrl ?? null,
       });
       const client = createTelegramClient({ transport, chatId: message.chatId });
-      const result = await client.sendMessage("Hanse test notification", {
-        signal: AbortSignal.timeout(15_000),
-      });
+      const preferences = settings.uiPreferences();
+      const telegramLocale =
+        settings.resolve({}).effective.notifications.telegram.locale.value ?? preferences.locale;
+      const result = await client.sendMessage(
+        serverT(
+          normalizeUiLocale(telegramLocale),
+          "telegram.testMessage",
+          undefined,
+          undefined,
+          preferences.fallbackLocale,
+        ),
+        {
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
       if (result.kind !== "sent") throw new Error("telegram test failed");
     },
   });

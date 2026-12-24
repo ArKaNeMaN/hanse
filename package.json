@@ -37,7 +37,8 @@
     "deploy:request": "node scripts/deploy-request.mjs",
     "format": "biome format --write .",
     "start": "node dist/index.js",
-    "licenses:collect": "node scripts/collect-licenses.mjs"
+    "licenses:collect": "node scripts/collect-licenses.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
     "@balena/dockerignore": "^1.0.2",
@@ -51,6 +52,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.3",
+    "@intlify/unplugin-vue-i18n": "^11.2.10",
     "@playwright/test": "^1.64.1",
     "@tailwindcss/cli": "^4.3.3",
     "@tanstack/vue-query": "^5.105.0",
@@ -58,6 +60,7 @@
     "@types/node": "^22.0.0",
     "@types/ssh2": "^1.15.6",
     "@vitejs/plugin-vue": "^6.0.10",
+    "@vue/compiler-sfc": "^3.5.44",
     "@vue/test-utils": "^2.5.1",
     "daisyui": "^5.7.50",
     "jsdom": "^26.1.0",
@@ -69,6 +72,7 @@
     "vite": "^7.3.7",
     "vitest": "^3.2.7",
     "vue": "^3.5.44",
+    "vue-i18n": "^11.6.0",
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.3.13"
   }

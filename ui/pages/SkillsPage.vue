@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
@@ -49,6 +50,7 @@ const route = useRoute();
 const router = useRouter();
 const toasts = useToastStore();
 const queryClient = useQueryClient();
+const { t } = useI18n({ useScope: "global" });
 
 function queryString(value: unknown): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -230,7 +232,7 @@ const failure = computed(() => {
   const error = inventoryQuery.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load skills.";
+    : t("skills.ui.skillsPage.loadError");
 });
 const createFailed = computed(() => inventoryQuery.isError.value);
 
@@ -241,7 +243,7 @@ const targetsError = computed<string | null>(() => {
   }
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load targets.";
+    : t("skills.ui.skillsPage.targetsLoadError");
 });
 
 const rows = computed<readonly InventoryRow[]>(() =>
@@ -272,12 +274,12 @@ const inventoryTarget = computed<Target>(() =>
 const inventoryTargetLabel = computed<string>(() => {
   const current = view.value?.scope;
   if (current === undefined || current.scope === "global") {
-    return "Global";
+    return t("skills.scope.global");
   }
   if (current.scope === "project") {
-    return current.projectName ?? "Project";
+    return current.projectName ?? t("skills.scope.project");
   }
-  return current.appName ?? current.appKey ?? "Application";
+  return current.appName ?? current.appKey ?? t("skills.scope.app");
 });
 
 function changeTarget(target: Target): void {
@@ -289,17 +291,26 @@ const inventoryMeta = computed<readonly string[]>(() => {
   if (current === undefined) {
     return [];
   }
-  const entries: string[] = [`${current.allCount} skills`, `${current.matchedCount} matched`];
+  const entries: string[] = [
+    t("skills.ui.skillsPage.skillsCount", { count: current.allCount }, current.allCount),
+    t("skills.ui.skillsPage.matched", { count: current.matchedCount }),
+  ];
   if (current.warnings.length > 0) {
     entries.push(
-      `${current.warnings.length} ${current.warnings.length === 1 ? "warning" : "warnings"}`,
+      t(
+        "skills.ui.skillsPage.warnings",
+        { count: current.warnings.length },
+        current.warnings.length,
+      ),
     );
   }
   if (current.pending.length > 0) {
     entries.push(
-      `${current.pending.length} ${
-        current.pending.length === 1 ? "app needs" : "apps need"
-      } restart`,
+      t(
+        "skills.ui.skillsPage.appRestart",
+        { count: current.pending.length },
+        current.pending.length,
+      ),
     );
   }
   return entries;
@@ -332,14 +343,19 @@ function stateTone(state: string): string {
 
 const GROUPS: readonly {
   readonly key: string;
-  readonly heading: string;
+  readonly headingKey: string;
   readonly scope: SkillScope | null;
   readonly external: boolean;
 }[] = [
-  { key: "global", heading: "Global", scope: "global", external: false },
-  { key: "project", heading: "Project", scope: "project", external: false },
-  { key: "app", heading: "Application", scope: "app", external: false },
-  { key: "external", heading: "External", scope: null, external: true },
+  { key: "global", headingKey: "skills.scope.global", scope: "global", external: false },
+  { key: "project", headingKey: "skills.scope.project", scope: "project", external: false },
+  { key: "app", headingKey: "skills.scope.app", scope: "app", external: false },
+  {
+    key: "external",
+    headingKey: "skills.inventory.filters.external",
+    scope: null,
+    external: true,
+  },
 ];
 
 const groupedRows = computed(() =>
@@ -354,7 +370,11 @@ const groupedRows = computed(() =>
 );
 
 function scopeLabel(value: SkillScope): string {
-  return value === "app" ? "Application" : value === "project" ? "Project" : "Global";
+  return value === "app"
+    ? t("skills.scope.app")
+    : value === "project"
+      ? t("skills.scope.project")
+      : t("skills.scope.global");
 }
 
 interface RowNote {
@@ -377,11 +397,13 @@ function rowNote(row: InventoryRow): RowNote | null {
   if (row.state === "disabled" && row.shadows.length > 0) {
     return {
       tone: "disabled",
-      text: `Tombstone hides ${row.shadows.map(scopeLabel).join(", ")}`,
+      text: t("skills.ui.skillsPage.tombstoneHides", {
+        scopes: row.shadows.map(scopeLabel).join(", "),
+      }),
     };
   }
   if (row.shadowed) {
-    return { tone: "disabled", text: "Shadowed by a narrower skill" };
+    return { tone: "disabled", text: t("skills.ui.skillsPage.shadowedByNarrower") };
   }
   return null;
 }
@@ -389,17 +411,12 @@ function rowNote(row: InventoryRow): RowNote | null {
 function rowOrigin(row: InventoryRow): { readonly badge: string; readonly text: string } {
   if (row.mode === "external" && row.origin !== null) {
     return {
-      badge: "Source",
+      badge: t("skills.ui.source"),
       text: `${row.origin.sourceName} · ${row.origin.bucket} · ${row.origin.revision.slice(0, 7)}`,
     };
   }
   return {
-    badge:
-      row.originScope === "app"
-        ? "Application"
-        : row.originScope === "project"
-          ? "Project"
-          : "Global",
+    badge: scopeLabel(row.originScope ?? "global"),
     text: row.originText,
   };
 }
@@ -419,6 +436,7 @@ function readDensity(): SkillsDensity {
 }
 
 const density = ref<SkillsDensity>(readDensity());
+const filtersLabel = computed(() => t("skills.ui.skillsPage.filterAria"));
 
 watch(density, (value) => {
   try {
@@ -624,9 +642,10 @@ const createError = ref<{ message: string; field: string | null } | null>(null);
 const submitting = ref(false);
 const editor = ref<InstanceType<typeof SkillBundleEditor> | null>(null);
 
-const createOverline = computed(
-  () => `${(createModel.value?.scope.scopeLabel ?? "Global").toUpperCase()} SKILL`,
-);
+const createOverline = computed(() => {
+  const scope = createModel.value?.scope.scope ?? "global";
+  return t(`skills.workspace.overline.${scope}`);
+});
 
 async function submitCreate(): Promise<void> {
   const model = createModel.value;
@@ -659,18 +678,18 @@ async function submitCreate(): Promise<void> {
     });
     markSkillsMutated();
     queryClient.removeQueries({ queryKey: ["skills-inventory"] });
-    toasts.push("Skill created.", "success");
+    toasts.push(t("skills.ui.skillsPage.toastCreated"), "success");
     const id = response.skill?.id;
     void router.push(Number.isSafeInteger(id) ? `/skills/${id}` : model.repository.contextPage);
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "The skill could not be created.";
+        : t("skills.ui.skillsPage.createError");
     const field = error instanceof ApiError ? (error.code ?? null) : null;
     const duplicate = error instanceof ApiError && error.status === 409;
     createError.value = {
-      message: duplicate ? "A skill with this name already exists at this scope." : message,
+      message: duplicate ? t("skills.ui.skillsPage.duplicateName") : message,
       field: duplicate ? "name" : field,
     };
     toasts.push(createError.value.message, "error");
@@ -692,16 +711,18 @@ function discardCreate(): void {
           isCreate
             ? createOverline
             : view !== undefined
-              ? `Skills · ${view.scope.scopeLabel}`
-              : "Skills"
+              ? t("skills.ui.skillsPage.overlineWithScope", { scope: view.scope.scopeLabel })
+              : t("skills.labels.title")
         }}
       </p>
-      <h1 class="page-title">{{ isCreate ? "New skill" : "Skills" }}</h1>
+      <h1 class="page-title">
+        {{ isCreate ? t("skills.labels.createTitle") : t("skills.labels.title") }}
+      </h1>
       <p class="page-description">
         {{
           isCreate
-            ? "Create a reusable procedure for agents to load at start. Details, the body, and references save as one bundle."
-            : (view?.description ?? "Reusable procedures every application can load.")
+            ? t("skills.workspace.createDescription")
+            : (view?.description ?? t("skills.ui.skillsPage.fallbackDescription"))
         }}
       </p>
       <div v-if="!isCreate && view !== undefined" class="page-meta">
@@ -728,7 +749,9 @@ function discardCreate(): void {
         >
           {{ createModel.repository.labels.backToSkills }}
         </SmartLink>
-        <button v-else class="btn btn-ghost" type="button" disabled>Back to skills</button>
+        <button v-else class="btn btn-ghost" type="button" disabled>
+          {{ t("skills.labels.backToSkills") }}
+        </button>
       </template>
       <SmartLink
         v-else-if="view !== undefined"
@@ -746,26 +769,28 @@ function discardCreate(): void {
     <template v-if="isCreate">
       <section v-if="createFailed && createModel === undefined" class="card">
         <div class="card__head">
-          <h2 class="card__title">Skills scope not found</h2>
+          <h2 class="card__title">{{ t("skills.ui.skillsPage.scopeNotFound") }}</h2>
         </div>
         <div class="card__body stack--tight">
           <p class="form-error" role="alert">
-            {{ notFound ? "This project or application skills scope does not exist." : failure }}
+            {{ notFound ? t("skills.ui.skillsPage.scopeNotFoundBody") : failure }}
           </p>
           <div class="cluster">
-            <RouterLink class="btn btn-secondary btn-sm" to="/skills">Global skills</RouterLink>
+            <RouterLink class="btn btn-secondary btn-sm" to="/skills">
+              {{ t("skills.ui.globalSkills") }}
+            </RouterLink>
           </div>
         </div>
       </section>
 
       <p v-else-if="createModel === undefined" class="hint" role="status" aria-live="polite">
-        Loading skill scope…
+        {{ t("skills.ui.skillsPage.loadingScope") }}
       </p>
 
       <template v-else>
         <SkillsScopeNav :model="createModel.scope" />
         <div class="cluster section">
-          <span class="badge badge-info">Draft</span>
+          <span class="badge badge-info">{{ t("skills.workspace.draft") }}</span>
           <SmartLink class="small" :to="createModel.repository.contextPage">
             {{ createModel.repository.labels.backToSkills }}
           </SmartLink>
@@ -782,7 +807,11 @@ function discardCreate(): void {
         >
           <div class="skill-editbar" data-skill-editbar>
             <p class="hint" data-skill-status role="status">
-              {{ submitting ? "Creating…" : "Not saved yet" }}
+              {{
+                submitting
+                  ? t("skills.ui.skillsPage.creating")
+                  : t("skills.ui.skillsPage.notSavedYet")
+              }}
             </p>
             <button
               class="btn btn-primary"
@@ -792,7 +821,7 @@ function discardCreate(): void {
               data-skill-save
               :disabled="submitting"
             >
-              Create skill
+              {{ t("skills.workspace.form.createSave") }}
             </button>
             <button
               class="btn btn-ghost"
@@ -801,7 +830,7 @@ function discardCreate(): void {
               :disabled="submitting"
               @click="discardCreate"
             >
-              Discard
+              {{ t("skills.workspace.form.createDiscard") }}
             </button>
           </div>
 
@@ -829,12 +858,16 @@ function discardCreate(): void {
       <section v-if="failed && view === undefined" class="card">
         <div class="card__head">
           <h2 class="card__title">
-            {{ notFound ? "Skills scope not found" : "Skills could not be loaded" }}
+            {{
+              notFound
+                ? t("skills.ui.skillsPage.scopeNotFound")
+                : t("skills.ui.skillsPage.couldNotLoad")
+            }}
           </h2>
         </div>
         <div class="card__body stack--tight">
           <p class="form-error" role="alert">
-            {{ notFound ? "This project or application skills scope does not exist." : failure }}
+            {{ notFound ? t("skills.ui.skillsPage.scopeNotFoundBody") : failure }}
           </p>
           <div class="cluster">
             <button
@@ -843,15 +876,17 @@ function discardCreate(): void {
               type="button"
               @click="inventoryQuery.refetch()"
             >
-              <AppIcon name="refresh" />Retry
+              <AppIcon name="refresh" />{{ t("common.retry") }}
             </button>
-            <RouterLink class="btn btn-secondary btn-sm" to="/skills">Global skills</RouterLink>
+            <RouterLink class="btn btn-secondary btn-sm" to="/skills">
+              {{ t("skills.ui.globalSkills") }}
+            </RouterLink>
           </div>
         </div>
       </section>
 
       <p v-else-if="view === undefined" class="hint" role="status" aria-live="polite">
-        Loading skills…
+        {{ t("skills.ui.skillsPage.loadingSkills") }}
       </p>
 
       <template v-else>
@@ -862,8 +897,14 @@ function discardCreate(): void {
         >
           <div class="skills-main">
             <div class="toolbar skill-toolbar skills-toolbar" data-skill-inventory-toolbar>
-              <form class="skills-search" aria-label="Search skills" @submit.prevent="submitSearch">
-                <label class="sr-only" for="skill-search">Search skills</label>
+              <form
+                class="skills-search"
+                :aria-label="t('skills.ui.skillsPage.search')"
+                @submit.prevent="submitSearch"
+              >
+                <label class="sr-only" for="skill-search">
+                  {{ t("skills.ui.skillsPage.search") }}
+                </label>
                 <input
                   v-if="view.search.hiddenFilter !== null"
                   type="hidden"
@@ -879,7 +920,7 @@ function discardCreate(): void {
                     class="input skills-search__input"
                     type="search"
                     name="q"
-                    placeholder="Search skills"
+                    :placeholder="t('skills.ui.skillsPage.search')"
                     autocomplete="off"
                     @keydown.escape.prevent="clearSearch"
                   >
@@ -887,19 +928,19 @@ function discardCreate(): void {
                     v-if="searchInput.length > 0"
                     class="btn btn-ghost btn-icon btn-sm skills-search__clear"
                     type="button"
-                    aria-label="Clear search"
+                    :aria-label="t('skills.inventory.empty.clearSearch')"
                     @click="clearSearch"
                   >
                     <AppIcon name="x" />
                   </button>
                 </span>
                 <button class="btn btn-secondary" type="submit">
-                  <AppIcon name="search" />Search
+                  <AppIcon name="search" />{{ t("skills.ui.skillsPage.searchSubmit") }}
                 </button>
               </form>
 
               <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: the filter strip scrolls horizontally and is keyboard-scrollable -->
-              <section class="segmented skills-filters" aria-label="Filter skills" tabindex="0">
+              <section class="segmented skills-filters" :aria-label="filtersLabel" tabindex="0">
                 <SmartLink
                   v-for="entry in view.filters"
                   :key="entry.value"
@@ -922,14 +963,17 @@ function discardCreate(): void {
                   @change="changeTarget"
                   @retry="targetsQuery.refetch()"
                 />
-                <section class="segmented skills-density" aria-label="Skill density">
+                <section
+                  class="segmented skills-density"
+                  :aria-label="t('skills.ui.skillsPage.densityAria')"
+                >
                   <button
                     class="segmented__item"
                     type="button"
                     :aria-pressed="density === 'cards'"
                     @click="density = 'cards'"
                   >
-                    Cards
+                    {{ t("skills.ui.skillsPage.densityCards") }}
                   </button>
                   <button
                     class="segmented__item"
@@ -937,7 +981,7 @@ function discardCreate(): void {
                     :aria-pressed="density === 'list'"
                     @click="density = 'list'"
                   >
-                    List
+                    {{ t("skills.ui.skillsPage.densityList") }}
                   </button>
                 </section>
               </div>
@@ -947,11 +991,13 @@ function discardCreate(): void {
               v-if="view.attention.count > 0 || inventoryFilter === 'attention'"
               class="skills-attention"
               :data-active="view.attention.active ? 'true' : 'false'"
-              aria-label="Needs attention"
+              :aria-label="t('skills.ui.skillsPage.needsAttention')"
             >
               <div class="skills-attention__lead">
                 <AppIcon name="alert-triangle" class="skills-attention__glyph" />
-                <span class="skills-attention__title">Needs attention</span>
+                <span class="skills-attention__title">
+                  {{ t("skills.ui.skillsPage.needsAttention") }}
+                </span>
                 <span class="badge badge-warning">{{ view.attention.count }}</span>
               </div>
               <ul v-if="view.attention.items.length > 0" class="skills-attention__items">
@@ -966,24 +1012,29 @@ function discardCreate(): void {
                 </li>
               </ul>
               <span v-if="view.attention.omitted > 0" class="hint skills-attention__more">
-                +{{ view.attention.omitted }}
-                more
+                {{ t("skills.ui.skillsPage.moreOmitted", { count: view.attention.omitted }) }}
               </span>
               <div class="skills-attention__actions">
                 <template v-if="view.attention.active">
-                  <span class="small">Showing only</span>
+                  <span class="small">{{ t("skills.ui.skillsPage.showingOnly") }}</span>
                   <SmartLink class="btn btn-ghost btn-sm" :to="view.attention.clearHref">
-                    Clear
+                    {{ t("skills.ui.skillsPage.clear") }}
                   </SmartLink>
                 </template>
                 <SmartLink v-else class="btn btn-secondary btn-sm" :to="view.attention.href">
-                  Show only
+                  {{ t("skills.ui.skillsPage.showOnly") }}
                 </SmartLink>
               </div>
             </section>
 
             <p class="hint" data-skill-count>
-              {{ view.matchedCount }} of {{ view.allCount }} skills at this scope
+              {{
+                t(
+                  "skills.ui.skillsPage.scopeCount",
+                  { matched: view.matchedCount, total: view.allCount },
+                  view.allCount,
+                )
+              }}
             </p>
 
             <div v-if="view.empty !== null" class="empty-state">
@@ -1006,7 +1057,7 @@ function discardCreate(): void {
               <template v-if="density === 'cards'">
                 <section v-for="group in groupedRows" :key="group.key" class="skills-group">
                   <header class="skills-group__head">
-                    <h2 class="skills-group__title">{{ group.heading }}</h2>
+                    <h2 class="skills-group__title">{{ t(group.headingKey) }}</h2>
                     <span class="badge">{{ group.rows.length }}</span>
                   </header>
                   <div class="skills-cards">
@@ -1043,8 +1094,12 @@ function discardCreate(): void {
                         <span class="badge">{{ rowOrigin(row).badge }}</span>
                         <span class="small skill-card__origin">{{ rowOrigin(row).text }}</span>
                         <span class="small skill-card__files mono">
-                          {{ row.fileCount }}
-                          files · {{ row.references }} refs
+                          {{
+                            t("skills.ui.skillsPage.filesRefs", {
+                              files: row.fileCount,
+                              refs: row.references,
+                            })
+                          }}
                         </span>
                         <span class="small skill-card__updated" :title="row.updatedAt">
                           {{ row.updatedLabel }}
@@ -1058,15 +1113,15 @@ function discardCreate(): void {
 
               <div v-else class="skills-list">
                 <div class="skills-list__head" aria-hidden="true">
-                  <span>State</span>
-                  <span>Skill</span>
-                  <span>Origin</span>
-                  <span>Files/Refs</span>
-                  <span>Updated</span>
+                  <span>{{ t("skills.ui.skillsPage.listState") }}</span>
+                  <span>{{ t("skills.ui.skillsPage.listSkill") }}</span>
+                  <span>{{ t("skills.ui.skillsPage.listOrigin") }}</span>
+                  <span>{{ t("skills.ui.skillsPage.listFilesRefs") }}</span>
+                  <span>{{ t("skills.ui.skillsPage.listUpdated") }}</span>
                 </div>
                 <section v-for="group in groupedRows" :key="group.key" class="skills-group">
                   <header class="skills-group__head">
-                    <h2 class="skills-group__title">{{ group.heading }}</h2>
+                    <h2 class="skills-group__title">{{ t(group.headingKey) }}</h2>
                     <span class="badge">{{ group.rows.length }}</span>
                   </header>
                   <button
@@ -1117,40 +1172,40 @@ function discardCreate(): void {
             </div>
           </div>
 
-          <aside class="skills-rail" aria-label="Skills information">
+          <aside class="skills-rail" :aria-label="t('skills.ui.skillsPage.railAria')">
             <div class="skills-rail__head">
-              <h2 class="skills-rail__title">Overview</h2>
+              <h2 class="skills-rail__title">{{ t("skills.ui.skillsPage.overview") }}</h2>
               <button
                 class="btn btn-ghost btn-sm"
                 type="button"
                 :aria-expanded="railCollapsed ? 'false' : 'true'"
                 @click="railCollapsed = !railCollapsed"
               >
-                {{ railCollapsed ? "Show" : "Hide" }}
+                {{
+                  railCollapsed ? t("skills.ui.skillsPage.show") : t("skills.ui.skillsPage.hide")
+                }}
               </button>
             </div>
 
             <div v-if="!railCollapsed" class="skills-rail__body rail-stack">
               <section class="card">
                 <div class="card__head">
-                  <h3 class="card__title">Scope &amp; inheritance</h3>
+                  <h3 class="card__title">{{ t("skills.ui.skillsPage.scopeInheritance") }}</h3>
                 </div>
                 <div class="card__body stack--tight">
                   <p class="small">
-                    Skills resolve global → project → application. The narrowest row wins by name; a
-                    disabled row hides wider skills without deleting them.
+                    {{ t("skills.ui.skillsPage.scopeInheritanceBody") }}
                   </p>
                   <p class="hint">
-                    Repository and plugin skills are outside this hierarchy and may shadow a
-                    same-named managed skill.
+                    {{ t("skills.ui.skillsPage.repoPluginBody") }}
                   </p>
-                  <p class="hint">Collisions are reported on an application's Skills page.</p>
+                  <p class="hint">{{ t("skills.ui.skillsPage.collisionsReported") }}</p>
                 </div>
               </section>
 
               <section v-if="view.warnings.length > 0 || view.truncated !== null" class="card">
                 <div class="card__head">
-                  <h3 class="card__title">Skill root warnings</h3>
+                  <h3 class="card__title">{{ t("skills.ui.skillsPage.rootWarnings") }}</h3>
                   <span class="badge">{{ view.warnings.length }}</span>
                 </div>
                 <div class="card__body stack--tight">
@@ -1163,42 +1218,58 @@ function discardCreate(): void {
                     <AppIcon name="alert-triangle" />{{ warning.text }}
                   </p>
                   <p v-if="view.truncated !== null" class="hint">
-                    {{ view.truncated }} more collision warnings omitted.
+                    {{ t("skills.ui.skillsPage.truncatedWarnings", { count: view.truncated }) }}
                   </p>
                 </div>
               </section>
 
               <section class="card">
                 <div class="card__head">
-                  <h3 class="card__title">Summary</h3>
+                  <h3 class="card__title">{{ t("skills.ui.summary") }}</h3>
                 </div>
                 <div class="card__body stack--tight">
                   <p class="mono">
-                    {{ view.counts.enabled }} enabled · {{ view.counts.inherited }} inherited
+                    {{
+                      t("skills.ui.skillsPage.summaryEnabledInherited", {
+                        enabled: view.counts.enabled,
+                        inherited: view.counts.inherited,
+                      })
+                    }}
                   </p>
                   <p class="mono">
-                    {{ view.counts.disabled }} disabled · {{ view.counts.invalid }} invalid
+                    {{
+                      t("skills.ui.skillsPage.summaryDisabledInvalid", {
+                        disabled: view.counts.disabled,
+                        invalid: view.counts.invalid,
+                      })
+                    }}
                   </p>
-                  <p class="mono">{{ view.counts.external }} external · not counted as inherited</p>
+                  <p class="mono">
+                    {{
+                      t("skills.ui.skillsPage.summaryExternal", {
+                        count: view.counts.external,
+                      })
+                    }}
+                  </p>
                   <p class="hint">
-                    Counts are Hanse-effective at this scope, not every skill on disk.
+                    {{ t("skills.ui.skillsPage.countsHint") }}
                   </p>
                 </div>
               </section>
 
               <section v-if="view.pending.length > 0" class="card" data-skill-restart-rail>
                 <div class="card__head">
-                  <h3 class="card__title">Restart required</h3>
+                  <h3 class="card__title">{{ t("skills.ui.restartRequired") }}</h3>
                   <span class="badge">{{ view.pending.length }}</span>
                 </div>
                 <div class="card__body stack--tight">
                   <p class="hint">
-                    Skills changed. A restart applies the effective set; it is never automatic.
+                    {{ t("skills.ui.skillsPage.restartHint") }}
                   </p>
                   <div v-for="entry in view.pending" :key="entry.appKey" class="cluster">
                     <SmartLink class="small" :to="entry.href">{{ entry.appKey }}</SmartLink>
                     <span class="status" data-state="awaiting_approval">
-                      <AppIcon name="stamp" />Restart required
+                      <AppIcon name="stamp" />{{ t("skills.ui.restartRequired") }}
                     </span>
                   </div>
                 </div>

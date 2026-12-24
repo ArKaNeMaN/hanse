@@ -2,10 +2,11 @@
 /** Full-width notice break row (agent restart/resume/interruption). */
 import { computed } from "vue";
 import { noticeLabel } from "../../../assets/chat-core.js";
+import { translate } from "../../i18n/index.js";
 import type { NoticeView } from "../../stores/chat-feed.js";
 
 const props = defineProps<{ notice: NoticeView }>();
-const label = computed(() => noticeLabel(props.notice));
+const label = computed(() => noticeLabel(props.notice, translate));
 </script>
 
 <template>

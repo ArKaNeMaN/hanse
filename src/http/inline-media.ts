@@ -17,6 +17,7 @@ import {
 } from "../opencode/client.js";
 import { findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
+import { httpTranslator, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest } from "./handler.js";
 
 const ROUTE =
@@ -49,8 +50,11 @@ function json(
   response.end(JSON.stringify(body));
 }
 
-function notFound(response: ServerResponse): void {
-  json(response, 404, { error: "inline media not found", code: "inline_media_not_found" });
+function notFound(response: ServerResponse, tr: ServerTranslator): void {
+  json(response, 404, {
+    error: tr("errors.media.inlineNotFound"),
+    code: "inline_media_not_found",
+  });
 }
 
 function projectParam(request: HttpRequest): string | undefined {
@@ -76,24 +80,24 @@ interface Failure {
 }
 
 /** Map a message-read failure without ever exposing the upstream body. */
-function messageReadFailure(error: unknown): Failure {
+function messageReadFailure(error: unknown, tr: ServerTranslator): Failure {
   if (error instanceof OpencodeHttpError) {
     if (error.code === "messages_too_large") {
       return {
         status: 413,
         code: "inline_media_too_large",
-        message: "inline media message exceeds the read cap",
+        message: tr("errors.media.inlineReadCap"),
       };
     }
     if (error.status === 404 || error.status === 410) {
       return {
         status: 404,
         code: "inline_media_not_found",
-        message: "inline media not found",
+        message: tr("errors.media.inlineNotFound"),
       };
     }
   }
-  return { status: 502, code: "agent_unavailable", message: "agent is unavailable" };
+  return { status: 502, code: "agent_unavailable", message: tr("errors.api.agentUnavailable") };
 }
 
 /**
@@ -106,9 +110,10 @@ export async function handleInlineMediaDownload(
   response: ServerResponse,
   url: URL,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const match = ROUTE.exec(url.pathname);
   if (match === null) {
-    json(response, 404, { error: "not found" });
+    json(response, 404, { error: tr("errors.api.notFound") });
     return;
   }
   const httpRequest: HttpRequest = {
@@ -123,43 +128,46 @@ export async function handleInlineMediaDownload(
   };
   const project = projectParam(httpRequest);
   if (project === undefined) {
-    json(response, 400, { error: "project is required", code: "project_required" });
+    json(response, 400, { error: tr("errors.api.projectRequired"), code: "project_required" });
     return;
   }
   const principal = principalFrom(deps, httpRequest);
   if (principal === undefined) {
-    json(response, 401, { error: "sign in required", code: "sign_in_required" });
+    json(response, 401, {
+      error: tr("errors.api.signInRequired"),
+      code: "sign_in_required",
+    });
     return;
   }
   if (principal.kind !== "human") {
     json(response, 403, {
-      error: "only a human principal may read inline media",
+      error: tr("errors.media.humanOnlyInline"),
       code: "human_only",
     });
     return;
   }
   const found = findApp(deps, project, decode(match[1] ?? ""));
   if (found === undefined) {
-    notFound(response);
+    notFound(response, tr);
     return;
   }
   if (found.app.deleting === true || found.project.deleting === true) {
     json(response, 409, {
-      error: "application is pending deletion",
+      error: tr("errors.api.applicationDeletionPending"),
       code: "deletion_pending",
     });
     return;
   }
   const endpoint = deps.manager?.endpointFor?.(found.app.id);
   if (endpoint === undefined) {
-    json(response, 503, { error: "agent is stopped", code: "agent_stopped" });
+    json(response, 503, { error: tr("errors.api.agentStopped"), code: "agent_stopped" });
     return;
   }
   const sessionID = decode(match[2] ?? "");
   const messageID = decode(match[3] ?? "");
   const partID = decode(match[4] ?? "");
   if (readDeliveryByPartId(deps.db, found.app.id, partID) !== undefined) {
-    notFound(response);
+    notFound(response, tr);
     return;
   }
   const release = await historyReadBudget.acquire(
@@ -170,7 +178,7 @@ export async function handleInlineMediaDownload(
     json(
       response,
       503,
-      { error: "inline media is busy", code: "inline_busy" },
+      { error: tr("errors.media.inlineBusy"), code: "inline_busy" },
       { "retry-after": "1" },
     );
     return;
@@ -184,30 +192,30 @@ export async function handleInlineMediaDownload(
         overflowCode: "messages_too_large",
       });
     } catch (error) {
-      const failure = messageReadFailure(error);
+      const failure = messageReadFailure(error, tr);
       json(response, failure.status, { error: failure.message, code: failure.code });
       return;
     }
     const part = findPart(message.parts, partID);
     if (part === undefined || part.type !== "file") {
-      notFound(response);
+      notFound(response, tr);
       return;
     }
     if (
       (part.sessionID !== undefined && part.sessionID !== sessionID) ||
       (part.messageID !== undefined && part.messageID !== messageID)
     ) {
-      notFound(response);
+      notFound(response, tr);
       return;
     }
     const parsed = parseInlineDataUrl(part.url);
     if (parsed === null) {
-      notFound(response);
+      notFound(response, tr);
       return;
     }
     if (parsed.size > INLINE_MAX_BYTES) {
       json(response, 413, {
-        error: "inline media is too large",
+        error: tr("errors.media.inlineTooLarge"),
         code: "inline_media_too_large",
       });
       return;
@@ -219,7 +227,7 @@ export async function handleInlineMediaDownload(
     const sniffed = sniffMime(bytes.subarray(0, 512), filename);
     if (!isInlineSafeMime(sniffed.mime) || sniffed.kind !== "image") {
       json(response, 415, {
-        error: "inline media type is not supported",
+        error: tr("errors.media.inlineUnsupported"),
         code: "inline_media_unsupported",
       });
       return;

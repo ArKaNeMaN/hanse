@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
 import AppIcon from "../components/AppIcon.vue";
 import SettingsConfirmDialog from "../components/SettingsConfirmDialog.vue";
 import SettingsGitSection from "../components/SettingsGitSection.vue";
+import SettingsInterfaceSection from "../components/SettingsInterfaceSection.vue";
 import SettingsModelProviderSection from "../components/SettingsModelProviderSection.vue";
 import SettingsProviderSection from "../components/SettingsProviderSection.vue";
 import SettingsRestartSection from "../components/SettingsRestartSection.vue";
@@ -41,6 +43,7 @@ const props = defineProps<{ boot: BootPayload }>();
 const route = useRoute();
 const router = useRouter();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 useWorkspaceShell("page--settings-console");
 
@@ -145,7 +148,7 @@ const scopeSelectOptions = computed<readonly SelectorOption[]>(() =>
   (view.value?.scope.projects ?? []).flatMap((project) => [
     {
       value: project.href,
-      label: `${project.label} (project)`,
+      label: t("settings.page.scopeOptionProject", { project: project.label }),
       group: project.label,
       icon: "folder",
       keywords: `${project.projectId} ${project.label}`,
@@ -193,26 +196,47 @@ const scopeChain = computed(() => {
         : ["global", "project", "app"];
   return scopes.map((scope) => ({
     scope,
-    label: view.value?.labels.nav.scopes[scope] ?? scope,
+    label:
+      view.value?.labels.nav.scopes[scope] ??
+      t(
+        scope === "global"
+          ? "settings.scope.global"
+          : scope === "project"
+            ? "settings.scope.project"
+            : "settings.scope.app",
+      ),
     count: counts.value?.[scope] ?? null,
     current: scope === current,
   }));
 });
 
 function sectionLabel(id: SettingsSectionId): string {
-  return view.value?.labels.sections[id] ?? id;
+  const labels = view.value?.labels.sections as Record<string, string | undefined> | undefined;
+  if (id === "interface") {
+    return t("settings.interface.title");
+  }
+  return labels?.[id] ?? id;
 }
 
 function sectionDescription(id: SettingsSectionId): string {
-  return SETTINGS_SECTIONS.find((entry) => entry.id === id)?.description ?? "";
+  const entry = SETTINGS_SECTIONS.find((candidate) => candidate.id === id);
+  return entry === undefined ? "" : t(entry.description);
 }
+
+const visibleSections = computed(() =>
+  SETTINGS_SECTIONS.filter(
+    (entry) =>
+      entry.id !== "interface" ||
+      (view.value?.scope.scope === "global" && view.value.interface !== undefined),
+  ),
+);
 
 function paneSummary(id: SettingsSectionId): string {
   return summaries.value?.[id] ?? "";
 }
 
 function countLabel(count: number): string {
-  return count === 1 ? "value" : "values";
+  return t("settings.page.countValues", { count }, count);
 }
 
 function scrollActiveRail(): void {
@@ -317,19 +341,22 @@ async function mutateRow(
     });
     pendingClear.value = null;
     clearDirty(row);
-    toasts.push(action === "clear" ? "Setting cleared." : row.form.successNotice, "success");
+    toasts.push(
+      action === "clear" ? t("settings.notices.settingCleared") : row.form.successNotice,
+      "success",
+    );
     await refreshChromeAndProps().catch((error: unknown) => {
       const message =
         error instanceof ApiError || error instanceof Error
           ? error.message
-          : "The page could not be refreshed after saving.";
+          : t("settings.page.refreshError");
       toasts.push(message, "error");
     });
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not save the setting.";
+        : t("settings.page.saveError");
     toasts.push(message, "error");
   } finally {
     busyRow.value = null;
@@ -342,7 +369,7 @@ function onSectionChanged(message: string): void {
     const failure =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "The page could not be refreshed after saving.";
+        : t("settings.page.refreshError");
     toasts.push(failure, "error");
   });
 }
@@ -391,41 +418,45 @@ watch(
 <template>
   <header class="page-header">
     <div class="page-header__main">
-      <p class="overline">Settings</p>
-      <h1 class="page-title">{{ view?.scope.title ?? "Settings" }}</h1>
-      <p class="page-description">{{ view?.scope.description ?? "Coordinator settings." }}</p>
+      <p class="overline">{{ t("settings.page.overline") }}</p>
+      <h1 class="page-title">{{ view?.scope.title ?? t("settings.page.title") }}</h1>
+      <p class="page-description">
+        {{ view?.scope.description ?? t("settings.page.descriptionFallback") }}
+      </p>
       <div
         v-if="view !== undefined && (dirtyRows.size > 0 || (loading && !visibilityRefreshing))"
         class="page-meta"
       >
-        <span v-if="dirtyRows.size > 0" class="mono" role="status">Unsaved changes</span>
+        <span v-if="dirtyRows.size > 0" class="mono" role="status">
+          {{ t("settings.page.unsavedChanges") }}
+        </span>
         <span v-if="loading && !visibilityRefreshing" class="mono" role="status" aria-live="polite">
-          Updating settings…
+          {{ t("settings.page.updating") }}
         </span>
       </div>
     </div>
     <div class="page-header__actions">
       <button class="btn btn-secondary" type="button" @click="refreshPage">
-        <AppIcon name="refresh" />Refresh
+        <AppIcon name="refresh" />{{ t("settings.page.refresh") }}
       </button>
       <SmartLink v-if="view !== undefined" class="btn btn-secondary" :to="view.scope.skillsHref">
-        Skills
+        {{ t("settings.page.skills") }}
       </SmartLink>
     </div>
 
     <div v-if="view !== undefined" class="settings-scope">
       <div class="settings-scope__picker">
-        <span class="overline">Scope</span>
+        <span class="overline">{{ t("settings.page.scope") }}</span>
         <span v-if="view.scope.scope === 'global'" class="settings-scope__global">
-          All projects and applications
+          {{ t("settings.page.allProjectsAndApps") }}
         </span>
         <form v-else class="settings-scope__target" @submit.prevent>
-          <label class="sr-only" for="settings-target">Scope target</label>
+          <label class="sr-only" for="settings-target">{{ t("settings.page.scopeTarget") }}</label>
           <TargetSelector
             id="settings-target"
             :options="scopeSelectOptions"
             :value="targetValue"
-            placeholder="Choose a project or application…"
+            :placeholder="t('settings.page.chooseTarget')"
             size="sm"
             full-width
             @select="navigateTarget"
@@ -485,12 +516,12 @@ watch(
     >
       <div class="card__head">
         <h2 class="card__title" id="settings-error-title">
-          {{ notFound ? "Settings not found" : "Settings could not be loaded" }}
+          {{ notFound ? t("settings.page.notFoundTitle") : t("settings.page.loadFailedTitle") }}
         </h2>
       </div>
       <div class="card__body stack--tight">
         <p class="form-error" role="alert">
-          {{ notFound ? "This project or application settings scope does not exist." : failure }}
+          {{ notFound ? t("settings.page.notFoundBody") : failure }}
         </p>
         <div class="cluster">
           <button
@@ -499,66 +530,68 @@ watch(
             type="button"
             @click="settingsQuery.refetch()"
           >
-            <AppIcon name="refresh" />Retry
+            <AppIcon name="refresh" />{{ t("settings.page.retry") }}
           </button>
-          <RouterLink class="btn btn-secondary btn-sm" to="/settings">Global settings</RouterLink>
+          <RouterLink class="btn btn-secondary btn-sm" to="/settings">
+            {{ t("settings.page.globalSettings") }}
+          </RouterLink>
         </div>
       </div>
     </section>
 
     <p v-else-if="view === undefined" class="hint" role="status" aria-live="polite">
-      Loading settings…
+      {{ t("settings.page.loading") }}
     </p>
 
     <template v-else>
       <section
         v-if="summary !== undefined"
         class="watch-strip watch-strip--4 settings-summary"
-        aria-label="Resolved at this scope"
+        :aria-label="t('settings.page.resolvedAtScope')"
       >
         <div class="watch">
           <span class="watch__value">{{ summary.setHere }}</span>
-          <span class="watch__label">set here</span>
+          <span class="watch__label">{{ t("settings.page.setHere") }}</span>
         </div>
         <div class="watch">
           <span class="watch__value">{{ summary.inherited }}</span>
-          <span class="watch__label">inherited</span>
+          <span class="watch__label">{{ t("settings.page.inherited") }}</span>
         </div>
         <div class="watch">
           <span class="watch__value">{{ summary.attention }}</span>
           <span v-if="summary.attention > 0" class="settings-summary__flag" aria-hidden="true">
             <AppIcon name="alert-triangle" />
           </span>
-          <span class="watch__label">needs attention</span>
+          <span class="watch__label">{{ t("settings.page.needsAttention") }}</span>
           <button
             v-if="summary.attention > 0"
             class="settings-summary__review"
             type="button"
             @click="selectSection(attentionTarget)"
           >
-            Review
+            {{ t("settings.page.review") }}
           </button>
         </div>
         <div class="watch">
           <span class="watch__value">{{ summary.restartPending }}</span>
-          <span class="watch__label">restart pending</span>
+          <span class="watch__label">{{ t("settings.page.restartPending") }}</span>
           <button
             v-if="summary.restartPending > 0"
             class="settings-summary__review"
             type="button"
             @click="selectSection('restart')"
           >
-            Review
+            {{ t("settings.page.review") }}
           </button>
         </div>
       </section>
 
       <div class="settings-console">
-        <aside class="settings-console__rail" aria-label="Settings sections">
+        <aside class="settings-console__rail" :aria-label="view.labels.nav.sectionsLabel">
           <nav class="settings-console__rail-nav" :aria-label="view.labels.nav.sectionsLabel">
-            <p class="nav-label">Sections</p>
+            <p class="nav-label">{{ t("settings.page.sectionsLabel") }}</p>
             <button
-              v-for="entry in SETTINGS_SECTIONS"
+              v-for="entry in visibleSections"
               :key="entry.id"
               class="settings-console__rail-item"
               :class="{ 'is-current': activeSection === entry.id }"
@@ -575,19 +608,55 @@ watch(
               <AppIcon name="check" class-name="settings-console__rail-mark" />
             </button>
           </nav>
-          <section class="settings-console__legend" aria-label="Scope trace legend">
-            <p class="settings-console__legend-title">Scope trace</p>
-            <p class="settings-console__legend-keys">G Global · P Project · A Application</p>
+          <section
+            class="settings-console__legend"
+            :aria-label="t('settings.page.scopeTraceLegend')"
+          >
+            <p class="settings-console__legend-title">{{ t("settings.page.scopeTrace") }}</p>
+            <p class="settings-console__legend-keys">{{ t("settings.page.legendKeys") }}</p>
             <ul class="settings-console__legend-list">
-              <li><span class="trace-step is-set" aria-hidden="true">G</span> set</li>
-              <li><span class="trace-step" aria-hidden="true">G</span> not set</li>
-              <li><span class="trace-step is-win" aria-hidden="true">A</span> winning scope</li>
-              <li><span class="trace-step is-cleared" aria-hidden="true">P</span> cleared</li>
+              <li>
+                <span class="trace-step is-set" aria-hidden="true">G</span>
+                {{ t("settings.page.legendSet") }}
+              </li>
+              <li>
+                <span class="trace-step" aria-hidden="true">G</span>
+                {{ t("settings.page.legendNotSet") }}
+              </li>
+              <li>
+                <span class="trace-step is-win" aria-hidden="true">A</span>
+                {{ t("settings.page.legendWinning") }}
+              </li>
+              <li>
+                <span class="trace-step is-cleared" aria-hidden="true">P</span>
+                {{ t("settings.page.legendCleared") }}
+              </li>
             </ul>
           </section>
         </aside>
 
         <div class="settings-console__panes">
+          <section
+            v-if="view.interface !== undefined && view.scope.scope === 'global'"
+            class="settings-pane"
+            id="settings-interface"
+            :hidden="activeSection !== 'interface'"
+            aria-labelledby="settings-interface-title"
+          >
+            <header class="settings-pane__head">
+              <div class="settings-pane__title-row">
+                <h2 class="settings-pane__title" id="settings-interface-title">
+                  {{ sectionLabel("interface") }}
+                </h2>
+                <span class="badge">{{ paneSummary("interface") }}</span>
+              </div>
+              <p class="settings-pane__desc">{{ sectionDescription("interface") }}</p>
+            </header>
+            <div class="settings-pane__body">
+              <SettingsInterfaceSection :settings="view.interface" />
+            </div>
+          </section>
+
           <section
             class="settings-pane"
             id="settings-agent"
@@ -813,11 +882,11 @@ watch(
                 aria-labelledby="settings-sources-global-title"
               >
                 <p class="settings-warning__title" id="settings-sources-global-title">
-                  <AppIcon name="external" />Skill sources are global
+                  <AppIcon name="external" />{{ t("settings.page.sourcesGlobalTitle") }}
                 </p>
-                <p class="hint">Manage the source registry in Global settings.</p>
+                <p class="hint">{{ t("settings.page.sourcesGlobalHint") }}</p>
                 <SmartLink class="btn btn-secondary btn-sm" to="/settings#settings-sources">
-                  Manage in Global settings
+                  {{ t("settings.page.manageInGlobal") }}
                 </SmartLink>
               </section>
             </div>
@@ -868,9 +937,9 @@ watch(
 
     <SettingsConfirmDialog
       :open="pendingClear !== null"
-      :title="view?.dialogs.clear.title ?? 'Clear setting at this scope?'"
+      :title="view?.dialogs.clear.title ?? t('settings.labels.actions.clearTitle')"
       :body="view?.dialogs.clear.body ?? ''"
-      :submit-label="view?.dialogs.clear.submit ?? 'Clear setting'"
+      :submit-label="view?.dialogs.clear.submit ?? t('settings.labels.actions.clearConfirm')"
       :busy="busyRow !== null"
       @confirm="confirmClearRow"
       @cancel="pendingClear = null"

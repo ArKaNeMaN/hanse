@@ -5,6 +5,11 @@
  * jsdom until the Vue components replace them.
  */
 
+import { config } from "@vue/test-utils";
+import { i18n } from "../../ui/i18n/index.js";
+
+config.global.plugins = [i18n];
+
 if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
   window.matchMedia = (query: string): MediaQueryList =>
     ({

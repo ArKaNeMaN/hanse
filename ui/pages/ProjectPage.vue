@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { ApiError, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
@@ -21,6 +22,7 @@ import { replyPill, runtimePill, statusPill } from "../status.js";
 
 const props = defineProps<{ boot: BootPayload }>();
 const route = useRoute();
+const { t } = useI18n({ useScope: "global" });
 
 const projectId = computed(() => {
   const raw = route.params.id;
@@ -62,11 +64,11 @@ const notFound = computed(() => {
 const failure = computed(() => {
   const error = projectQuery.error.value;
   if (notFound.value) {
-    return "This project no longer exists. It may have been deleted or renamed.";
+    return t("project.page.errors.notFound");
   }
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load this project.";
+    : t("project.page.errors.load");
 });
 
 const masterSummary = computed(() =>
@@ -98,10 +100,6 @@ const deleteDialog = ref<InstanceType<typeof ProjectDeleteDialog> | null>(null);
 const reviewDialog = ref<InstanceType<typeof HandoffReviewDialog> | null>(null);
 const reviewHandoff = ref<ProjectHandoff | null>(null);
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
 async function openReview(id: string): Promise<void> {
   const handoff = view.value?.handoffs.find((candidate) => candidate.id === id);
   if (handoff === undefined) return;
@@ -120,22 +118,24 @@ async function refreshProject(): Promise<void> {
   <template v-if="failed">
     <header class="page-header">
       <div class="page-header__main">
-        <p class="overline">Project</p>
-        <h1 class="page-title">Project</h1>
+        <p class="overline">{{ t("project.page.overline") }}</p>
+        <h1 class="page-title">{{ t("project.page.title") }}</h1>
       </div>
     </header>
     <div class="page__body">
       <section class="card" aria-labelledby="project-error-title">
         <div class="card__head">
           <h2 class="card__title" id="project-error-title">
-            {{ notFound ? "Project not found" : "Project could not be loaded" }}
+            {{
+              notFound ? t("project.page.errors.notFoundTitle") : t("project.page.errors.loadTitle")
+            }}
           </h2>
         </div>
         <div class="card__body stack--tight">
           <p class="form-error" role="alert">{{ failure }}</p>
           <div class="cluster">
             <button class="btn btn-secondary btn-sm" type="button" @click="projectQuery.refetch()">
-              <AppIcon name="refresh" />Retry
+              <AppIcon name="refresh" />{{ t("common.retry") }}
             </button>
           </div>
         </div>
@@ -146,22 +146,22 @@ async function refreshProject(): Promise<void> {
   <template v-else-if="view === undefined">
     <header class="page-header">
       <div class="page-header__main">
-        <p class="overline">Project</p>
-        <h1 class="page-title">Project</h1>
+        <p class="overline">{{ t("project.page.overline") }}</p>
+        <h1 class="page-title">{{ t("project.page.title") }}</h1>
       </div>
     </header>
     <div class="page__body">
-      <p class="hint" role="status" aria-live="polite">Loading project…</p>
+      <p class="hint" role="status" aria-live="polite">{{ t("project.page.loading") }}</p>
     </div>
   </template>
 
   <template v-else-if="masterSummary !== null">
     <header class="page-header">
       <div class="page-header__main">
-        <p class="overline">Master</p>
-        <h1 class="page-title">Hanse master</h1>
+        <p class="overline">{{ t("project.master.overline") }}</p>
+        <h1 class="page-title">{{ t("project.master.title") }}</h1>
         <p class="page-description">
-          Built-in assistant that configures and operates this Hanse instance.
+          {{ t("project.master.description") }}
         </p>
         <div class="page-meta">
           <span class="mono">{{ masterSummary.runtime }}</span>
@@ -170,10 +170,10 @@ async function refreshProject(): Promise<void> {
       </div>
       <div class="page-header__actions">
         <a class="btn btn-primary" :href="masterSummary.chatHref">
-          <AppIcon name="message" />Open chat
+          <AppIcon name="message" />{{ t("project.master.openChat") }}
         </a>
         <a class="btn btn-secondary" :href="masterSummary.settingsHref">
-          <AppIcon name="settings" />Settings
+          <AppIcon name="settings" />{{ t("project.master.settings") }}
         </a>
       </div>
     </header>
@@ -184,43 +184,38 @@ async function refreshProject(): Promise<void> {
           <p class="watch__value">
             <StatusPill :pill="runtimePill(masterSummary.runtime)" />
           </p>
-          <p class="watch__label">Runtime</p>
+          <p class="watch__label">{{ t("project.master.runtimeLabel") }}</p>
         </div>
         <div class="watch">
           <p class="watch__value">{{ masterSummary.kind }}</p>
-          <p class="watch__label">Kind</p>
+          <p class="watch__label">{{ t("project.master.kindLabel") }}</p>
         </div>
       </div>
       <section class="card section" aria-labelledby="master-card-title">
         <div class="card__head">
-          <h2 class="card__title" id="master-card-title">Master agent</h2>
-          <span class="badge badge--mono">system</span>
+          <h2 class="card__title" id="master-card-title">{{ t("project.master.agentTitle") }}</h2>
+          <span class="badge badge--mono">{{ t("project.master.badge") }}</span>
         </div>
         <div class="card__body stack--tight">
           <p class="small">
-            The master runs as an isolated agent. It creates projects and applications, writes their
-            instructions, changes non-secret settings, and starts or restarts application agents
-            through its Hanse tools.
+            {{ t("project.master.paragraph1") }}
           </p>
           <p class="small">
-            Its own directory is coordinator-managed and read-only inside its container. Its
-            instructions are rewritten from the coordinator on every start.
+            {{ t("project.master.paragraph2") }}
           </p>
           <p class="small">
-            Skills can be created, inspected, updated, enabled/disabled, and overridden from the
-            master chat; deleting or renaming them stays operator-only. Provider keys, git
-            credentials, image builds, and project deletion are operator-only UI actions.
+            {{ t("project.master.paragraph3") }}
           </p>
         </div>
         <div class="card__foot">
           <a class="btn btn-secondary btn-sm" :href="masterSummary.chatHref">
-            <AppIcon name="message" />Open chat
+            <AppIcon name="message" />{{ t("project.master.openChat") }}
           </a>
           <a class="btn btn-ghost btn-sm" :href="masterSummary.settingsHref">
-            <AppIcon name="settings" />Application settings
+            <AppIcon name="settings" />{{ t("project.master.applicationSettings") }}
           </a>
           <a class="btn btn-ghost btn-sm" :href="masterSummary.skillsHref">
-            <AppIcon name="code" />Skills
+            <AppIcon name="code" />{{ t("project.master.skills") }}
           </a>
         </div>
       </section>
@@ -230,27 +225,33 @@ async function refreshProject(): Promise<void> {
   <template v-else>
     <header class="page-header">
       <div class="page-header__main">
-        <p class="overline">Project</p>
+        <p class="overline">{{ t("project.page.overline") }}</p>
         <h1 class="page-title">{{ view.project.name }}</h1>
         <p class="page-description">
-          Applications, handoff routes, and runtime state for this project.
+          {{ t("project.page.description") }}
         </p>
         <div class="page-meta">
           <span class="mono">{{ view.project.rootPath }}</span>
-          <span class="mono">base {{ view.project.baseBranch }}</span>
-          <span class="mono">{{ plural(view.apps.length, "application") }}</span>
-          <span class="mono">{{ view.counts.waiting }} waiting</span>
+          <span class="mono">{{
+            t("project.page.baseBranchMeta", { branch: view.project.baseBranch })
+          }}</span>
+          <span class="mono">{{
+            t("project.page.countApplications", { count: view.apps.length }, view.apps.length)
+          }}</span>
+          <span class="mono">{{
+            t("project.page.countWaiting", { count: view.counts.waiting }, view.counts.waiting)
+          }}</span>
         </div>
       </div>
       <div class="page-header__actions">
         <a class="btn btn-secondary" :href="view.hrefs.settings">
-          <AppIcon name="settings" />Settings
+          <AppIcon name="settings" />{{ t("project.page.settings") }}
         </a>
         <a class="btn btn-secondary" :href="view.hrefs.ide" target="_blank" rel="noreferrer">
-          <AppIcon name="external" />Open IDE
+          <AppIcon name="external" />{{ t("project.page.openIde") }}
         </a>
         <button class="btn btn-primary" type="button" @click="newHandoffDialog?.open()">
-          <AppIcon name="branch" />New handoff
+          <AppIcon name="branch" />{{ t("project.newHandoff.title") }}
         </button>
       </div>
     </header>
@@ -262,25 +263,25 @@ async function refreshProject(): Promise<void> {
         role="status"
         aria-live="polite"
       >
-        Updating project…
+        {{ t("project.page.updating") }}
       </p>
 
       <div class="watch-strip watch-strip--4">
         <div class="watch">
           <p class="watch__value">{{ view.apps.length }}</p>
-          <p class="watch__label">Applications</p>
+          <p class="watch__label">{{ t("project.page.watch.applications") }}</p>
         </div>
         <div class="watch">
           <p class="watch__value">{{ view.counts.running }}</p>
-          <p class="watch__label">Running</p>
+          <p class="watch__label">{{ t("project.page.watch.running") }}</p>
         </div>
         <div class="watch">
           <p class="watch__value">{{ view.counts.waiting }}</p>
-          <p class="watch__label">Waiting</p>
+          <p class="watch__label">{{ t("project.page.watch.waiting") }}</p>
         </div>
         <div class="watch">
           <p class="watch__value">{{ timeAgo(view.lastActivity) }}</p>
-          <p class="watch__label">Last activity</p>
+          <p class="watch__label">{{ t("project.page.watch.lastActivity") }}</p>
         </div>
       </div>
 
@@ -288,11 +289,13 @@ async function refreshProject(): Promise<void> {
         <div class="stack">
           <section class="card" aria-labelledby="apps-title">
             <div class="card__head">
-              <h2 class="card__title" id="apps-title">Applications</h2>
+              <h2 class="card__title" id="apps-title">{{ t("project.page.apps.title") }}</h2>
               <div class="cluster">
-                <span class="badge">{{ plural(view.apps.length, "app") }}</span>
+                <span class="badge">{{
+                  t("project.page.apps.count", { count: view.apps.length }, view.apps.length)
+                }}</span>
                 <button class="btn btn-ghost btn-sm" type="button" @click="addAppDialog?.open()">
-                  <AppIcon name="plus" />Add app
+                  <AppIcon name="plus" />{{ t("project.page.apps.add") }}
                 </button>
               </div>
             </div>
@@ -301,9 +304,9 @@ async function refreshProject(): Promise<void> {
                 <span class="empty-state__mark">
                   <AppIcon name="folder" class-name="icon--lg" />
                 </span>
-                <h3 class="empty-state__title">No applications</h3>
+                <h3 class="empty-state__title">{{ t("project.page.apps.emptyTitle") }}</h3>
                 <p class="empty-state__body">
-                  Add the first application to this project, then start a chat with its agent.
+                  {{ t("project.page.apps.emptyBody") }}
                 </p>
                 <div class="cluster">
                   <button
@@ -311,7 +314,7 @@ async function refreshProject(): Promise<void> {
                     type="button"
                     @click="addAppDialog?.open()"
                   >
-                    <AppIcon name="plus" />Add application
+                    <AppIcon name="plus" />{{ t("project.page.apps.addApplication") }}
                   </button>
                 </div>
               </div>
@@ -319,30 +322,33 @@ async function refreshProject(): Promise<void> {
                 <table class="table table--stack">
                   <thead>
                     <tr>
-                      <th scope="col">Application</th>
-                      <th scope="col">Kind</th>
-                      <th scope="col">Path</th>
-                      <th scope="col">Runtime</th>
+                      <th scope="col">{{ t("project.page.apps.colApplication") }}</th>
+                      <th scope="col">{{ t("project.page.apps.colKind") }}</th>
+                      <th scope="col">{{ t("project.page.apps.colPath") }}</th>
+                      <th scope="col">{{ t("project.page.apps.colRuntime") }}</th>
                       <th scope="col"></th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-for="app in apps" :key="app.id">
-                      <td data-label="Application">
+                      <td :data-label="t('project.page.apps.colApplication')">
                         <div class="cluster">
                           <strong class="table__primary">
                             <SmartLink :to="app.href">{{ app.appKey }}</SmartLink>
                           </strong>
                           <span v-if="app.deleting" class="status" data-state="failed">
-                            <AppIcon name="alert-triangle" />Deletion incomplete
+                            <AppIcon name="alert-triangle" />
+                            {{ t("project.page.deletion.incomplete") }}
                           </span>
                         </div>
                       </td>
-                      <td data-label="Kind">
+                      <td :data-label="t('project.page.apps.colKind')">
                         <span class="badge badge--mono">{{ app.kind }}</span>
                       </td>
-                      <td data-label="Path"><span class="mono">{{ app.path }}</span></td>
-                      <td data-label="Runtime">
+                      <td :data-label="t('project.page.apps.colPath')">
+                        <span class="mono">{{ app.path }}</span>
+                      </td>
+                      <td :data-label="t('project.page.apps.colRuntime')">
                         <div class="cluster">
                           <StatusPill :pill="app.pill" />
                           <a
@@ -350,34 +356,34 @@ async function refreshProject(): Promise<void> {
                             class="badge badge-warning"
                             :href="app.restartHref"
                           >
-                            Restart required
+                            {{ t("project.page.apps.restartRequired") }}
                           </a>
                         </div>
                       </td>
-                      <td data-label="Actions" class="table__actions">
+                      <td :data-label="t('project.common.colActions')" class="table__actions">
                         <div class="table__action-group">
                           <a
                             v-if="app.chatHref !== null"
                             class="btn btn-ghost btn-sm"
                             :href="app.chatHref"
                           >
-                            <AppIcon name="message" />Chat
+                            <AppIcon name="message" />{{ t("project.page.apps.chat") }}
                           </a>
                           <a
                             class="btn btn-ghost btn-icon btn-sm"
                             :href="app.ideHref"
                             target="_blank"
                             rel="noreferrer"
-                            :aria-label="`Open ${app.appKey} in IDE`"
-                            title="Open in IDE"
+                            :aria-label="t('project.page.apps.openInIde', { app: app.appKey })"
+                            :title="t('project.page.apps.openInIdeTitle')"
                           >
                             <AppIcon name="external" />
                           </a>
                           <SmartLink
                             class="btn btn-ghost btn-icon btn-sm"
                             :to="app.href"
-                            :aria-label="`Open ${app.appKey} application`"
-                            title="Open application"
+                            :aria-label="t('project.page.apps.openApp', { app: app.appKey })"
+                            :title="t('project.page.apps.openAppTitle')"
                           >
                             <AppIcon name="chevron-right" />
                           </SmartLink>
@@ -392,7 +398,9 @@ async function refreshProject(): Promise<void> {
 
           <section class="card" aria-labelledby="project-handoffs-title">
             <div class="card__head">
-              <h2 class="card__title" id="project-handoffs-title">Handoffs</h2>
+              <h2 class="card__title" id="project-handoffs-title">
+                {{ t("project.page.handoffs.title") }}
+              </h2>
               <span class="mono">{{ view.counts.handoffs }}</span>
             </div>
             <div class="card__body" :class="{ 'card__body--flush': view.handoffs.length > 0 }">
@@ -400,10 +408,9 @@ async function refreshProject(): Promise<void> {
                 <span class="empty-state__mark">
                   <AppIcon name="branch" class-name="icon--lg" />
                 </span>
-                <h3 class="empty-state__title">No handoffs yet</h3>
+                <h3 class="empty-state__title">{{ t("project.page.handoffs.emptyTitle") }}</h3>
                 <p class="empty-state__body">
-                  Route a change to a sibling application. Approval keeps the request in the inbox
-                  until an operator decides.
+                  {{ t("project.page.handoffs.emptyBody") }}
                 </p>
                 <div class="cluster">
                   <button
@@ -411,7 +418,7 @@ async function refreshProject(): Promise<void> {
                     type="button"
                     @click="newHandoffDialog?.open()"
                   >
-                    <AppIcon name="plus" />New handoff
+                    <AppIcon name="plus" />{{ t("project.newHandoff.title") }}
                   </button>
                 </div>
               </div>
@@ -419,28 +426,28 @@ async function refreshProject(): Promise<void> {
                 <table class="table table--stack table--handoffs">
                   <thead>
                     <tr>
-                      <th scope="col">Route</th>
-                      <th scope="col">State</th>
-                      <th scope="col">Summary</th>
-                      <th scope="col">Updated</th>
+                      <th scope="col">{{ t("project.page.handoffs.colRoute") }}</th>
+                      <th scope="col">{{ t("project.page.handoffs.colState") }}</th>
+                      <th scope="col">{{ t("project.page.handoffs.colSummary") }}</th>
+                      <th scope="col">{{ t("project.page.handoffs.colUpdated") }}</th>
                       <th scope="col"></th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr v-for="handoff in handoffs" :id="`handoff-${handoff.id}`" :key="handoff.id">
-                      <td data-label="Route">
+                      <td :data-label="t('project.page.handoffs.colRoute')">
                         <RouteText :from="handoff.fromAppKey" :to="handoff.toAppKey" />
                       </td>
-                      <td data-label="State">
+                      <td :data-label="t('project.page.handoffs.colState')">
                         <div class="cluster">
                           <StatusPill :pill="handoff.statePill" />
                           <StatusPill v-if="handoff.reply !== undefined" :pill="handoff.reply" />
                         </div>
                       </td>
-                      <td data-label="Summary">
+                      <td :data-label="t('project.page.handoffs.colSummary')">
                         <span class="table__primary">{{ handoff.summary }}</span>
                       </td>
-                      <td data-label="Updated">
+                      <td :data-label="t('project.page.handoffs.colUpdated')">
                         <span class="mono table__nowrap">
                           <time
                             :datetime="handoff.updatedAt"
@@ -450,13 +457,13 @@ async function refreshProject(): Promise<void> {
                           </time>
                         </span>
                       </td>
-                      <td data-label="Actions" class="table__actions">
+                      <td :data-label="t('project.common.colActions')" class="table__actions">
                         <button
                           class="btn btn-ghost btn-sm"
                           type="button"
                           @click="openReview(handoff.id)"
                         >
-                          Review
+                          {{ t("project.page.handoffs.review") }}
                         </button>
                       </td>
                     </tr>
@@ -481,10 +488,12 @@ async function refreshProject(): Promise<void> {
           />
         </div>
 
-        <aside class="rail-stack" aria-label="Project attention">
+        <aside class="rail-stack" :aria-label="t('project.page.waiting.ariaLabel')">
           <section class="card" aria-labelledby="project-waiting-title">
             <div class="card__head">
-              <h2 class="card__title" id="project-waiting-title">Waiting for approval</h2>
+              <h2 class="card__title" id="project-waiting-title">
+                {{ t("project.page.waiting.title") }}
+              </h2>
               <span class="mono">{{ view.waitingHandoffs.length }}</span>
             </div>
             <div class="card__body">
@@ -492,11 +501,11 @@ async function refreshProject(): Promise<void> {
                 <span class="empty-state__mark">
                   <AppIcon name="inbox" class-name="icon--lg" />
                 </span>
-                <h3 class="empty-state__title">Nothing waiting</h3>
-                <p class="empty-state__body">Approval requests from this project appear here.</p>
+                <h3 class="empty-state__title">{{ t("project.page.waiting.emptyTitle") }}</h3>
+                <p class="empty-state__body">{{ t("project.page.waiting.emptyBody") }}</p>
                 <div class="cluster">
                   <a class="btn btn-secondary btn-sm" href="/handoffs?filter=waiting">
-                    Open inbox
+                    {{ t("project.page.waiting.openInbox") }}
                   </a>
                 </div>
               </div>
@@ -513,11 +522,16 @@ async function refreshProject(): Promise<void> {
                   </div>
                   <div
                     class="route"
-                    :aria-label="`Handoff from ${handoff.fromAppKey} to ${handoff.toAppKey}`"
+                    :aria-label="
+                      t('project.page.waiting.handoffAria', {
+                        from: handoff.fromAppKey,
+                        to: handoff.toAppKey,
+                      })
+                    "
                   >
                     <span class="route__end">
                       <span class="route__app">{{ handoff.fromAppKey }}</span>
-                      <span class="route__meta">origin</span>
+                      <span class="route__meta">{{ t("project.page.waiting.origin") }}</span>
                     </span>
                     <span class="route__track" aria-hidden="true">
                       <span class="route__node"></span>
@@ -526,7 +540,7 @@ async function refreshProject(): Promise<void> {
                     </span>
                     <span class="route__end route__end--to">
                       <span class="route__app">{{ handoff.toAppKey }}</span>
-                      <span class="route__meta">target</span>
+                      <span class="route__meta">{{ t("project.page.waiting.target") }}</span>
                     </span>
                   </div>
                   <p class="route-card__summary">{{ handoff.summary }}</p>
@@ -541,7 +555,7 @@ async function refreshProject(): Promise<void> {
                       type="button"
                       @click="openReview(handoff.id)"
                     >
-                      Review <AppIcon name="arrow-right" />
+                      {{ t("project.page.handoffs.review") }} <AppIcon name="arrow-right" />
                     </button>
                   </div>
                 </article>
@@ -551,24 +565,26 @@ async function refreshProject(): Promise<void> {
 
           <section class="card" aria-labelledby="manifest-title">
             <div class="card__head">
-              <h2 class="card__title" id="manifest-title">Manifest</h2>
-              <span class="badge badge--mono">project</span>
+              <h2 class="card__title" id="manifest-title">
+                {{ t("project.page.manifest.title") }}
+              </h2>
+              <span class="badge badge--mono">{{ t("project.page.manifest.badge") }}</span>
             </div>
             <div class="card__body stack--tight">
               <div class="stack--tight">
-                <span class="overline">Manifest</span>
-                <span class="mono">.hanse/project.yaml</span>
+                <span class="overline">{{ t("project.page.manifest.overline") }}</span>
+                <span class="mono">{{ t("project.page.manifest.manifestPath") }}</span>
               </div>
               <div class="stack--tight">
-                <span class="overline">Base branch</span>
+                <span class="overline">{{ t("project.page.manifest.baseBranch") }}</span>
                 <span class="mono">{{ view.project.baseBranch }}</span>
               </div>
               <div class="stack--tight">
-                <span class="overline">Applications</span>
+                <span class="overline">{{ t("project.page.manifest.applications") }}</span>
                 <span class="mono">{{ view.apps.length }}</span>
               </div>
               <div class="stack--tight">
-                <span class="overline">Root path</span>
+                <span class="overline">{{ t("project.page.manifest.rootPath") }}</span>
                 <span class="mono">{{ view.project.rootPath }}</span>
               </div>
             </div>
@@ -579,7 +595,7 @@ async function refreshProject(): Promise<void> {
                 target="_blank"
                 rel="noreferrer"
               >
-                <AppIcon name="external" />Open IDE
+                <AppIcon name="external" />{{ t("project.page.openIde") }}
               </a>
             </div>
           </section>
@@ -588,26 +604,28 @@ async function refreshProject(): Promise<void> {
 
       <section class="card section" id="danger-zone" aria-labelledby="danger-zone-title">
         <div class="card__head">
-          <h2 class="card__title" id="danger-zone-title">Danger zone</h2>
+          <h2 class="card__title" id="danger-zone-title">{{ t("project.page.deletion.title") }}</h2>
           <span v-if="view.deletion.deleting" class="status" data-state="failed">
-            <AppIcon name="alert-triangle" />Deletion incomplete
+            <AppIcon name="alert-triangle" />{{ t("project.page.deletion.incomplete") }}
           </span>
-          <span v-else class="badge">Destructive</span>
+          <span v-else class="badge">{{ t("project.page.deletion.destructive") }}</span>
         </div>
         <div class="card__body stack--tight">
           <p v-if="view.deletion.deleting" class="small">
-            A previous deletion did not finish. Retry to remove the remaining applications, records,
-            and runtime resources. Chat and start stay disabled until deletion completes.
+            {{ t("project.page.deletion.incompleteBody") }}
           </p>
           <p v-else class="small">
-            Deleting this project removes every application, session, handoff, credential, and
-            managed image. Source files are kept unless you choose to delete them too.
+            {{ t("project.page.deletion.body") }}
           </p>
         </div>
         <div class="card__foot">
           <button class="btn btn-danger" type="button" @click="deleteDialog?.open()">
             <AppIcon name="trash" />
-            {{ view.deletion.deleting ? "Retry deletion" : "Delete project" }}
+            {{
+              view.deletion.deleting
+                ? t("project.page.deletion.retry")
+                : t("project.page.deletion.delete")
+            }}
           </button>
         </div>
       </section>

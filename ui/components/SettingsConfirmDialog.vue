@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 
 const props = defineProps<{
   open: boolean;
@@ -10,6 +11,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
+const { t } = useI18n({ useScope: "global" });
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 
@@ -53,7 +55,7 @@ function submit(): void {
         </div>
         <div class="dialog__foot">
           <button class="btn btn-ghost" type="button" :disabled="busy" @click="emit('cancel')">
-            Cancel
+            {{ t("settings.labels.actions.cancel") }}
           </button>
           <button class="btn btn-danger" type="submit" :disabled="busy">{{ submitLabel }}</button>
         </div>

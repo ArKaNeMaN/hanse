@@ -6,7 +6,7 @@ import {
 } from "../opencode/manager.js";
 import { findApp, toManagedApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpLocale, lifecycleErrorResponse, type ServerTranslator } from "./errors.js";
 import { type HttpDeps, type HttpRequest, type HttpResponse, isSameOrigin } from "./handler.js";
 
 const BUILD_PATH = /^\/api\/apps\/([^/]+)\/build$/;
@@ -104,22 +104,25 @@ function failure(error: ImageServiceError): HttpResponse {
   return json(error.status, { error: error.message, code: error.code });
 }
 
-function unknown(): HttpResponse {
-  return json(404, { error: "not found", code: "not_found" });
+function unknown(tr: ServerTranslator): HttpResponse {
+  return json(404, { error: tr("errors.api.notFound"), code: "not_found" });
 }
 
-function methodNotAllowed(): HttpResponse {
-  return json(405, { error: "method not allowed", code: "method_not_allowed" });
+function methodNotAllowed(tr: ServerTranslator): HttpResponse {
+  return json(405, { error: tr("errors.api.methodNotAllowed"), code: "method_not_allowed" });
 }
 
-function invalidMutationContentType(request: HttpRequest): HttpResponse | undefined {
+function invalidMutationContentType(
+  request: HttpRequest,
+  tr: ServerTranslator,
+): HttpResponse | undefined {
   if (
     !isFormContentType(request.headers["content-type"]) &&
     !isJsonContentType(request.headers["content-type"]) &&
     (request.body ?? "").trim().length > 0
   ) {
     return json(400, {
-      error: "content-type must be application/json or application/x-www-form-urlencoded",
+      error: tr("errors.images.invalidContentType"),
       code: "invalid_input",
     });
   }
@@ -127,20 +130,24 @@ function invalidMutationContentType(request: HttpRequest): HttpResponse | undefi
 }
 
 /** Defense-in-depth for human image mutations; the SameSite=Strict cookie stays primary. */
-function crossOrigin(request: HttpRequest): HttpResponse | undefined {
+function crossOrigin(request: HttpRequest, tr: ServerTranslator): HttpResponse | undefined {
   if (isSameOrigin(request)) {
     return undefined;
   }
-  return json(403, { error: "cross-site request rejected", code: "cross_origin" });
+  return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_origin" });
 }
 
-async function handleGlobalImages(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+async function handleGlobalImages(
+  deps: HttpDeps,
+  request: HttpRequest,
+  tr: ServerTranslator,
+): Promise<HttpResponse> {
   if (deps.images === undefined) {
-    return json(503, { error: "image builds are not configured", code: "images_unavailable" });
+    return json(503, { error: tr("errors.images.notConfigured"), code: "images_unavailable" });
   }
   if (request.path === USAGE_PATH) {
     if (request.method !== "GET") {
-      return methodNotAllowed();
+      return methodNotAllowed(tr);
     }
     try {
       return json(200, await deps.images.usage());
@@ -152,13 +159,13 @@ async function handleGlobalImages(deps: HttpDeps, request: HttpRequest): Promise
     }
   }
   if (request.method !== "POST") {
-    return methodNotAllowed();
+    return methodNotAllowed(tr);
   }
-  const invalid = invalidMutationContentType(request);
+  const invalid = invalidMutationContentType(request, tr);
   if (invalid !== undefined) {
     return invalid;
   }
-  const origin = crossOrigin(request);
+  const origin = crossOrigin(request, tr);
   if (origin !== undefined) {
     return origin;
   }
@@ -179,16 +186,17 @@ async function handleGlobalImages(deps: HttpDeps, request: HttpRequest): Promise
  * Browser form posts redirect back to the application page with a notice; API callers get JSON.
  */
 export async function handleImages(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const { tr } = httpLocale(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required", code: "unauthorized" });
+    return json(401, { error: tr("errors.api.signInRequired"), code: "unauthorized" });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human operator may manage app images", code: "forbidden" });
+    return json(403, { error: tr("errors.images.humanOnly"), code: "forbidden" });
   }
 
   if (request.path === USAGE_PATH || request.path === GC_PATH) {
-    return handleGlobalImages(deps, request);
+    return handleGlobalImages(deps, request, tr);
   }
 
   const buildMatch = BUILD_PATH.exec(request.path);
@@ -207,10 +215,10 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
     historyMatch ??
     historyLogMatch;
   if (match === null) {
-    return unknown();
+    return unknown(tr);
   }
   if (deps.images === undefined) {
-    return json(503, { error: "image builds are not configured", code: "images_unavailable" });
+    return json(503, { error: tr("errors.images.notConfigured"), code: "images_unavailable" });
   }
 
   const appKey = safeDecode(match[1] ?? "");
@@ -220,7 +228,7 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
   if (isJsonOrEmpty(request.headers["content-type"]) && body !== undefined) {
     const parsed = parseJsonBody(body);
     if (parsed === undefined) {
-      return json(400, { error: "invalid JSON body", code: "invalid_input" });
+      return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_input" });
     }
     if (typeof parsed.project === "string" && parsed.project.length > 0) {
       projectId = parsed.project;
@@ -229,18 +237,18 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
 
   const found = findApp(deps, projectId, appKey);
   if (found === undefined) {
-    return unknown();
+    return unknown(tr);
   }
 
   if (buildMatch !== null) {
     if (request.method !== "POST") {
-      return methodNotAllowed();
+      return methodNotAllowed(tr);
     }
-    const invalid = invalidMutationContentType(request);
+    const invalid = invalidMutationContentType(request, tr);
+    const origin = crossOrigin(request, tr);
     if (invalid !== undefined) {
       return invalid;
     }
-    const origin = crossOrigin(request);
     if (origin !== undefined) {
       return origin;
     }
@@ -248,12 +256,17 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
       const result = await deps.images.build(found.app.id, found.app.appKey);
       if (wantsHtml(request) || isFormContentType(request.headers["content-type"])) {
         return redirect(
-          appHrefWithNotice(found.project.id, found.app.appKey, "Image build started.", "success"),
+          appHrefWithNotice(
+            found.project.id,
+            found.app.appKey,
+            tr("notices.images.buildStarted"),
+            "success",
+          ),
         );
       }
       return json(202, result);
     } catch (error) {
-      const mapped = lifecycleErrorResponse(error);
+      const mapped = lifecycleErrorResponse(error, tr);
       if (mapped !== undefined) {
         return mapped;
       }
@@ -271,13 +284,13 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
 
   if (rollbackMatch !== null) {
     if (request.method !== "POST") {
-      return methodNotAllowed();
+      return methodNotAllowed(tr);
     }
-    const invalid = invalidMutationContentType(request);
+    const invalid = invalidMutationContentType(request, tr);
+    const origin = crossOrigin(request, tr);
     if (invalid !== undefined) {
       return invalid;
     }
-    const origin = crossOrigin(request);
     if (origin !== undefined) {
       return origin;
     }
@@ -305,14 +318,16 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
           appHrefWithNotice(
             found.project.id,
             found.app.appKey,
-            outcome.restarted ? "Image rolled back; the agent restarted." : "Image rolled back.",
+            outcome.restarted
+              ? tr("notices.images.rollbackRestarted")
+              : tr("notices.images.rolledBack"),
             "success",
           ),
         );
       }
       return json(200, { ...outcome.result, restarted: outcome.restarted });
     } catch (error) {
-      const mapped = lifecycleErrorResponse(error);
+      const mapped = lifecycleErrorResponse(error, tr);
       if (mapped !== undefined) {
         return mapped;
       }
@@ -336,13 +351,13 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
 
   if (checkMatch !== null) {
     if (request.method !== "POST") {
-      return methodNotAllowed();
+      return methodNotAllowed(tr);
     }
-    const invalid = invalidMutationContentType(request);
+    const invalid = invalidMutationContentType(request, tr);
     if (invalid !== undefined) {
       return invalid;
     }
-    const origin = crossOrigin(request);
+    const origin = crossOrigin(request, tr);
     if (origin !== undefined) {
       return origin;
     }
@@ -355,7 +370,7 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
       }
       return json(200, result);
     } catch (error) {
-      const mapped = lifecycleErrorResponse(error);
+      const mapped = lifecycleErrorResponse(error, tr);
       if (mapped !== undefined) {
         return mapped;
       }
@@ -372,7 +387,7 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
   }
 
   if (request.method !== "GET") {
-    return methodNotAllowed();
+    return methodNotAllowed(tr);
   }
 
   try {
@@ -387,11 +402,14 @@ export async function handleImages(deps: HttpDeps, request: HttpRequest): Promis
       try {
         recordId = decodeURIComponent(historyLogMatch[2] ?? "");
       } catch {
-        return json(400, { error: "invalid build record id", code: "invalid_input" });
+        return json(400, {
+          error: tr("errors.images.invalidBuildRecordId"),
+          code: "invalid_input",
+        });
       }
       const log = await deps.images.historyLog(found.app.id, recordId);
       if (log === undefined) {
-        return json(404, { error: "build record not found", code: "not_found" });
+        return json(404, { error: tr("errors.images.buildRecordNotFound"), code: "not_found" });
       }
       return json(200, log);
     }

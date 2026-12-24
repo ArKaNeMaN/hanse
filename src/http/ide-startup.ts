@@ -1,15 +1,52 @@
 import type { IdeStatusView } from "../coordinator/ide-controller.js";
+import { escapeHtml, serializeJsonForScript, t as serverT } from "../i18n/server.js";
+import {
+  DEFAULT_UI_LOCALE,
+  localeDir,
+  normalizeUiLocale,
+  type UiLocale,
+} from "../shared/i18n/locale.js";
 import type { HttpResponse } from "./handler.js";
 
-export function ideStartupResponse(status: IdeStatusView): HttpResponse {
-  const initialPhase = status.phase === "error" ? "Could not start the IDE" : "Starting the IDE";
+export interface IdeLocaleOptions {
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
+}
+
+type IdeLocaleInput = IdeLocaleOptions | UiLocale;
+
+export function ideStartupResponse(
+  status: IdeStatusView,
+  options: IdeLocaleInput = {},
+): HttpResponse {
+  const input = typeof options === "string" ? { locale: options } : options;
+  const locale = normalizeUiLocale(input.locale, DEFAULT_UI_LOCALE);
+  const fallbackLocale = normalizeUiLocale(input.fallbackLocale, DEFAULT_UI_LOCALE);
+  const tr = (key: string): string => serverT(locale, key, undefined, undefined, fallbackLocale);
+  const initialPhase =
+    status.phase === "error" ? tr("static.ide.error") : tr("static.ide.starting");
+  const labels = {
+    stopped: tr("static.ide.stopped"),
+    requested: tr("static.ide.requested"),
+    starting_container: tr("static.ide.startingContainer"),
+    waiting_ready: tr("static.ide.waitingReady"),
+    ready: tr("static.ide.ready"),
+    error: tr("static.ide.error"),
+  };
+  const inlineData = serializeJsonForScript({
+    locale,
+    labels,
+    startingLabel: tr("static.ide.starting"),
+    errorDetail: tr("static.ide.errorDetail"),
+    waitingStatus: tr("static.ide.waitingStatus"),
+  });
   const html = `<!doctype html>
-<html lang="en">
+<html lang="${locale}" dir="${localeDir(locale)}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
-    <title>Starting IDE - hanse</title>
+    <title>${escapeHtml(tr("static.ide.title"))} - hanse</title>
     <style>
       :root { color-scheme: dark light; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
       * { box-sizing: border-box; }
@@ -31,31 +68,30 @@ export function ideStartupResponse(status: IdeStatusView): HttpResponse {
   </head>
   <body>
     <main role="main">
-      <p class="eyebrow">IDE</p>
-      <h1>Starting IDE</h1>
-      <p id="phase" class="status" role="status" aria-live="polite">${initialPhase}…</p>
-      <p id="detail">The coordinator will reload this page as soon as the editor answers.</p>
-      <button id="retry" class="retry" type="button" onclick="location.reload()">Retry</button>
-      <noscript>JavaScript is required to start and open the IDE.</noscript>
+      <p class="eyebrow">${escapeHtml(tr("static.ide.label"))}</p>
+      <h1>${escapeHtml(tr("static.ide.title"))}</h1>
+      <p id="phase" class="status" role="status" aria-live="polite">${escapeHtml(initialPhase)}…</p>
+      <p id="detail">${escapeHtml(tr("static.ide.waiting"))}</p>
+      <button id="retry" class="retry" type="button" onclick="location.reload()">${escapeHtml(tr("static.ide.retry"))}</button>
+      <noscript>${escapeHtml(tr("static.ide.noscript"))}</noscript>
     </main>
     <script>
       (function () {
+        var data = ${inlineData};
         var phaseNode = document.getElementById("phase");
         var detailNode = document.getElementById("detail");
         var retry = document.getElementById("retry");
-        var labels = {
-          stopped: "Stopped",
-          requested: "Starting the IDE",
-          starting_container: "Starting the IDE container",
-          waiting_ready: "Waiting for the editor to answer",
-          ready: "Ready",
-          error: "Could not start the IDE"
-        };
+        var labels = data.labels;
+        var seconds = new Intl.NumberFormat(data.locale, {
+          style: "unit",
+          unit: "second",
+          unitDisplay: "narrow"
+        });
         function elapsed(startedAt) {
           if (!startedAt) return "";
           var ms = Date.now() - Date.parse(startedAt);
           if (!Number.isFinite(ms) || ms < 0) return "";
-          return " · " + Math.max(0, Math.round(ms / 1000)) + "s";
+          return " · " + seconds.format(Math.max(0, Math.round(ms / 1000)));
         }
         async function poll() {
           try {
@@ -70,15 +106,15 @@ export function ideStartupResponse(status: IdeStatusView): HttpResponse {
               location.reload();
               return;
             }
-            phaseNode.textContent = (labels[status.phase] || "Starting the IDE") + elapsed(status.startedAt);
+            phaseNode.textContent = (labels[status.phase] || data.startingLabel) + elapsed(status.startedAt);
             if (status.state === "error" && status.error) {
               phaseNode.className = "status error";
-              detailNode.textContent = status.error.message || "The IDE could not be started.";
+              detailNode.textContent = status.error.message || data.errorDetail;
               retry.style.display = "inline-block";
               return;
             }
           } catch (_error) {
-            detailNode.textContent = "Waiting for the coordinator to report status…";
+            detailNode.textContent = data.waitingStatus;
           }
           setTimeout(poll, 500);
         }
@@ -93,6 +129,7 @@ export function ideStartupResponse(status: IdeStatusView): HttpResponse {
     body: html,
     headers: {
       "cache-control": "no-store",
+      "content-language": locale,
       "content-security-policy":
         "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",

@@ -5,6 +5,7 @@
  * to `ChatPage`, which already owns those stores. SSH approval cards live inline in the thread.
  */
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   autoCompactText,
   contextChipLabel,
@@ -18,6 +19,7 @@ import type { ContextSnapshot } from "../../../src/opencode/context.js";
 import type { NormalizedSavedPermission, NormalizedTodo } from "../../../src/opencode/prompts.js";
 import type { PreviewView } from "../../../src/preview/types.js";
 import type { ChatResponse } from "../../chat/types.js";
+import { currentUiLocale, translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 
 const props = defineProps<{
@@ -34,6 +36,7 @@ const props = defineProps<{
   deletionPending: boolean;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
   close: [];
   collapse: [];
@@ -49,17 +52,42 @@ const revokeConfirm = ref<string | null>(null);
 
 const percent = computed(() => contextMeterPercent(props.snapshot));
 const contextState = computed(() => contextStateClass(props.snapshot));
-const summary = computed(() => contextSummary(props.snapshot));
-const detail = computed(() => contextDetail(props.snapshot));
-const chipLabel = computed(() => contextChipLabel(props.snapshot));
-const autoText = computed(() => autoCompactText(props.snapshot));
+const summary = computed(() => contextSummary(props.snapshot, translate, currentUiLocale()));
+const detail = computed(() => contextDetail(props.snapshot, translate, currentUiLocale()));
+const chipLabel = computed(() => contextChipLabel(props.snapshot, translate, currentUiLocale()));
+const autoText = computed(() => autoCompactText(props.snapshot, translate));
 const contextError = computed(() =>
   props.snapshot?.lastError === null || props.snapshot?.lastError === undefined
     ? null
-    : contextErrorText(props.snapshot.lastError),
+    : contextErrorText(props.snapshot.lastError, translate),
 );
 
 const lastHandoff = computed(() => props.view.handoffs[0] ?? null);
+
+const RUNTIME_STATE_KEYS: Readonly<Record<string, string>> = {
+  starting: "common.status.starting",
+  running: "common.status.running",
+  stopped: "common.status.stopped",
+  error: "common.status.error",
+};
+const HANDOFF_STATE_KEYS: Readonly<Record<string, string>> = {
+  queued: "common.status.queued",
+  awaiting_approval: "common.status.awaitingApproval",
+  dispatching: "common.status.dispatching",
+  in_progress: "common.status.inProgress",
+  delivered: "common.status.delivered",
+  rejected: "common.status.rejected",
+  failed: "common.status.failed",
+  expired: "common.status.expired",
+  cancelled: "common.status.cancelled",
+  waiting: "chat.context.handoffWaiting",
+};
+
+function stateLabel(state: string | undefined, keys: Readonly<Record<string, string>>): string {
+  if (state === undefined || state.length === 0) return "";
+  const key = keys[state];
+  return key === undefined ? state : t(key);
+}
 
 const todoCounts = computed(() => {
   const counts = { completed: 0, total: 0, active: 0 };
@@ -73,18 +101,17 @@ const todoCounts = computed(() => {
 });
 
 const compactReason = computed<string | null>(() => {
-  if (props.sessionId === null) return "Start a session to compact.";
-  if (props.compactBusy) return "Compaction starting…";
-  if (props.snapshot === null) return "Loading context…";
-  if (props.snapshot.state === "compacting") return "Compaction in progress.";
-  if (props.snapshot.topLevel === false)
-    return "Compaction is only available for top-level sessions.";
-  if (props.snapshot.status === "busy") return "Wait for the agent to finish.";
-  if (props.snapshot.status === "retry") return "Wait for the agent to retry.";
-  if (props.snapshot.activeChildren === true) return "Wait for child sessions to finish.";
-  if (props.snapshot.pendingTask === true) return "Wait for the active task to finish.";
-  if (props.snapshot.model === null) return "No model is known for this session.";
-  if (props.deletionPending) return "This application is pending deletion.";
+  if (props.sessionId === null) return t("chat.context.compact.startSession");
+  if (props.compactBusy) return t("chat.context.compact.starting");
+  if (props.snapshot === null) return t("chat.context.compact.loading");
+  if (props.snapshot.state === "compacting") return t("chat.context.compact.inProgress");
+  if (props.snapshot.topLevel === false) return t("chat.context.compact.topLevelOnly");
+  if (props.snapshot.status === "busy") return t("chat.context.compact.waitFinish");
+  if (props.snapshot.status === "retry") return t("chat.context.compact.waitRetry");
+  if (props.snapshot.activeChildren === true) return t("chat.context.compact.waitChildren");
+  if (props.snapshot.pendingTask === true) return t("chat.context.compact.waitTask");
+  if (props.snapshot.model === null) return t("chat.context.compact.noModel");
+  if (props.deletionPending) return t("chat.context.compact.deletionPending");
   return null;
 });
 
@@ -93,13 +120,13 @@ const compactDisabled = computed(() => compactReason.value !== null);
 function todoStatus(status: string): { icon: string; label: string } {
   switch (status) {
     case "completed":
-      return { icon: "check", label: "Done" };
+      return { icon: "check", label: t("chat.context.todo.done") };
     case "in_progress":
-      return { icon: "activity", label: "Now" };
+      return { icon: "activity", label: t("chat.context.todo.now") };
     case "cancelled":
-      return { icon: "slash", label: "Dropped" };
+      return { icon: "slash", label: t("chat.context.todo.dropped") };
     default:
-      return { icon: "clock", label: "Pending" };
+      return { icon: "clock", label: t("chat.context.todo.pending") };
   }
 }
 
@@ -125,16 +152,21 @@ function requestRevoke(id: string): void {
 </script>
 
 <template>
-  <aside class="chat-context" id="chat-context" data-chat-context-rail aria-label="Context">
+  <aside
+    class="chat-context"
+    id="chat-context"
+    data-chat-context-rail
+    :aria-label="t('chat.context.title')"
+  >
     <div class="chat-pane-head">
-      <span class="overline">Context</span>
+      <span class="overline">{{ t("chat.context.title") }}</span>
       <div class="cluster">
         <button
           class="btn btn-ghost btn-icon btn-sm chat-context-collapse"
           type="button"
           data-chat-context-collapse
-          aria-label="Hide context"
-          title="Hide context"
+          :aria-label="t('chat.context.hide')"
+          :title="t('chat.context.hide')"
           aria-controls="chat-context"
           aria-expanded="true"
           @click="emit('collapse')"
@@ -145,7 +177,7 @@ function requestRevoke(id: string): void {
           class="btn btn-ghost btn-icon btn-sm chat-context-close"
           type="button"
           data-chat-context-close
-          aria-label="Close context"
+          :aria-label="t('chat.context.close')"
           @click="emit('close')"
         >
           <AppIcon name="x" />
@@ -156,9 +188,9 @@ function requestRevoke(id: string): void {
     <div class="chat-context__body">
       <section class="chat-context__section" aria-labelledby="context-app-title">
         <div class="summary-row">
-          <p class="overline">Application</p>
+          <p class="overline">{{ t("chat.context.application") }}</p>
           <span class="status" :data-state="view.runtime.state">
-            {{ view.runtime.state }}
+            {{ stateLabel(view.runtime.state, RUNTIME_STATE_KEYS) }}
           </span>
         </div>
         <h2 class="h3" id="context-app-title">
@@ -174,28 +206,27 @@ function requestRevoke(id: string): void {
             target="_blank"
             rel="noreferrer"
           >
-            <AppIcon name="external" />Open IDE
+            <AppIcon name="external" />{{ t("chat.context.openIde") }}
           </a>
-          <a class="btn btn-ghost btn-sm" :href="view.links.app">Application</a>
+          <a class="btn btn-ghost btn-sm" :href="view.links.app">{{
+            t("chat.context.application")
+          }}</a>
           <a
             class="btn btn-ghost btn-sm"
             :href="
               view.pendingRestart ? `${view.links.settings}#settings-restart` : view.links.settings
             "
           >
-            <AppIcon name="settings" />Settings
+            <AppIcon name="settings" />{{ t("chat.context.settings") }}
           </a>
         </div>
 
         <div v-if="view.pendingRestart" class="stack--tight" data-chat-restart-pending>
           <div class="cluster">
-            <span class="badge badge-warning">Restart required</span>
-            <span class="small">Settings changed</span>
+            <span class="badge badge-warning">{{ t("chat.context.restartRequired") }}</span>
+            <span class="small">{{ t("chat.context.settingsChanged") }}</span>
           </div>
-          <p class="hint">
-            Restart the agent to apply the new model, auth, or web tools. An active turn will be
-            interrupted.
-          </p>
+          <p class="hint">{{ t("chat.context.restartHint") }}</p>
           <button
             class="btn btn-primary btn-sm"
             type="button"
@@ -203,7 +234,7 @@ function requestRevoke(id: string): void {
             :disabled="deletionPending"
             @click="emit('restart')"
           >
-            <AppIcon name="refresh" />Restart agent
+            <AppIcon name="refresh" />{{ t("chat.context.restartAgent") }}
           </button>
         </div>
       </section>
@@ -217,7 +248,7 @@ function requestRevoke(id: string): void {
       >
         <div class="policy-warning__lead">
           <span class="policy-warning__mark"><AppIcon name="alert-triangle" /></span>
-          <span class="policy-warning__label">Policy warning</span>
+          <span class="policy-warning__label">{{ t("chat.context.policyWarning") }}</span>
         </div>
         <ul class="policy-warning__list">
           <li v-for="warning in policyWarnings" :key="warning">
@@ -226,10 +257,10 @@ function requestRevoke(id: string): void {
               class="btn btn-ghost btn-sm"
               type="button"
               data-policy-dismiss
-              aria-label="Dismiss policy warning"
+              :aria-label="t('chat.context.dismissPolicy')"
               @click="emit('dismiss-policy', warning)"
             >
-              Dismiss
+              {{ t("chat.context.dismiss") }}
             </button>
           </li>
         </ul>
@@ -239,10 +270,12 @@ function requestRevoke(id: string): void {
         <hr class="rule">
         <section class="chat-context__section" aria-labelledby="context-previews-title">
           <div class="cluster summary-row">
-            <h2 class="overline" id="context-previews-title">Previews</h2>
-            <span class="caption">{{ previews.length }} active</span>
+            <h2 class="overline" id="context-previews-title">{{ t("chat.context.previews") }}</h2>
+            <span class="caption">{{
+              t("chat.context.previewsActive", { count: previews.length })
+            }}</span>
           </div>
-          <p class="hint">Demo only. Preview pages share the coordinator's origin and session.</p>
+          <p class="hint">{{ t("chat.context.demoOnly") }}</p>
           <ul class="chat-previews">
             <li
               v-for="preview in previews"
@@ -260,12 +293,12 @@ function requestRevoke(id: string): void {
                 <span class="chat-preview__name">{{ preview.name }}</span>
                 <span class="chat-preview__key mono" :title="preview.key">{{ preview.key }}</span>
                 <AppIcon name="external" />
-                <span class="sr-only">(opens in a new tab)</span>
+                <span class="sr-only">{{ t("chat.context.opensNewTab") }}</span>
               </a>
               <button
                 class="btn btn-ghost btn-icon btn-sm chat-preview__close"
                 type="button"
-                :aria-label="`Close preview ${preview.name}`"
+                :aria-label="t('chat.context.closePreview', { name: preview.name })"
                 :disabled="deletionPending"
                 @click="emit('close-preview', preview.key)"
               >
@@ -283,14 +316,16 @@ function requestRevoke(id: string): void {
         aria-labelledby="context-usage-title"
       >
         <div class="cluster summary-row">
-          <h2 class="overline" id="context-usage-title" tabindex="-1">Context</h2>
+          <h2 class="overline" id="context-usage-title" tabindex="-1">
+            {{ t("chat.context.usageTitle") }}
+          </h2>
           <span class="caption" data-chat-context-summary>{{ summary }}</span>
         </div>
         <!-- biome-ignore lint/a11y/useSemanticElements: keep the legacy meter markup and classes -->
         <div
           class="chat-context-usage__meter"
           role="meter"
-          aria-label="Context usage"
+          :aria-label="t('chat.context.usageMeter')"
           aria-valuemin="0"
           aria-valuemax="100"
           :aria-valuenow="percent"
@@ -306,7 +341,7 @@ function requestRevoke(id: string): void {
         <div class="cluster summary-row">
           <p class="hint">{{ autoText }}</p>
           <a class="btn btn-ghost btn-sm" :href="view.links.settings">
-            <AppIcon name="settings" />Settings
+            <AppIcon name="settings" />{{ t("chat.context.settings") }}
           </a>
         </div>
         <div class="cluster">
@@ -318,14 +353,14 @@ function requestRevoke(id: string): void {
             :aria-busy="compactBusy"
             @click="startCompact"
           >
-            Compact now
+            {{ t("chat.context.compactNow") }}
           </button>
         </div>
         <p v-if="compactReason !== null" class="hint" data-chat-compact-reason>
           {{ compactReason }}
         </p>
         <div v-if="confirmCompact" class="chat-context-usage__confirm" data-chat-compact-confirm>
-          <p class="caption">Summarization replaces the session history and can lose detail.</p>
+          <p class="caption">{{ t("chat.context.compactNote") }}</p>
           <div class="cluster">
             <button
               class="btn btn-danger btn-sm"
@@ -333,7 +368,7 @@ function requestRevoke(id: string): void {
               data-chat-compact-apply
               @click="applyCompact"
             >
-              Compact now
+              {{ t("chat.context.compactNow") }}
             </button>
             <button
               class="btn btn-ghost btn-sm"
@@ -341,7 +376,7 @@ function requestRevoke(id: string): void {
               data-chat-compact-cancel
               @click="confirmCompact = false"
             >
-              Cancel
+              {{ t("common.cancel") }}
             </button>
           </div>
         </div>
@@ -362,10 +397,16 @@ function requestRevoke(id: string): void {
           aria-labelledby="context-plan-title"
         >
           <div class="cluster summary-row">
-            <h2 class="overline" id="context-plan-title" tabindex="-1">Plan</h2>
+            <h2 class="overline" id="context-plan-title" tabindex="-1">
+              {{ t("chat.context.plan") }}
+            </h2>
             <span class="caption" data-chat-plan-summary>
-              {{ todoCounts.completed }}/{{ todoCounts.total }}
-              done
+              {{
+                t("chat.context.planDone", {
+                  completed: todoCounts.completed,
+                  total: todoCounts.total,
+                })
+              }}
             </span>
           </div>
           <ul class="chat-plan__list">
@@ -382,7 +423,7 @@ function requestRevoke(id: string): void {
               <span class="chat-plan__content">{{ todo.content }}</span>
             </li>
           </ul>
-          <p v-if="todosTruncated" class="hint">Plan truncated.</p>
+          <p v-if="todosTruncated" class="hint">{{ t("chat.context.planTruncated") }}</p>
         </section>
       </div>
 
@@ -395,10 +436,12 @@ function requestRevoke(id: string): void {
           aria-labelledby="context-saved-title"
         >
           <div class="cluster summary-row">
-            <h2 class="overline" id="context-saved-title">Saved permissions</h2>
+            <h2 class="overline" id="context-saved-title">
+              {{ t("chat.context.savedPermissions") }}
+            </h2>
             <span class="badge">{{ savedPermissions.length }}</span>
           </div>
-          <p class="caption">Durable project grants. Revoke to restore the policy.</p>
+          <p class="caption">{{ t("chat.context.savedPermissionsHint") }}</p>
           <div class="chat-saved">
             <div
               v-for="permission in savedPermissions"
@@ -407,13 +450,15 @@ function requestRevoke(id: string): void {
               :data-saved-permission="permission.id"
             >
               <div class="chat-saved__meta">
-                <span class="chat-saved__action mono">{{ permission.action || "permission" }}</span>
+                <span class="chat-saved__action mono">{{
+                  permission.action || t("chat.context.permissionFallback")
+                }}</span>
                 <span class="chat-saved__resource mono">{{ permission.resource || "*" }}</span>
                 <span class="chat-saved__project mono">
                   {{
                     permission.projectID.length > 0
-                      ? `project ${permission.projectID}`
-                      : "project unknown"
+                      ? t("chat.context.projectId", { id: permission.projectID })
+                      : t("chat.context.projectUnknown")
                   }}
                 </span>
               </div>
@@ -422,11 +467,19 @@ function requestRevoke(id: string): void {
                   class="btn btn-ghost btn-sm"
                   type="button"
                   data-saved-revoke
-                  :aria-label="`Revoke ${permission.action || 'saved permission'}`"
+                  :aria-label="
+                    t('chat.context.revokeNamed', {
+                      name: permission.action || t('chat.context.savedPermissions'),
+                    })
+                  "
                   :disabled="deletionPending"
                   @click="requestRevoke(permission.id)"
                 >
-                  {{ revokeConfirm === permission.id ? "Confirm revoke" : "Revoke" }}
+                  {{
+                    revokeConfirm === permission.id
+                      ? t("chat.context.confirmRevoke")
+                      : t("chat.context.revoke")
+                  }}
                 </button>
               </div>
             </div>
@@ -438,14 +491,20 @@ function requestRevoke(id: string): void {
         <hr class="rule">
         <section class="chat-context__section" aria-labelledby="context-handoffs-title">
           <div class="cluster summary-row">
-            <h2 class="overline" id="context-handoffs-title">Last handoff</h2>
-            <a class="btn btn-ghost btn-sm" :href="view.links.handoffs">Open inbox</a>
+            <h2 class="overline" id="context-handoffs-title">
+              {{ t("chat.context.lastHandoff") }}
+            </h2>
+            <a class="btn btn-ghost btn-sm" :href="view.links.handoffs">{{
+              t("chat.context.openInbox")
+            }}</a>
           </div>
           <div class="stack--tight" data-chat-handoffs>
             <a class="context-handoff" :href="lastHandoff.href">
               <span class="context-handoff__head">
                 <span class="mono table__nowrap">{{ lastHandoff.shortId }}</span>
-                <span class="status" :data-state="lastHandoff.state">{{ lastHandoff.state }}</span>
+                <span class="status" :data-state="lastHandoff.state">{{
+                  stateLabel(lastHandoff.state, HANDOFF_STATE_KEYS)
+                }}</span>
               </span>
               <span class="context-handoff__summary">{{ lastHandoff.summary }}</span>
             </a>

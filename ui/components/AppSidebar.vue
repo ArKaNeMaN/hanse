@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { ChromeProject } from "../boot.js";
 import { projectInitials } from "../project-initials.js";
 import { useChromeStore } from "../stores/chrome.js";
@@ -11,6 +12,7 @@ import SmartLink from "./SmartLink.vue";
 const chrome = useChromeStore();
 const shell = useShellStore();
 const theme = useThemeStore();
+const { t } = useI18n({ useScope: "global" });
 
 const TOOLTIP_ID = "sidebar-compact-tooltip";
 const TIP_OFFSET_PX = 8; // --space-2
@@ -42,16 +44,18 @@ function projectHref(id: string): string {
 
 const handoffsLabel = computed(() => {
   const count = data.value?.pendingCount ?? 0;
-  return count > 0 ? `Handoffs, ${count} pending` : "Handoffs";
+  return count > 0
+    ? t("common.shell.handoffsPending", { count }, count)
+    : t("route.handoffs.label");
 });
 
 const sshLabel = computed(() => {
   const count = data.value?.sshPendingCount ?? 0;
-  return count > 0 ? `SSH, ${count} pending` : "SSH";
+  return count > 0 ? t("common.shell.sshPending", { count }, count) : t("route.ssh.label");
 });
 
 function projectLabel(name: string, appCount: number): string {
-  return `${name}, ${appCount} ${appCount === 1 ? "app" : "apps"}`;
+  return t("common.shell.projectApps", { name, count: appCount }, appCount);
 }
 
 const hoveredTip = ref<HTMLElement | null>(null);
@@ -231,16 +235,20 @@ onBeforeUnmount(() => {
       @focusout="onFocusOut"
     >
       <a class="wordmark" href="/">hanse</a>
-      <span class="sidebar__kicker">coordinator</span>
+      <span class="sidebar__kicker">{{ t("common.shell.coordinator") }}</span>
       <button
         class="btn btn-ghost btn-icon btn-sm sidebar__collapse"
         type="button"
         data-sidebar-collapse
         aria-controls="sidebar-nav"
         :aria-expanded="shell.compact ? 'false' : 'true'"
-        :aria-label="shell.compact ? 'Expand sidebar' : 'Collapse sidebar'"
-        :title="shell.compact ? undefined : 'Collapse sidebar'"
-        :data-sidebar-tip="shell.compact ? 'Expand sidebar' : 'Collapse sidebar'"
+        :aria-label="
+          shell.compact ? t('common.shell.expandSidebar') : t('common.shell.collapseSidebar')
+        "
+        :title="shell.compact ? undefined : t('common.shell.collapseSidebar')"
+        :data-sidebar-tip="
+          shell.compact ? t('common.shell.expandSidebar') : t('common.shell.collapseSidebar')
+        "
         @click="shell.toggleCompact()"
       >
         <AppIcon name="panel-left" />
@@ -249,7 +257,7 @@ onBeforeUnmount(() => {
         class="btn btn-ghost btn-icon btn-sm sidebar__close"
         type="button"
         data-nav-close
-        aria-label="Close navigation"
+        :aria-label="t('common.shell.closeNavigation')"
       >
         <AppIcon name="x" />
       </button>
@@ -258,7 +266,7 @@ onBeforeUnmount(() => {
       v-if="data !== undefined"
       class="sidebar__nav"
       id="sidebar-nav"
-      aria-label="Workspace"
+      :aria-label="t('common.shell.workspace')"
       :data-nav-id="data.active"
       :data-project-id="data.activeProjectId"
       @pointerover="onPointerOver"
@@ -267,18 +275,18 @@ onBeforeUnmount(() => {
       @focusout="onFocusOut"
       @scroll.capture="hideTip"
     >
-      <p class="nav-label">Workbench</p>
+      <p class="nav-label">{{ t("route.workbench") }}</p>
       <SmartLink
         class="nav-item"
         :class="{ 'is-active': isActive('overview') }"
         to="/"
         data-nav-id="overview"
-        data-sidebar-tip="Overview"
-        :aria-label="shell.compact ? 'Overview' : undefined"
+        :data-sidebar-tip="t('route.overview.label')"
+        :aria-label="shell.compact ? t('route.overview.label') : undefined"
         :aria-current="isActive('overview') ? 'page' : undefined"
       >
         <AppIcon name="dashboard" />
-        <span class="nav-item__label">Overview</span>
+        <span class="nav-item__label">{{ t("route.overview.label") }}</span>
         <span v-if="isActive('overview')" class="nav-item__mark">
           <AppIcon name="check" class-name="icon--sm" />
         </span>
@@ -288,12 +296,12 @@ onBeforeUnmount(() => {
         :class="{ 'is-active': isActive('projects') }"
         to="/projects"
         data-nav-id="projects"
-        data-sidebar-tip="Projects"
-        :aria-label="shell.compact ? 'Projects' : undefined"
+        :data-sidebar-tip="t('route.projects.label')"
+        :aria-label="shell.compact ? t('route.projects.label') : undefined"
         :aria-current="isActive('projects') ? 'page' : undefined"
       >
         <AppIcon name="folder" />
-        <span class="nav-item__label">Projects</span>
+        <span class="nav-item__label">{{ t("route.projects.label") }}</span>
         <span v-if="isActive('projects')" class="nav-item__mark">
           <AppIcon name="check" class-name="icon--sm" />
         </span>
@@ -302,24 +310,24 @@ onBeforeUnmount(() => {
         class="nav-item"
         :to="data.masterHref"
         data-nav-id="master"
-        data-sidebar-tip="Master"
-        :aria-label="shell.compact ? 'Master' : undefined"
+        :data-sidebar-tip="t('common.shell.master')"
+        :aria-label="shell.compact ? t('common.shell.master') : undefined"
         :aria-current="undefined"
       >
         <AppIcon name="gauge" />
-        <span class="nav-item__label">Master</span>
+        <span class="nav-item__label">{{ t("common.shell.master") }}</span>
       </SmartLink>
       <SmartLink
         class="nav-item"
         :class="{ 'is-active': isActive('handoffs') }"
         to="/handoffs"
         data-nav-id="handoffs"
-        data-sidebar-tip="Handoffs"
+        :data-sidebar-tip="t('route.handoffs.label')"
         :aria-label="shell.compact ? handoffsLabel : undefined"
         :aria-current="isActive('handoffs') ? 'page' : undefined"
       >
         <AppIcon name="branch" />
-        <span class="nav-item__label">Handoffs</span>
+        <span class="nav-item__label">{{ t("route.handoffs.label") }}</span>
         <span v-if="isActive('handoffs')" class="nav-item__mark">
           <AppIcon name="check" class-name="icon--sm" />
         </span>
@@ -330,12 +338,12 @@ onBeforeUnmount(() => {
         :class="{ 'is-active': isActive('skills') }"
         :to="data.skillsHref ?? '/skills'"
         data-nav-id="skills"
-        data-sidebar-tip="Skills"
-        :aria-label="shell.compact ? 'Skills' : undefined"
+        :data-sidebar-tip="t('route.skills.label')"
+        :aria-label="shell.compact ? t('route.skills.label') : undefined"
         :aria-current="isActive('skills') ? 'page' : undefined"
       >
         <AppIcon name="code" />
-        <span class="nav-item__label">Skills</span>
+        <span class="nav-item__label">{{ t("route.skills.label") }}</span>
         <span v-if="isActive('skills')" class="nav-item__mark">
           <AppIcon name="check" class-name="icon--sm" />
         </span>
@@ -345,12 +353,12 @@ onBeforeUnmount(() => {
         :class="{ 'is-active': isActive('settings') }"
         :to="data.settingsHref ?? '/settings'"
         data-nav-id="settings"
-        data-sidebar-tip="Settings"
-        :aria-label="shell.compact ? 'Settings' : undefined"
+        :data-sidebar-tip="t('route.settings.label')"
+        :aria-label="shell.compact ? t('route.settings.label') : undefined"
         :aria-current="isActive('settings') ? 'page' : undefined"
       >
         <AppIcon name="settings" />
-        <span class="nav-item__label">Settings</span>
+        <span class="nav-item__label">{{ t("route.settings.label") }}</span>
         <span v-if="isActive('settings')" class="nav-item__mark">
           <AppIcon name="check" class-name="icon--sm" />
         </span>
@@ -360,19 +368,19 @@ onBeforeUnmount(() => {
         :class="{ 'is-active': isActive('ssh') }"
         to="/ssh"
         data-nav-id="ssh"
-        data-sidebar-tip="SSH"
+        :data-sidebar-tip="t('route.ssh.label')"
         :aria-label="shell.compact ? sshLabel : undefined"
         :aria-current="isActive('ssh') ? 'page' : undefined"
       >
         <AppIcon name="terminal" />
-        <span class="nav-item__label">SSH</span>
+        <span class="nav-item__label">{{ t("route.ssh.label") }}</span>
         <span v-if="isActive('ssh')" class="nav-item__mark">
           <AppIcon name="check" class-name="icon--sm" />
         </span>
         <span class="nav-item__count">{{ data.sshPendingCount }}</span>
       </SmartLink>
 
-      <p class="nav-label">Projects</p>
+      <p class="nav-label">{{ t("route.projects.label") }}</p>
       <SmartLink
         v-for="project in projects"
         :key="project.id"
@@ -398,12 +406,12 @@ onBeforeUnmount(() => {
         class="nav-item"
         to="/projects"
         data-nav-id="projects"
-        data-sidebar-tip="All projects"
-        :aria-label="shell.compact ? 'All projects' : undefined"
+        :data-sidebar-tip="t('common.shell.allProjects')"
+        :aria-label="shell.compact ? t('common.shell.allProjects') : undefined"
         :aria-current="undefined"
       >
         <AppIcon name="layers" />
-        <span class="nav-item__label">All projects</span>
+        <span class="nav-item__label">{{ t("common.shell.allProjects") }}</span>
       </SmartLink>
     </nav>
     <div
@@ -415,14 +423,16 @@ onBeforeUnmount(() => {
       @focusout="onFocusOut"
     >
       <span class="avatar avatar--sm">{{ operator?.initials ?? "OP" }}</span>
-      <span class="sidebar__operator">{{ operator?.name ?? "Operator" }}</span>
+      <span class="sidebar__operator">{{
+        operator?.name ?? t("common.shell.operatorFallback")
+      }}</span>
       <button
         class="btn btn-ghost btn-sm theme-toggle"
         type="button"
         data-theme-toggle
         :data-sidebar-tip="theme.ariaLabel"
         :aria-label="theme.ariaLabel"
-        :title="shell.compact ? undefined : 'Switch theme'"
+        :title="shell.compact ? undefined : t('common.shell.switchTheme')"
         @click="theme.toggle()"
       >
         <span class="theme-toggle__icon" data-theme-icon="light"><AppIcon name="sun" /></span>
@@ -433,9 +443,9 @@ onBeforeUnmount(() => {
         <button
           class="btn btn-ghost btn-icon btn-sm"
           type="submit"
-          data-sidebar-tip="Sign out"
-          aria-label="Sign out"
-          :title="shell.compact ? undefined : 'Sign out'"
+          :data-sidebar-tip="t('common.signOut')"
+          :aria-label="t('common.signOut')"
+          :title="shell.compact ? undefined : t('common.signOut')"
         >
           <AppIcon name="log-out" />
         </button>

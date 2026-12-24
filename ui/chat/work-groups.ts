@@ -7,6 +7,7 @@
  */
 
 import { isHiddenSyntheticTextPart } from "../../assets/chat-core.js";
+import { translate } from "../i18n/index.js";
 import { isQuestionToolPart } from "./prompt-utils.js";
 import type { ChatMessagePartView, ChatThreadItem, ChatWorkGroupView } from "./types.js";
 
@@ -28,17 +29,17 @@ function isWorkPart(part: ChatMessagePartView): boolean {
   return part.type === "reasoning" || (part.type === "tool" && !isQuestionToolPart(part));
 }
 
-function plural(count: number, singular: string): string {
-  return `${count} ${singular}${count === 1 ? "" : "s"}`;
-}
-
 function buildGroup(parts: readonly ChatMessagePartView[]): ChatWorkGroupView {
   const toolCount = parts.filter((part) => part.type === "tool").length;
   const reasoningCount = parts.filter((part) => part.type === "reasoning").length;
   const hasError = parts.some((part) => part.type === "tool" && part.status === "error");
   const metrics: string[] = [];
-  if (toolCount > 0) metrics.push(plural(toolCount, "tool call"));
-  if (reasoningCount > 0) metrics.push(plural(reasoningCount, "thought"));
+  if (toolCount > 0) {
+    metrics.push(translate("chat.work.toolCalls", { count: toolCount }, toolCount));
+  }
+  if (reasoningCount > 0) {
+    metrics.push(translate("chat.work.thoughts", { count: reasoningCount }, reasoningCount));
+  }
   return {
     id: `work-group:${parts[0]?.id ?? ""}`,
     parts,

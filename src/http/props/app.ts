@@ -12,8 +12,10 @@
  */
 
 import type { GitOperation, GitRepoState, GitStatus } from "../../git/service.js";
+import { t as serverT } from "../../i18n/server.js";
 import { isMasterApp } from "../../master/constants.js";
 import type { AppImageBaseKind, AppImageStatus, RegisteredApp } from "../../registry/index.js";
+import { normalizeUiLocale, type UiLocale } from "../../shared/i18n/locale.js";
 import type {
   SshApprovalStatus,
   SshApprovalView,
@@ -376,51 +378,48 @@ export interface BuildAppPropsInput {
   readonly gitError?: string | null;
   readonly profileWarnings?: readonly string[];
   readonly now?: Date;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
-interface ImageMeta {
-  readonly label: string;
-  readonly state: AppImageState;
-  readonly glyph: IconName;
-  readonly action: string;
-  readonly hint: string;
+type Translate = (
+  key: string,
+  params?: Readonly<Record<string, unknown>>,
+  count?: number,
+) => string;
+
+function translator(locale: UiLocale, fallbackLocale: UiLocale): Translate {
+  return (key, params, count) => serverT(locale, key, params, count, fallbackLocale);
 }
 
-const IMAGE_STATES: Record<AppImageStatus, ImageMeta> = {
+const IMAGE_STATE_KEYS: Record<
+  AppImageStatus,
+  { readonly label: string; readonly action: string; readonly hint: string }
+> = {
   missing: {
-    label: "Not built",
-    state: "missing",
-    glyph: "clock",
-    action: "Build image",
-    hint: "No app image has been built. Build it before starting the agent.",
+    label: "app.image.stateLabels.missing",
+    action: "app.image.actions.build",
+    hint: "app.image.hints.missing",
   },
   building: {
-    label: "Building",
-    state: "building",
-    glyph: "loader",
-    action: "Building…",
-    hint: "The runner is building this image. The previous image remains in use.",
+    label: "app.image.stateLabels.building",
+    action: "app.image.actions.building",
+    hint: "app.image.hints.building",
   },
   ready: {
-    label: "Built",
-    state: "ready",
-    glyph: "check",
-    action: "Rebuild image",
-    hint: "The image matches the current Dockerfile and default base.",
+    label: "app.image.stateLabels.ready",
+    action: "app.image.actions.rebuild",
+    hint: "app.image.hints.ready",
   },
   stale: {
-    label: "Out of date",
-    state: "stale",
-    glyph: "hourglass",
-    action: "Rebuild image",
-    hint: "The Dockerfile or default base changed. The running agent keeps the old image until you rebuild and restart.",
+    label: "app.image.stateLabels.stale",
+    action: "app.image.actions.rebuild",
+    hint: "app.image.hints.stale",
   },
   error: {
-    label: "Build failed",
-    state: "error",
-    glyph: "alert-triangle",
-    action: "Retry build",
-    hint: "The last build failed. The previous image is kept.",
+    label: "app.image.stateLabels.error",
+    action: "app.image.actions.retryBuild",
+    hint: "app.image.hints.error",
   },
 };
 
@@ -432,18 +431,21 @@ const IMAGE_TONES: Record<AppImageStatus, string> = {
   error: "failed",
 };
 
-const BASE_KIND_LABELS: Record<AppImageBaseKind, string> = {
-  default: "Default",
-  base: "Base",
-  explicit: "Explicit",
-  unknown: "Unknown",
+const BASE_KIND_KEYS: Record<AppImageBaseKind, string> = {
+  default: "app.image.baseKinds.default",
+  base: "app.image.baseKinds.base",
+  explicit: "app.image.baseKinds.explicit",
+  unknown: "app.image.baseKinds.unknown",
 };
 
-const RUNTIME_META: Record<RuntimeState, { label: string; glyph: IconName; tone: string }> = {
-  starting: { label: "Starting", glyph: "loader", tone: "dispatching" },
-  running: { label: "Running", glyph: "activity", tone: "in_progress" },
-  error: { label: "Error", glyph: "alert-triangle", tone: "failed" },
-  stopped: { label: "Stopped", glyph: "clock", tone: "queued" },
+const RUNTIME_META: Record<
+  RuntimeState,
+  { readonly labelKey: string; readonly glyph: IconName; readonly tone: string }
+> = {
+  starting: { labelKey: "app.props.runtime.starting", glyph: "loader", tone: "dispatching" },
+  running: { labelKey: "app.props.runtime.running", glyph: "activity", tone: "in_progress" },
+  error: { labelKey: "app.props.runtime.error", glyph: "alert-triangle", tone: "failed" },
+  stopped: { labelKey: "app.props.runtime.stopped", glyph: "clock", tone: "queued" },
 };
 
 const SSH_AUDIT_LIMIT = 30;
@@ -473,6 +475,7 @@ function settingsProps(
   runtimeConfigured: boolean,
   runtime: RuntimeState,
   href: string,
+  t: Translate,
 ): AppSettingsProps {
   if (pending) {
     const unknown = reasons.includes("applied_state_unknown");
@@ -481,12 +484,12 @@ function settingsProps(
       pending,
       appliedStateUnknown: unknown,
       runtimeConfigured,
-      label: "Restart required",
+      label: t("app.props.settings.restartRequired"),
       glyph: "stamp",
       tone: "awaiting_approval",
       copy: unknown
-        ? "The coordinator cannot confirm which settings this running agent loaded."
-        : "The agent is running with older settings.",
+        ? t("app.props.settings.restartUnknownCopy")
+        : t("app.props.settings.restartOlderCopy"),
       href,
       actionLabel: null,
     };
@@ -497,12 +500,12 @@ function settingsProps(
       pending,
       appliedStateUnknown: false,
       runtimeConfigured,
-      label: "Unavailable",
+      label: t("app.props.settings.unavailable"),
       glyph: "slash",
       tone: "cancelled",
-      copy: "The agent runtime is not configured.",
+      copy: t("app.props.settings.unavailableCopy"),
       href,
-      actionLabel: "Review settings",
+      actionLabel: t("app.props.settings.reviewSettings"),
     };
   }
   if (runtime === "stopped" || runtime === "error") {
@@ -511,12 +514,12 @@ function settingsProps(
       pending,
       appliedStateUnknown: false,
       runtimeConfigured,
-      label: "Saved",
+      label: t("app.props.settings.saved"),
       glyph: "clock",
       tone: "queued",
-      copy: "Settings apply when the agent starts.",
+      copy: t("app.props.settings.savedCopy"),
       href,
-      actionLabel: "Review settings",
+      actionLabel: t("app.props.settings.reviewSettings"),
     };
   }
   return {
@@ -524,12 +527,12 @@ function settingsProps(
     pending,
     appliedStateUnknown: false,
     runtimeConfigured,
-    label: "Applied",
+    label: t("app.props.settings.applied"),
     glyph: "check",
     tone: "delivered",
-    copy: "Settings match the running agent.",
+    copy: t("app.props.settings.appliedCopy"),
     href,
-    actionLabel: "Review settings",
+    actionLabel: t("app.props.settings.reviewSettings"),
   };
 }
 
@@ -538,6 +541,7 @@ function imageProps(
   app: RegisteredApp,
   runtime: RuntimeState,
   deletionPending: boolean,
+  t: Translate,
 ): AppImageProps {
   const hrefs = imageHrefs(projectId, app.appKey);
   const building = app.imageStatus === "building";
@@ -546,14 +550,14 @@ function imageProps(
       configured: false,
       status: "default",
       state: "cancelled",
-      label: "Default image",
+      label: t("app.image.stateLabels.default"),
       glyph: "layers",
       action: "",
-      hint: "This application uses the shared default agent image.",
+      hint: t("app.image.hints.default"),
       ref: null,
       hash: null,
       builtAt: null,
-      base: { kind: null, kindLabel: "Unknown", ref: null, digest: null },
+      base: { kind: null, kindLabel: t("app.image.baseKinds.unknown"), ref: null, digest: null },
       drift: false,
       blocked: deletionPending,
       usable: false,
@@ -561,7 +565,7 @@ function imageProps(
         available: false,
         ref: null,
         builtAt: null,
-        action: "Roll back image",
+        action: t("app.image.actions.rollBack"),
         restart: false,
       },
       error: null,
@@ -582,18 +586,31 @@ function imageProps(
     };
   }
 
-  const meta = IMAGE_STATES[app.imageStatus] ?? IMAGE_STATES.missing;
+  const meta = IMAGE_STATE_KEYS[app.imageStatus] ?? IMAGE_STATE_KEYS.missing;
+  const metaState: AppImageState = app.imageStatus;
+  const metaGlyph: IconName =
+    metaState === "building"
+      ? "loader"
+      : metaState === "ready"
+        ? "check"
+        : metaState === "stale"
+          ? "hourglass"
+          : metaState === "error"
+            ? "alert-triangle"
+            : "clock";
   const rollbackRef = app.imageRollbackRef ?? null;
   const activeRuntime = runtime === "running" || runtime === "starting";
-  const rollbackAction = activeRuntime ? "Roll back and restart" : "Roll back image";
+  const rollbackAction = activeRuntime
+    ? t("app.image.actions.rollBackRestart")
+    : t("app.image.actions.rollBack");
   return {
     configured: true,
     status: app.imageStatus,
     state: IMAGE_TONES[app.imageStatus] ?? "queued",
-    label: meta.label,
-    glyph: meta.glyph,
-    action: meta.action,
-    hint: meta.hint,
+    label: t(meta.label),
+    glyph: metaGlyph,
+    action: t(meta.action),
+    hint: t(meta.hint),
     ref: app.imageRef,
     hash: app.imageHash,
     builtAt: app.imageBuiltAt,
@@ -602,7 +619,10 @@ function imageProps(
     usable: app.imageRef !== null && app.imageStatus !== "error",
     base: {
       kind: app.imageBaseKind,
-      kindLabel: app.imageBaseKind === null ? "Unknown" : BASE_KIND_LABELS[app.imageBaseKind],
+      kindLabel:
+        app.imageBaseKind === null
+          ? t("app.image.baseKinds.unknown")
+          : t(BASE_KIND_KEYS[app.imageBaseKind]),
       ref: app.imageBaseRef,
       digest: app.imageBaseDigest,
     },
@@ -637,7 +657,13 @@ function imageProps(
             checkedAt: app.imagePendingLockCheckedAt,
           },
     driftReasons:
-      app.imageStatus === "stale" ? [app.buildMode === "packages" ? "manifest" : "dockerfile"] : [],
+      app.imageStatus === "stale"
+        ? [
+            app.buildMode === "packages"
+              ? t("app.image.driftReasons.manifest")
+              : t("app.image.driftReasons.dockerfile"),
+          ]
+        : [],
     stages: [],
   };
 }
@@ -788,25 +814,26 @@ function deleteProps(
   project: { id: string; name: string; deleting: boolean },
   app: RegisteredApp,
   appHref: string,
+  t: Translate,
 ): AppDeleteProps {
   const projectDeleting = project.deleting;
   const appDeleting = app.deleting;
   const pending = appDeleting || projectDeleting;
   const retrying = appDeleting && !projectDeleting;
   const statusLabel = projectDeleting
-    ? "Project deletion incomplete"
+    ? t("app.props.delete.statusProjectIncomplete")
     : appDeleting
-      ? "Deletion incomplete"
+      ? t("app.props.delete.statusIncomplete")
       : null;
   const banner = projectDeleting
     ? {
-        title: "Project deletion incomplete",
-        body: "This project is marked for deletion. Chat, terminal, and start actions stay disabled until the deletion completes.",
+        title: t("app.props.delete.bannerProjectTitle"),
+        body: t("app.props.delete.bannerProjectBody"),
       }
     : appDeleting
       ? {
-          title: "Deletion incomplete",
-          body: "This application is marked for deletion. Chat, terminal, and start actions stay disabled until the deletion completes.",
+          title: t("app.props.delete.bannerAppTitle"),
+          body: t("app.props.delete.bannerAppBody"),
         }
       : null;
   return {
@@ -821,18 +848,17 @@ function deleteProps(
     dialog: projectDeleting ? "project" : "application",
     retrying,
     title: projectDeleting
-      ? "Retry project deletion?"
+      ? t("app.props.delete.dialogProjectRetry")
       : appDeleting
-        ? "Retry application deletion?"
-        : "Delete application?",
+        ? t("app.props.delete.dialogAppRetry")
+        : t("app.props.delete.dialogApp"),
     description: projectDeleting
-      ? "This removes every application in the project, including their sessions, handoffs, credentials, and managed images."
-      : "This removes the application, including its sessions, handoffs, credentials, and managed images.",
-    actionLabel: projectDeleting
-      ? "Retry deletion"
-      : appDeleting
-        ? "Retry deletion"
-        : "Delete application",
+      ? t("app.props.delete.descriptionProject")
+      : t("app.props.delete.descriptionApp"),
+    actionLabel:
+      projectDeleting || appDeleting
+        ? t("app.props.delete.retryAction")
+        : t("app.props.delete.deleteAction"),
     statusLabel,
     banner,
   };
@@ -853,6 +879,9 @@ export function buildAppProps(input: BuildAppPropsInput): AppProps | undefined {
   }
 
   const now = input.now ?? new Date();
+  const locale = normalizeUiLocale(input.locale);
+  const fallbackLocale = normalizeUiLocale(input.fallbackLocale);
+  const t = translator(locale, fallbackLocale);
   const master = isMasterApp(project.id, app.appKey);
   const runtime = input.site.runtime.get(app.id) ?? "stopped";
   const process = input.site.process.get(app.id) ?? {
@@ -895,18 +924,18 @@ export function buildAppProps(input: BuildAppPropsInput): AppProps | undefined {
       master,
     },
     header: {
-      overline: "Application",
+      overline: t("app.props.header.overline"),
       title: app.appKey,
       description: master
-        ? "Built-in Hanse assistant. Configure it like an agent; workspace work goes through its tools."
-        : "Repository state and lightweight git actions for this application.",
+        ? t("app.props.header.descriptionMaster")
+        : t("app.props.header.descriptionApp"),
       meta: [project.name, app.kind ?? "app", master ? folder : app.path],
       showChatTerminal: !deletionPending,
     },
     runtime: {
       state: runtime,
       process,
-      label: RUNTIME_META[runtime].label,
+      label: t(RUNTIME_META[runtime].labelKey),
       glyph: RUNTIME_META[runtime].glyph,
       tone: RUNTIME_META[runtime].tone,
       configured: runtimeConfigured,
@@ -920,12 +949,13 @@ export function buildAppProps(input: BuildAppPropsInput): AppProps | undefined {
       runtimeConfigured,
       runtime,
       links.settings,
+      t,
     ),
-    image: imageProps(project.id, app, runtime, deletionPending),
+    image: imageProps(project.id, app, runtime, deletionPending, t),
     git: {
       apiBase,
       statusHref: `${apiBase}/status`,
-      refreshLabel: "Refresh repository status",
+      refreshLabel: t("app.props.git.refreshLabel"),
       summary: appGitSummary(input.gitStatus ?? null, input.gitError ?? null),
     },
     ssh: sshProps(input, app.id, links.ssh, now),
@@ -934,20 +964,19 @@ export function buildAppProps(input: BuildAppPropsInput): AppProps | undefined {
       available: canRestart,
       action: `/api/apps/${encoded(app.appKey)}/restart?project=${encoded(project.id)}`,
       returnTo: appHref,
-      label: "Restart agent",
-      dialogTitle: `Restart ${app.appKey}?`,
-      dialogBody: "An active turn will be interrupted. Sessions are kept.",
+      label: t("app.actions.restartAgent"),
+      dialogTitle: t("app.props.restart.dialogTitle", { app: app.appKey }),
+      dialogBody: t("app.props.restart.dialogBody"),
     },
     start: {
       action: `/api/apps/${encoded(app.appKey)}/start?project=${encoded(project.id)}`,
     },
     stop: {
       action: `/api/apps/${encoded(app.appKey)}/stop?project=${encoded(project.id)}`,
-      dialogTitle: `Stop ${app.appKey}?`,
-      dialogBody:
-        "The agent container will be stopped to free memory. An active turn will be interrupted; sessions are kept.",
+      dialogTitle: t("app.props.stop.dialogTitle", { app: app.appKey }),
+      dialogBody: t("app.props.stop.dialogBody"),
     },
-    delete: deleteProps(project, app, appHref),
+    delete: deleteProps(project, app, appHref, t),
     master,
     profileWarnings: input.profileWarnings ?? [],
   };

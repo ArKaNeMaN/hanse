@@ -9,6 +9,7 @@ import { encodeContentDisposition } from "../attachments/names.js";
 import { appStateRoot } from "../attachments/paths.js";
 import { appDir, type FoundApp, findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
+import { httpTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest } from "./handler.js";
 
 function headerValue(value: string | string[] | undefined): string | undefined {
@@ -64,9 +65,10 @@ export async function handleAgentMediaDownload(
   response: ServerResponse,
   url: URL,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const match = /^\/api\/apps\/([^/]+)\/agent-media\/([^/]+)$/.exec(url.pathname);
   if (match === null) {
-    json(response, 404, { error: "not found" });
+    json(response, 404, { error: tr("errors.api.notFound") });
     return;
   }
   const httpRequest: HttpRequest = {
@@ -81,28 +83,28 @@ export async function handleAgentMediaDownload(
   };
   const principal = principalFrom(deps, httpRequest);
   if (principal === undefined) {
-    json(response, 401, { error: "sign in required" });
+    json(response, 401, { error: tr("errors.api.signInRequired") });
     return;
   }
   if (principal.kind !== "human") {
-    json(response, 403, { error: "only a human principal may download agent media" });
+    json(response, 403, { error: tr("errors.media.humanOnlyDownloadAgent") });
     return;
   }
   const found = findApp(deps, projectParam(httpRequest), decode(match[1] ?? ""));
   if (found === undefined || deps.agentsHome === undefined) {
-    json(response, 404, { error: "file not found", code: "agent_media_not_found" });
+    json(response, 404, { error: tr("errors.media.fileNotFound"), code: "agent_media_not_found" });
     return;
   }
   const appRoot = appStateRoot(deps.agentsHome, found.project.id, found.app.appKey);
   const row = readAgentMedia(deps.db, found.app.id, decode(match[2] ?? ""));
   if (row === undefined || row.state !== "attached") {
-    json(response, 404, { error: "file not found", code: "agent_media_not_found" });
+    json(response, 404, { error: tr("errors.media.fileNotFound"), code: "agent_media_not_found" });
     return;
   }
   const opened = openAgentMediaFile(appRoot, row);
   if (opened === undefined) {
     markAgentMediaMissing(deps.db, found.app.id, row.id, new Date().toISOString());
-    json(response, 404, { error: "file not found", code: "agent_media_not_found" });
+    json(response, 404, { error: tr("errors.media.fileNotFound"), code: "agent_media_not_found" });
     return;
   }
   const disposition =

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import type { SettingsPendingRowProps, SettingsProps } from "../settings-types.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -9,6 +10,7 @@ import SmartLink from "./SmartLink.vue";
 defineProps<{ settings: SettingsProps }>();
 const emit = defineEmits<{ changed: [message: string] }>();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 const busy = ref<string | null>(null);
 
@@ -22,14 +24,14 @@ async function restart(entry: SettingsPendingRowProps): Promise<void> {
       json: {},
     });
     const message = result.restarted
-      ? "Agent restarted."
-      : "Agent is not running; settings apply on next start.";
+      ? t("settings.restartSection.agentRestarted")
+      : t("settings.restartSection.notRunning");
     emit("changed", message);
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not restart the agent.";
+        : t("settings.restartSection.restartError");
     toasts.push(message, "error");
   } finally {
     busy.value = null;
@@ -51,7 +53,7 @@ async function restart(entry: SettingsPendingRowProps): Promise<void> {
         :id="`pending-${entry.appId}`"
       >
         <span class="status" data-state="awaiting_approval">
-          <AppIcon name="stamp" />Restart required
+          <AppIcon name="stamp" />{{ t("settings.restartSection.restartRequired") }}
         </span>
         <SmartLink class="small" :to="entry.href">{{ entry.appKey }}</SmartLink>
         <span class="small">{{ entry.reasonLabels.join(", ") }}</span>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
+import type { SelectorOption } from "../selector-types.js";
 import type {
   SettingsProps,
   SettingsRowProps,
@@ -12,10 +14,39 @@ import AppIcon from "./AppIcon.vue";
 import SettingsConfirmDialog from "./SettingsConfirmDialog.vue";
 import SettingsRow from "./SettingsRow.vue";
 import StatusPill from "./StatusPill.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 const props = defineProps<{ settings: SettingsProps }>();
 const emit = defineEmits<{ changed: [message: string]; dirty: [row: SettingsRowProps] }>();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
+const localeValue = ref(props.settings.notifications.locale?.value ?? "en");
+const localeOptions = computed<readonly SelectorOption[]>(() => [
+  { value: "en", label: t("settings.languageNames.en") },
+  { value: "ru", label: t("settings.languageNames.ru") },
+]);
+
+async function saveTelegramLocale(): Promise<void> {
+  if (busy.value !== null) {
+    return;
+  }
+  busy.value = "telegram-locale";
+  try {
+    await apiMutation("/api/settings", {
+      json: {
+        ...targetBody(),
+        key: "notifications.telegram.locale",
+        action: "set",
+        value: localeValue.value,
+      },
+    });
+    emit("changed", t("settings.notices.saved"));
+  } catch (error) {
+    toasts.push(failure(error, t("common.error")), "error");
+  } finally {
+    busy.value = null;
+  }
+}
 
 type PendingClear =
   | { readonly kind: "row"; readonly row: SettingsRowProps }
@@ -46,11 +77,26 @@ function secrets(): readonly SettingsTelegramSecretProps[] {
 function secretPill(secret: SettingsTelegramSecretProps): PillSpec {
   switch (secret.status.state) {
     case "set":
-      return { variant: "status", dataState: "delivered", icon: "check", label: "Set" };
+      return {
+        variant: "status",
+        dataState: "delivered",
+        icon: "check",
+        label: t("settings.telegramSection.pillSet"),
+      };
     case "cleared":
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Cleared" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.telegramSection.pillCleared"),
+      };
     default:
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Missing" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.telegramSection.pillMissing"),
+      };
   }
 }
 
@@ -106,7 +152,7 @@ function onCaptureSubmit(event: Event): void {
   const value =
     form.querySelector<HTMLElement>("[data-selected-value]")?.dataset.selectedValue ?? "";
   if (value !== "off" && value !== "attention" && value !== "all") {
-    toasts.push("Choose a notification mode.", "error");
+    toasts.push(t("settings.telegramSection.chooseMode"), "error");
     return;
   }
   void mutateRow(props.settings.notifications.rows.mode, "set", value);
@@ -125,9 +171,12 @@ async function mutateRow(
     await apiMutation(row.form.action, {
       json: { ...targetBody(), key: row.key, action, ...(action === "set" ? { value } : {}) },
     });
-    emit("changed", action === "clear" ? "Setting cleared." : row.form.successNotice);
+    emit(
+      "changed",
+      action === "clear" ? t("settings.notices.settingCleared") : row.form.successNotice,
+    );
   } catch (error) {
-    toasts.push(failure(error, "Could not save the setting."), "error");
+    toasts.push(failure(error, t("settings.telegramSection.saveError")), "error");
   } finally {
     busy.value = null;
   }
@@ -151,9 +200,9 @@ async function mutateSecret(
         ...(action === "set" ? { value: value ?? "" } : {}),
       },
     });
-    emit("changed", "Telegram secret updated.");
+    emit("changed", t("settings.notices.telegramSecretUpdated"));
   } catch (error) {
-    toasts.push(failure(error, "Could not update the Telegram secret."), "error");
+    toasts.push(failure(error, t("settings.telegramSection.secretUpdateError")), "error");
   } finally {
     busy.value = null;
   }
@@ -171,7 +220,7 @@ async function submitSecret(
   if (action === "set") {
     const value = secretValue(form);
     if (value.trim().length === 0) {
-      toasts.push(`${secret.label} is required.`, "error");
+      toasts.push(t("settings.telegramSection.secretRequired", { label: secret.label }), "error");
       return;
     }
     await mutateSecret(secret, "set", value);
@@ -188,9 +237,9 @@ async function sendTest(): Promise<void> {
   busy.value = "test";
   try {
     await apiMutation(props.settings.notifications.test.action, { json: targetBody() });
-    toasts.push("Test message sent.", "success");
+    toasts.push(t("settings.telegramSection.testSent"), "success");
   } catch (error) {
-    toasts.push(failure(error, "Telegram test failed."), "error");
+    toasts.push(failure(error, t("settings.telegramSection.testFailed")), "error");
   } finally {
     busy.value = null;
   }
@@ -216,13 +265,38 @@ const dialogBody = computed<string>(() => {
   }
   return pending.kind === "row"
     ? props.settings.labels.actions.clearBody
-    : `Clear the ${pending.secret.label} at this scope?`;
+    : t("settings.telegramSection.clearSecretBody", { label: pending.secret.label });
 });
 </script>
 
 <template>
   <div class="stack--tight" @submit.capture="onCaptureSubmit">
     <p class="hint">{{ settings.labels.notifications.hint }}</p>
+
+    <form class="setting-row setting-row--console" @submit.prevent="saveTelegramLocale">
+      <div class="setting-row__body">
+        <p class="setting-row__title">{{ t("settings.telegramLocale.title") }}</p>
+        <p class="hint">{{ t("settings.telegramLocale.description") }}</p>
+        <div class="field">
+          <label class="label" for="notifications-telegram-locale">
+            {{ t("settings.telegramLocale.title") }}
+          </label>
+          <TargetSelector
+            id="notifications-telegram-locale"
+            :options="localeOptions"
+            :value="localeValue"
+            full-width
+            @select="(value) => (localeValue = value)"
+          />
+          <p class="hint">{{ t("settings.telegramLocale.fallbackHint") }}</p>
+        </div>
+        <div class="setting-row__actions">
+          <button class="btn btn-primary btn-sm" type="submit" :disabled="busy !== null">
+            {{ settings.labels.actions.save }}
+          </button>
+        </div>
+      </div>
+    </form>
 
     <div
       v-if="settings.notifications.warning !== null"
@@ -231,7 +305,7 @@ const dialogBody = computed<string>(() => {
       aria-labelledby="settings-notifications-warning-title"
     >
       <p class="settings-warning__title" id="settings-notifications-warning-title">
-        <AppIcon name="alert-triangle" />Warning
+        <AppIcon name="alert-triangle" />{{ t("settings.telegramSection.warning") }}
       </p>
       <p class="hint">{{ settings.notifications.warning }}</p>
     </div>
@@ -272,7 +346,10 @@ const dialogBody = computed<string>(() => {
         <span class="setting-row__chevron"><AppIcon name="chevron-down" /></span>
       </summary>
       <div class="setting-row__body">
-        <p class="hint">Secret: <span class="mono">{{ secret.masked }}</span></p>
+        <p class="hint">
+          {{ t("settings.telegramSection.secretLabel") }}
+          <span class="mono">{{ secret.masked }}</span>
+        </p>
         <form class="setting-row__form" @submit.prevent="submitSecret($event, secret, 'set')">
           <div class="field">
             <label class="label" :for="`telegram-${secret.field}-value`">{{ secret.label }}</label>

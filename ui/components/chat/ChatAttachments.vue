@@ -5,6 +5,7 @@
  * emits user intents.
  */
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   attachmentIsMutable,
   attachmentModeLabel,
@@ -18,6 +19,7 @@ import {
   type AttachmentChip,
   attachmentStateText,
 } from "../../chat/attachments.js";
+import { currentUiLocale, translate } from "../../i18n/index.js";
 import type { SelectorOption } from "../../selector-types.js";
 import AppIcon from "../AppIcon.vue";
 import TargetSelector from "../TargetSelector.vue";
@@ -29,6 +31,7 @@ const props = defineProps<{
   commandActive?: boolean;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
   "add-files": [files: File[]];
   retry: [key: string];
@@ -81,21 +84,25 @@ function onDrop(event: DragEvent): void {
 }
 
 function chipSub(chip: AttachmentChip): string {
+  const size = formatAttachmentSize(chip.size, currentUiLocale());
   if (chip.status === "uploading") {
-    return `Uploading ${Math.round(chip.progress)}% · ${formatAttachmentSize(chip.size)}`;
+    return t("chat.attachments.uploading", {
+      percent: Math.round(chip.progress),
+      size,
+    });
   }
-  if (chip.status === "error") return chip.error ?? "Upload failed";
-  const parts = [formatAttachmentSize(chip.size)];
+  if (chip.status === "error") return chip.error ?? translate("chat.attachments.failed");
+  const parts = [size];
   if (chip.mime.length > 0) parts.push(chip.mime);
   const state = attachmentStateText(chip.state);
   if (state.length > 0) parts.push(state);
-  parts.push(attachmentModeLabel(chip.kind, chip.mode));
+  parts.push(attachmentModeLabel(chip.kind, chip.mode, translate));
   return parts.join(" · ");
 }
 
 function modeOptions(chip: AttachmentChip): ReturnType<typeof attachmentModeOptions> {
   return chip.status === "ready" && attachmentIsMutable(chip)
-    ? attachmentModeOptions(chip.kind)
+    ? attachmentModeOptions(chip.kind, translate)
     : [];
 }
 
@@ -125,7 +132,7 @@ function canRemove(chip: AttachmentChip): boolean {
       'chat-attachments--empty': attachments.length === 0 && !quotaWarning,
     }"
     role="group"
-    aria-label="Attachments"
+    :aria-label="t('chat.attachments.label')"
     data-chat-attachments
     :data-drop-target="dragging ? 'true' : undefined"
     @dragenter="onDragEnter"
@@ -148,8 +155,11 @@ function canRemove(chip: AttachmentChip): boolean {
           <AppIcon :name="chip.kind === 'image' ? 'image' : 'file'" />
         </span>
         <div class="chat-attachment__meta">
-          <span class="chat-attachment__name" :title="chip.name || 'Attachment'">
-            {{ chip.name || "Attachment" }}
+          <span
+            class="chat-attachment__name"
+            :title="chip.name || t('chat.attachments.attachment')"
+          >
+            {{ chip.name || t("chat.attachments.attachment") }}
           </span>
           <span class="chat-attachment__sub">{{ chipSub(chip) }}</span>
         </div>
@@ -159,18 +169,26 @@ function canRemove(chip: AttachmentChip): boolean {
             class="btn btn-secondary btn-sm"
             type="button"
             data-attachment-retry
-            :aria-label="`Retry ${chip.name || 'attachment'}`"
+            :aria-label="
+              t('chat.attachments.retryNamed', {
+                name: chip.name || t('chat.attachments.attachment'),
+              })
+            "
             @click="emit('retry', chip.key)"
           >
-            Retry
+            {{ t("chat.attachments.retry") }}
           </button>
           <TargetSelector
             v-if="modeOptions(chip).length > 0"
             variant="compact"
             :options="modeSelectOptions(chip)"
             :value="modeValue(chip)"
-            :aria-label="`Delivery mode for ${chip.name || 'attachment'}`"
-            title="Delivery mode"
+            :aria-label="
+              t('chat.attachments.deliveryModeFor', {
+                name: chip.name || t('chat.attachments.attachment'),
+              })
+            "
+            :title="t('chat.attachments.deliveryMode')"
             data-attachment-mode
             @select="onModeSelect(chip, $event)"
           />
@@ -180,15 +198,21 @@ function canRemove(chip: AttachmentChip): boolean {
             :data-inline="attachmentSupportsInlineMode(chip.kind) ? undefined : 'false'"
           >
             {{
-              attachmentIsMutable(chip) ? "File only" : attachmentModeLabel(chip.kind, chip.mode)
+              attachmentIsMutable(chip)
+                ? t("chat.attachments.fileOnly")
+                : attachmentModeLabel(chip.kind, chip.mode, translate)
             }}
           </span>
           <button
             v-if="chip.status === 'uploading'"
             class="btn btn-ghost btn-icon btn-sm chat-attachment__remove"
             type="button"
-            :aria-label="`Cancel ${chip.name || 'attachment'} upload`"
-            title="Cancel upload"
+            :aria-label="
+              t('chat.attachments.cancelNamedUpload', {
+                name: chip.name || t('chat.attachments.attachment'),
+              })
+            "
+            :title="t('chat.attachments.cancelUpload')"
             data-attachment-cancel
             @click="emit('cancel', chip.key)"
           >
@@ -198,9 +222,17 @@ function canRemove(chip: AttachmentChip): boolean {
             v-else
             class="btn btn-ghost btn-icon btn-sm chat-attachment__remove"
             type="button"
-            :aria-label="`Remove ${chip.name || 'attachment'}`"
+            :aria-label="
+              t('chat.attachments.removeNamed', {
+                name: chip.name || t('chat.attachments.attachment'),
+              })
+            "
             :disabled="!canRemove(chip)"
-            :title="canRemove(chip) ? 'Remove' : 'This attachment has already been delivered'"
+            :title="
+              canRemove(chip)
+                ? t('chat.attachments.remove')
+                : t('chat.attachments.alreadyDelivered')
+            "
             data-attachment-remove
             @click="emit('remove', chip.key)"
           >
@@ -211,7 +243,11 @@ function canRemove(chip: AttachmentChip): boolean {
           v-if="chip.status === 'uploading'"
           class="chat-attachment__progress"
           role="progressbar"
-          :aria-label="`Uploading ${chip.name || 'attachment'}`"
+          :aria-label="
+            t('chat.attachments.uploadingNamed', {
+              name: chip.name || t('chat.attachments.attachment'),
+            })
+          "
           aria-valuemin="0"
           aria-valuemax="100"
           :aria-valuenow="Math.round(chip.progress)"
@@ -224,7 +260,7 @@ function canRemove(chip: AttachmentChip): boolean {
       </div>
     </div>
     <p v-if="quotaWarning" class="chat-attachments__quota" data-chat-attachment-quota>
-      Attachment storage {{ Math.round(quotaPercent ?? 0) }}% full
+      {{ t("chat.attachments.quota", { percent: Math.round(quotaPercent ?? 0) }) }}
     </p>
   </div>
 </template>

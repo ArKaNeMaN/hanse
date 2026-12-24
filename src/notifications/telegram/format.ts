@@ -1,4 +1,6 @@
+import { t as serverT } from "../../i18n/server.js";
 import { sanitizeProcessError } from "../../opencode/process-errors.js";
+import { normalizeUiLocale, type UiLocale } from "../../shared/i18n/locale.js";
 
 /** Rich messages allow 32768 UTF-8 characters; keep a code-point budget below it. */
 export const RICH_CHAR_BUDGET = 30_000;
@@ -65,6 +67,8 @@ export interface NotificationBodyInput {
 
 export interface NotificationLinkInput {
   publicBaseUrl?: string | null;
+  locale?: UiLocale;
+  fallbackLocale?: UiLocale;
   projectId?: string | null;
   appKey?: string | null;
   sessionId?: string | null;
@@ -144,8 +148,12 @@ function expiryText(value: string | Date | null | undefined): string | undefined
   return Number.isNaN(parsed.getTime()) ? nonEmpty(value) : parsed.toISOString();
 }
 
-function heading(projectName: string, appName: string | null | undefined): string {
-  const project = nonEmpty(projectName) ?? "Project";
+function heading(
+  projectName: string,
+  appName: string | null | undefined,
+  fallback: string,
+): string {
+  const project = nonEmpty(projectName) ?? fallback;
   const app = nonEmpty(appName);
   return app === undefined ? project : `${project} / ${app}`;
 }
@@ -153,20 +161,30 @@ function heading(projectName: string, appName: string | null | undefined): strin
 /** Build the plain-label message body for one notification kind (design §5.3). */
 export function formatNotificationBody(
   input: NotificationBodyInput,
-  options: { secrets?: Iterable<string | null | undefined> } = {},
+  options: {
+    secrets?: Iterable<string | null | undefined>;
+    locale?: UiLocale;
+    fallbackLocale?: UiLocale;
+  } = {},
 ): string {
   const secrets = options.secrets ?? [];
-  const project = nonEmpty(input.projectName) ?? "Project";
+  const locale = normalizeUiLocale(options.locale ?? "en");
+  const fallbackLocale = normalizeUiLocale(options.fallbackLocale ?? "en");
+  const tr = (key: string, params?: Record<string, unknown>): string =>
+    serverT(locale, key, params, undefined, fallbackLocale);
+  const project = nonEmpty(input.projectName) ?? tr("telegram.projectFallback");
   const app = nonEmpty(input.appName);
   const title = nonEmpty(input.sessionTitle);
-  const header = heading(project, app);
+  const header = heading(project, app, tr("telegram.projectFallback"));
   const sanitized = (value: unknown): string => sanitizeNotificationText(value, secrets);
 
   switch (input.kind) {
     case "turn_completed": {
       const answer = nonEmpty(input.answer);
       const body =
-        input.includeAnswer === false || answer === undefined ? "Done" : textOf(input.answer);
+        input.includeAnswer === false || answer === undefined
+          ? tr("telegram.done")
+          : textOf(input.answer);
       return joinLines([header, title, "", body]);
     }
     case "question": {
@@ -177,7 +195,7 @@ export function formatNotificationBody(
         .map((option) => `- ${option}`)
         .join("\n");
       return joinLines([
-        `${header} - needs an answer`,
+        `${header} - ${tr("telegram.needsAnswer")}`,
         title,
         "",
         questionHeader === undefined ? undefined : `**${questionHeader}**`,
@@ -186,12 +204,12 @@ export function formatNotificationBody(
       ]);
     }
     case "permission": {
-      const permission = nonEmpty(input.permission) ?? "Permission required";
+      const permission = nonEmpty(input.permission) ?? tr("telegram.permissionFallback");
       const tool = nonEmpty(input.tool);
       const patterns = patternsText(input.patterns);
       const command = nonEmpty(input.command);
       return joinLines([
-        `${header} - permission required`,
+        `${header} - ${tr("telegram.permissionRequired")}`,
         title,
         tool === undefined ? permission : `${permission} (${tool})`,
         patterns === undefined ? undefined : sanitized(patterns),
@@ -199,35 +217,35 @@ export function formatNotificationBody(
       ]);
     }
     case "ssh_approval": {
-      const host = nonEmpty(input.host) ?? "Unknown host";
-      const action = nonEmpty(input.action) ?? "approval";
+      const host = nonEmpty(input.host) ?? tr("telegram.hostFallback");
+      const action = nonEmpty(input.action) ?? tr("telegram.actionFallback");
       const preview = nonEmpty(input.commandPreview);
       const expires = expiryText(input.expiresAt);
       return joinLines([
-        `${header} - SSH approval`,
+        `${header} - ${tr("telegram.sshApproval")}`,
         `${host} - ${action}`,
         preview === undefined ? undefined : sanitized(preview),
-        expires === undefined ? undefined : `Expires ${expires}.`,
+        expires === undefined ? undefined : tr("telegram.expires", { date: expires }),
       ]);
     }
     case "handoff_approval":
       return joinLines([
-        `${project} - handoff approval`,
-        handoffRoute(input),
+        `${project} - ${tr("telegram.handoffApproval")}`,
+        handoffRoute(input, tr),
         nonEmpty(input.summary),
       ]);
     case "handoff_waiting_operator":
       return joinLines([
-        `${project} - handoff reply needs an operator`,
-        handoffRoute(input),
+        `${project} - ${tr("telegram.handoffWaiting")}`,
+        handoffRoute(input, tr),
         nonEmpty(input.summary),
       ]);
     case "handoff_failed": {
       const state = nonEmpty(input.state);
       const reason = nonEmpty(input.reason);
       return joinLines([
-        `${project} - handoff failed`,
-        handoffRoute(input),
+        `${project} - ${tr("telegram.handoffFailed")}`,
+        handoffRoute(input, tr),
         state === undefined && reason === undefined
           ? undefined
           : sanitized([state, reason].filter((part) => part !== undefined).join(" / ")),
@@ -235,8 +253,8 @@ export function formatNotificationBody(
     }
     case "thread_message_waiting":
       return joinLines([
-        `${project} - thread message needs an operator`,
-        handoffRoute(input),
+        `${project} - ${tr("telegram.threadWaiting")}`,
+        handoffRoute(input, tr),
         nonEmpty(input.summary) === undefined
           ? undefined
           : sanitized(nonEmpty(input.summary) ?? ""),
@@ -246,12 +264,12 @@ export function formatNotificationBody(
       ]);
     case "agent_interrupted":
       return joinLines([
-        `${header} - agent interrupted`,
+        `${header} - ${tr("telegram.agentInterrupted")}`,
         title,
-        sanitized(nonEmpty(input.message) ?? "The agent stopped unexpectedly."),
+        sanitized(nonEmpty(input.message) ?? tr("telegram.agentStopped")),
       ]);
     case "host_memory": {
-      const message = nonEmpty(input.message) ?? "Host memory alert";
+      const message = nonEmpty(input.message) ?? tr("telegram.hostMemoryAlert");
       return message
         .split("\n")
         .map((line) => sanitized(line))
@@ -260,14 +278,17 @@ export function formatNotificationBody(
   }
 }
 
-function handoffRoute(input: NotificationBodyInput): string {
-  const source = nonEmpty(input.source) ?? "source";
-  const target = nonEmpty(input.target) ?? "target";
+function handoffRoute(input: NotificationBodyInput, tr: (key: string) => string): string {
+  const source = nonEmpty(input.source) ?? tr("telegram.sourceFallback");
+  const target = nonEmpty(input.target) ?? tr("telegram.targetFallback");
   return `${source} -> ${target}`;
 }
 
 /** Build the session/app/project link button (design §5.3). */
 export function buildTelegramLink(input: NotificationLinkInput): TelegramLink | undefined {
+  const locale = normalizeUiLocale(input.locale ?? "en");
+  const fallbackLocale = normalizeUiLocale(input.fallbackLocale ?? "en");
+  const tr = (key: string): string => serverT(locale, key, undefined, undefined, fallbackLocale);
   const base = nonEmpty(input.publicBaseUrl)?.replace(/\/+$/, "");
   if (base === undefined) return undefined;
   const projectId = nonEmpty(input.projectId);
@@ -275,18 +296,21 @@ export function buildTelegramLink(input: NotificationLinkInput): TelegramLink | 
   const sessionId = nonEmpty(input.sessionId);
   if (projectId !== undefined && appKey !== undefined && sessionId !== undefined) {
     return {
-      text: "Open session",
+      text: tr("telegram.openSession"),
       url: `${base}/chat?app=${encodeURIComponent(appKey)}&project=${encodeURIComponent(projectId)}&session=${encodeURIComponent(sessionId)}`,
     };
   }
   if (projectId !== undefined && appKey !== undefined) {
     return {
-      text: "Open app",
+      text: tr("telegram.openApp"),
       url: `${base}/chat?app=${encodeURIComponent(appKey)}&project=${encodeURIComponent(projectId)}`,
     };
   }
   if (projectId !== undefined) {
-    return { text: "Open project", url: `${base}/projects/${encodeURIComponent(projectId)}` };
+    return {
+      text: tr("telegram.openProject"),
+      url: `${base}/projects/${encodeURIComponent(projectId)}`,
+    };
   }
   return undefined;
 }
@@ -672,7 +696,11 @@ export function chunkTelegramMarkdown(markdown: string): {
 
 /** Build the complete notification body, chunk rows, and link button. */
 export function formatTelegramMessage(input: FormatMessageInput): FormattedTelegramMessage {
-  const body = formatNotificationBody(input, { secrets: input.secrets });
+  const body = formatNotificationBody(input, {
+    secrets: input.secrets,
+    ...(input.locale === undefined ? {} : { locale: input.locale }),
+    ...(input.fallbackLocale === undefined ? {} : { fallbackLocale: input.fallbackLocale }),
+  });
   const link = input.link ?? buildTelegramLink(input);
   const { chunks, truncated } = chunkTelegramMarkdown(body);
   return link === undefined ? { body, chunks, truncated } : { body, chunks, link, truncated };

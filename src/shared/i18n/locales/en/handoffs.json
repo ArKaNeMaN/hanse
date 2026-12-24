@@ -1,0 +1,133 @@
+{
+  "page": {
+    "overline": "Workbench",
+    "title": "Handoffs",
+    "description": "Requests between sibling applications, with operator approval where required.",
+    "total": "{count} total",
+    "waiting": "{count} waiting",
+    "active": "{count} active",
+    "repliesWaiting": "{count} replies waiting",
+    "updating": "Updating handoffs…",
+    "loading": "Loading handoffs…",
+    "errorTitle": "Handoffs could not be loaded",
+    "notFoundTitle": "Handoffs not found",
+    "loadError": "Could not load the handoff inbox."
+  },
+  "filters": {
+    "ariaLabel": "Handoff filter",
+    "all": "All",
+    "waiting": "Waiting",
+    "active": "Active",
+    "closed": "Closed",
+    "replies": "Replies",
+    "cross": "Cross-project"
+  },
+  "search": {
+    "label": "Search handoffs",
+    "placeholder": "Id, summary, application",
+    "submit": "Search",
+    "clear": "Clear search"
+  },
+  "empty": {
+    "titles": {
+      "all": "No handoffs yet",
+      "matching": "No matching handoffs",
+      "waiting": "No handoffs waiting",
+      "active": "No active handoffs",
+      "replies": "No replies waiting",
+      "cross": "No cross-project handoffs",
+      "closed": "No closed handoffs"
+    },
+    "bodies": {
+      "all": "Handoffs route work between applications. Open a project to create the first one.",
+      "matching": "Nothing matches “{query}” in this filter.",
+      "waiting": "Approval requests arrive here when an agent requires a human decision.",
+      "active": "Queued, dispatching, and in-progress handoffs appear here.",
+      "replies": "Sibling replies that need a source session or an operator decision appear here.",
+      "cross": "Handoffs routed to an application in another project appear here.",
+      "closed": "Delivered, rejected, failed, expired, and cancelled handoffs appear here."
+    },
+    "actions": {
+      "openProject": "Open a project",
+      "clearSearch": "Clear search",
+      "showAll": "Show all handoffs"
+    }
+  },
+  "titles": {
+    "all": "All handoffs",
+    "waiting": "Waiting for approval",
+    "active": "Active handoffs",
+    "closed": "Closed handoffs",
+    "cross": "Cross-project handoffs"
+  },
+  "badge": {
+    "crossProject": "Cross-project"
+  },
+  "table": {
+    "id": "Id",
+    "route": "Route",
+    "state": "State",
+    "summary": "Summary",
+    "updated": "Updated",
+    "actions": "Actions",
+    "reject": "Reject",
+    "approve": "Approve",
+    "review": "Review"
+  },
+  "messages": {
+    "replyApproved": "Reply approved.",
+    "replyRejected": "Reply rejected.",
+    "handoffApproved": "Handoff approved.",
+    "handoffRejected": "Handoff rejected.",
+    "decisionFailed": "Could not record the decision.",
+    "actionFailed": "Could not complete the action.",
+    "relaunchStarted": "Reply started in a new session.",
+    "retryQueued": "Reply delivery queued.",
+    "replyCancelled": "Reply delivery cancelled.",
+    "handoffCancelled": "Handoff cancelled."
+  },
+  "dialog": {
+    "titleReviewReply": "Review reply",
+    "titleReviewHandoff": "Review handoff",
+    "titleDetail": "Handoff detail",
+    "metaRoute": "{id} / {from} to {to}",
+    "specification": "Specification",
+    "policy": "Policy",
+    "policyLine": "Dispatch: {dispatch} · Reply: {reply} · Origin: {origin}",
+    "dispatch": "Dispatch",
+    "reply": "Reply",
+    "origin": "Origin",
+    "sessions": "Sessions",
+    "source": "Source",
+    "target": "Target",
+    "sessionNone": "none",
+    "sessionFallback": "session",
+    "operatorCreated": "Operator-created (no source session)",
+    "notBound": "Not bound to a session yet",
+    "notDispatched": "Not dispatched yet",
+    "sourceDeleted": "The source session was deleted; any reply will wait for an operator decision.",
+    "attempts": "Attempts",
+    "created": "created {time}",
+    "updated": "updated {time}",
+    "requestFailed": "Request failed",
+    "result": "Result",
+    "resultWithOutcome": "Result ({outcome})",
+    "via": "via {via}",
+    "delivered": "Delivered {time} to {session}",
+    "operatorNote": "Operator note",
+    "operatorNoteOptional": "Operator note, optional",
+    "operatorNotePlaceholder": "Context for the new session",
+    "relaunchHint": "The original request, the sibling reply, and this note are sent to a new {app} session.",
+    "startNewSession": "Start in a new session",
+    "retryReply": "Retry reply delivery",
+    "cancelReply": "Cancel reply",
+    "cancelHandoff": "Cancel handoff",
+    "reasonOptional": "Reason, optional",
+    "reasonPlaceholder": "Record why this is approved or rejected",
+    "reasonHint": "The reason is written to the handoff audit trail.",
+    "approveReply": "Approve reply",
+    "approveHandoff": "Approve handoff",
+    "rejectReply": "Reject reply",
+    "rejectHandoff": "Reject handoff"
+  }
+}

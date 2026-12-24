@@ -5,6 +5,7 @@
  * rebuild the DOM per token.
  */
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   isHanseTool,
   normalizeToolName,
@@ -26,6 +27,7 @@ import {
   type TranscriptDetailScope,
 } from "../../chat/transcript-memory.js";
 import type { ChatMessagePartView } from "../../chat/types.js";
+import { translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 import DiffView from "./DiffView.vue";
 import ReadView from "./ReadView.vue";
@@ -34,6 +36,7 @@ import WriteView from "./WriteView.vue";
 const TOOL_OUTPUT_THROTTLE_MS = 100;
 
 const props = defineProps<{ part: ChatMessagePartView }>();
+const { t } = useI18n({ useScope: "global" });
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
 const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
 
@@ -59,7 +62,7 @@ const tool = computed(() =>
       ? data.value.type
       : "tool",
 );
-const displayName = computed(() => toolDisplayName(tool.value));
+const displayName = computed(() => toolDisplayName(tool.value, translate));
 const normalizedTool = computed(() => normalizeToolName(tool.value));
 const isAgentMedia = computed(
   () => normalizedTool.value === "show_image" || normalizedTool.value === "send_file",
@@ -95,7 +98,7 @@ const output = computed(() => {
       return metadata.value.output;
     }
     if (tool.value === "bash") {
-      return "Waiting for output…";
+      return translate("chat.tool.waitingForOutput");
     }
   }
   if (
@@ -118,7 +121,7 @@ const output = computed(() => {
   if (typeof state.value.error === "string" && state.value.error.length > 0) {
     return state.value.error;
   }
-  return "No output";
+  return translate("chat.tool.noOutput");
 });
 const shownOutput = ref(output.value);
 const parsed = computed(() =>
@@ -128,7 +131,7 @@ const parsed = computed(() =>
 );
 const failure = computed(() => (parsed.value === null ? null : toolFailure(parsed.value)));
 const preview = computed(() => {
-  const summary = toolSummaryText(tool.value, input.value, parsed.value);
+  const summary = toolSummaryText(tool.value, input.value, parsed.value, translate);
   if (summary !== null && summary.length > 0) {
     return summary;
   }
@@ -142,7 +145,9 @@ const preview = computed(() => {
     case "grep": {
       const pattern = stringOf("pattern");
       const target = stringOf("path") || stringOf("filePath");
-      return pattern.length > 0 && target.length > 0 ? `${pattern} in ${target}` : pattern;
+      return pattern.length > 0 && target.length > 0
+        ? translate("chat.tool.summary.grepIn", { pattern, target })
+        : pattern;
     }
     case "glob":
       return stringOf("pattern");
@@ -158,7 +163,7 @@ const preview = computed(() => {
       );
   }
 });
-const chip = computed(() => toolStatusChip(status.value));
+const chip = computed(() => toolStatusChip(status.value, translate));
 const view = computed<ToolView | null>(() => extractToolView(data.value, tool.value, status.value));
 const allocated = computed<ToolView | null>(() =>
   view.value === null ? null : allocateView(view.value),
@@ -334,13 +339,13 @@ function onToggle(event: Event): void {
 function todoStatus(statusValue: unknown): { icon: string; label: string } {
   switch (statusValue) {
     case "completed":
-      return { icon: "check", label: "Done" };
+      return { icon: "check", label: t("chat.tool.todo.done") };
     case "in_progress":
-      return { icon: "activity", label: "Now" };
+      return { icon: "activity", label: t("chat.tool.todo.now") };
     case "cancelled":
-      return { icon: "slash", label: "Dropped" };
+      return { icon: "slash", label: t("chat.tool.todo.dropped") };
     default:
-      return { icon: "clock", label: "Pending" };
+      return { icon: "clock", label: t("chat.tool.todo.pending") };
   }
 }
 
@@ -382,16 +387,18 @@ onBeforeUnmount(() => {
       <AppIcon name="terminal" />
       <span class="mono" data-tool-name>{{ displayName }}</span>
       <span v-if="preview.length > 0" class="tool-call__path" :title="preview">{{ preview }}</span>
-      <span v-if="failure !== null" class="badge tool-call__result" data-tone="error"
-        >returned error</span
-      >
+      <span v-if="failure !== null" class="badge tool-call__result" data-tone="error">{{
+        t("chat.tool.returnedError")
+      }}</span>
       <span class="status" :data-state="chip.state">
         <AppIcon :name="chip.icon" />{{ chip.label }}
       </span>
     </summary>
 
     <template v-if="open">
-      <p v-if="part.bodyPending" class="hint" data-tool-body-loading>Loading…</p>
+      <p v-if="part.bodyPending" class="hint" data-tool-body-loading>
+        {{ t("chat.tool.loading") }}
+      </p>
       <div v-else-if="part.bodyError" class="tool-error" data-tool-body-error>
         <p class="tool-error__message">{{ part.bodyError }}</p>
         <button
@@ -400,7 +407,7 @@ onBeforeUnmount(() => {
           data-tool-body-retry
           @click="retryBody"
         >
-          Retry
+          {{ t("chat.tool.retry") }}
         </button>
       </div>
       <template v-else>
@@ -456,7 +463,9 @@ onBeforeUnmount(() => {
         >{{ shownOutput }}</pre>
         <div v-else-if="bodyKind === 'structured'" class="tool-call__structured">
           <div v-if="failure !== null" class="tool-error" data-tool-error>
-            <span class="tool-error__code mono">{{ failure.code || "error" }}</span>
+            <span class="tool-error__code mono">{{
+              failure.code || t("chat.tool.errorFallback")
+            }}</span>
             <p v-if="failure.message.length > 0" class="tool-error__message">
               {{ failure.message }}
             </p>
@@ -488,7 +497,7 @@ onBeforeUnmount(() => {
             data-tool-show-full
             @click="showFullBody"
           >
-            Show full
+            {{ t("chat.tool.showFull") }}
           </button>
         </template>
       </template>

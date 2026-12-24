@@ -1,4 +1,6 @@
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import VueI18nPlugin from "@intlify/unplugin-vue-i18n/vite";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
@@ -11,7 +13,13 @@ const repositoryRoot = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig({
   root: "ui",
   base: "/assets/ui/",
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    VueI18nPlugin({
+      include: resolve(repositoryRoot, "src/shared/i18n/locales/**"),
+      strictMessage: true,
+    }),
+  ],
   // The shared chat-highlight controller instantiates the existing Prism worker as a module worker.
   // Its worker imports chat-diff/vendor modules, so Rollup must emit ES rather than IIFE.
   worker: { format: "es" },

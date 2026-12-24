@@ -5,6 +5,7 @@ import {
 } from "../model-catalog/index.js";
 import { type ResolvedSettings, SettingsValidationError } from "../settings/index.js";
 import { buildSite } from "./dashboard.js";
+import { httpTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 import { parseSettingsTarget, providerConfigured, settingsPageEntities } from "./props/settings.js";
 import { authorizeUiRead, jsonResponse } from "./ui-api.js";
@@ -19,7 +20,6 @@ export const MODEL_CATALOG_UI_PATHS = [
 const MODEL_CATALOG_UI_PATH_SET: ReadonlySet<string> = new Set(MODEL_CATALOG_UI_PATHS);
 
 const NO_STORE = { "cache-control": "no-store" } as const;
-const NOT_FOUND = { error: "not found" };
 
 export function isModelCatalogUiPath(pathname: string): boolean {
   return MODEL_CATALOG_UI_PATH_SET.has(pathname);
@@ -67,8 +67,11 @@ function configuredProviderIds(resolved: ResolvedSettings): Set<string> {
 type PickerTarget = { readonly resolved: ResolvedSettings } | { readonly response: HttpResponse };
 
 function resolvePickerTarget(deps: HttpDeps, request: HttpRequest): PickerTarget {
+  const tr = httpTranslator(deps.settings);
   if (deps.settings === undefined) {
-    return { response: jsonResponse(503, { error: "settings are not configured" }, NO_STORE) };
+    return {
+      response: jsonResponse(503, { error: tr("errors.settings.notConfigured") }, NO_STORE),
+    };
   }
   let scope: ReturnType<typeof parseSettingsTarget>["scope"];
   let target: ReturnType<typeof parseSettingsTarget>["target"];
@@ -82,7 +85,9 @@ function resolvePickerTarget(deps: HttpDeps, request: HttpRequest): PickerTarget
   }
   const site = buildSite(deps);
   if (settingsPageEntities(site, scope, target) === undefined) {
-    return { response: jsonResponse(404, NOT_FOUND, NO_STORE) };
+    return {
+      response: jsonResponse(404, { error: tr("errors.api.notFound") }, NO_STORE),
+    };
   }
   return { resolved: deps.settings.resolve(target) };
 }
@@ -121,13 +126,14 @@ async function handlePicker(deps: HttpDeps, request: HttpRequest): Promise<HttpR
 }
 
 async function handlePickerModels(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const target = resolvePickerTarget(deps, request);
   if ("response" in target) {
     return target.response;
   }
   const rawProvider = (request.query as Record<string, unknown> | undefined)?.provider;
   if (typeof rawProvider !== "string" || rawProvider.trim().length === 0) {
-    return jsonResponse(400, { error: "provider is required" }, NO_STORE);
+    return jsonResponse(400, { error: tr("errors.modelCatalog.providerRequired") }, NO_STORE);
   }
   const providerId = rawProvider.trim();
   const { status, updatedAt, providers } = await mergedCatalog(deps);
@@ -139,7 +145,7 @@ async function handlePickerModels(deps: HttpDeps, request: HttpRequest): Promise
     provider === undefined ||
     provider.models.length === 0
   ) {
-    return jsonResponse(404, NOT_FOUND, NO_STORE);
+    return jsonResponse(404, { error: tr("errors.api.notFound") }, NO_STORE);
   }
   return jsonResponse(
     200,
@@ -171,7 +177,7 @@ export async function handleModelCatalogUiApi(
   if (authFailure !== undefined) {
     return authFailure;
   }
-  const versionFailure = requireUiVersion(request);
+  const versionFailure = requireUiVersion(request, httpTranslator(deps.settings));
   if (versionFailure !== undefined) {
     return versionFailure;
   }

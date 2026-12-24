@@ -12,6 +12,7 @@
  */
 
 import { DEFAULT_APP_MEMORY_MB } from "../../config/app-resources.js";
+import { t as serverT } from "../../i18n/server.js";
 import type { ModelProvider, ModelProviderModel } from "../../model-providers/index.js";
 import { collisionWarnings, providerBaseUrlWarnings } from "../../model-providers/index.js";
 import type { RegisteredApp } from "../../registry/index.js";
@@ -31,10 +32,18 @@ import {
   type SettingsTarget,
   SettingsValidationError,
 } from "../../settings/index.js";
+import type { CodeFont, InterfaceFont } from "../../shared/fonts.js";
+import { normalizeUiLocale, type UiLocale } from "../../shared/i18n/locale.js";
 import { DEEPSEEK_FIELDS, webDriverDefinitions } from "../../web/registry.js";
 import type { ProjectView, SiteModel } from "../dashboard.js";
 import type { HttpDeps } from "../handler.js";
 import type { Notice } from "../ui.js";
+
+type Translate = (
+  key: string,
+  params?: Readonly<Record<string, unknown>>,
+  count?: number,
+) => string;
 
 export const SETTINGS_SECTION_KEYS = [
   "agent",
@@ -337,6 +346,7 @@ export interface SettingsNotificationsProps {
   readonly enabled: boolean;
   readonly configured: boolean;
   readonly warning: string | null;
+  readonly locale?: { readonly value: UiLocale };
   readonly rows: {
     readonly mode: SettingsRowProps;
     readonly telegramEnabled: SettingsRowProps;
@@ -391,6 +401,7 @@ export interface SettingsLabelsProps {
       readonly git: string;
       readonly restart: string;
       readonly sources: string;
+      readonly interface?: string;
     };
   };
   readonly sections: {
@@ -401,6 +412,7 @@ export interface SettingsLabelsProps {
     readonly git: string;
     readonly restart: string;
     readonly sources: string;
+    readonly interface?: string;
   };
   readonly actions: {
     readonly save: string;
@@ -553,9 +565,18 @@ export interface SettingsDialogsProps {
   };
 }
 
+export interface SettingsInterfaceProps {
+  readonly locale: UiLocale;
+  readonly fallbackLocale: UiLocale;
+  readonly fontInterface: InterfaceFont;
+  readonly fontCode: CodeFont;
+  readonly codeLigatures: boolean;
+}
+
 export interface SettingsProps {
   readonly scope: SettingsScopeProps;
   readonly effective: ResolvedSettings["effective"];
+  readonly interface?: SettingsInterfaceProps;
   readonly scoped: Record<string, ScopedValue<unknown>>;
   readonly providerKeys: Record<string, ProviderKeyStatus>;
   readonly gitAuth: ResolvedSettings["gitAuth"];
@@ -590,11 +611,24 @@ export interface SettingsProps {
 /* Target and scope helpers                                                 */
 /* ------------------------------------------------------------------------- */
 
-export function settingsScopeLabel(scope: SettingsScope): string {
-  if (scope === "global") {
-    return "Global";
-  }
-  return scope === "project" ? "Project" : "Application";
+function scopeLabel(scope: SettingsScope, tr: Translate): string {
+  const key =
+    scope === "global"
+      ? "settings.scope.global"
+      : scope === "project"
+        ? "settings.scope.project"
+        : "settings.scope.app";
+  return tr(key);
+}
+
+export function settingsScopeLabel(
+  scope: SettingsScope,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): string {
+  return scopeLabel(scope, (key, params, count) =>
+    serverT(locale, key, params, count, fallbackLocale),
+  );
 }
 
 export function applicableSettingsScopes(scope: SettingsScope): SettingsScope[] {
@@ -604,18 +638,22 @@ export function applicableSettingsScopes(scope: SettingsScope): SettingsScope[] 
   return scope === "project" ? ["global", "project"] : ["global", "project", "app"];
 }
 
-function scopeValue(value: unknown): SettingsScope {
+function scopeValue(value: unknown, tr: Translate): SettingsScope {
   if (value === "global" || value === "project" || value === "app") {
     return value;
   }
-  throw new SettingsValidationError("scope must be global, project, or app");
+  throw new SettingsValidationError(tr("settings.errors.scopeInvalid"));
 }
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function targetFrom(source: Record<string, unknown>, scope: SettingsScope): SettingsTarget {
+function targetFrom(
+  source: Record<string, unknown>,
+  scope: SettingsScope,
+  tr: Translate,
+): SettingsTarget {
   const projectId = stringValue(source.projectId ?? source.project);
   const appKey = stringValue(source.appKey ?? source.app);
   if (scope === "global") {
@@ -623,26 +661,31 @@ function targetFrom(source: Record<string, unknown>, scope: SettingsScope): Sett
   }
   if (scope === "project") {
     if (projectId === undefined || projectId.length === 0) {
-      throw new SettingsValidationError("project scope requires projectId");
+      throw new SettingsValidationError(tr("settings.errors.projectIdRequired"));
     }
     return { projectId };
   }
   if (projectId === undefined || projectId.length === 0) {
-    throw new SettingsValidationError("app scope requires projectId");
+    throw new SettingsValidationError(tr("settings.errors.appProjectIdRequired"));
   }
   if (appKey === undefined || appKey.length === 0) {
-    throw new SettingsValidationError("app scope requires appKey");
+    throw new SettingsValidationError(tr("settings.errors.appKeyRequired"));
   }
   return { projectId, appKey };
 }
 
 /** Parse `scope` plus target fields exactly like the legacy settings API. */
-export function parseSettingsTarget(source: Record<string, unknown>): {
+export function parseSettingsTarget(
+  source: Record<string, unknown>,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): {
   scope: SettingsScope;
   target: SettingsTarget;
 } {
-  const scope = scopeValue(source.scope);
-  return { scope, target: targetFrom(source, scope) };
+  const tr: Translate = (key, params, count) => serverT(locale, key, params, count, fallbackLocale);
+  const scope = scopeValue(source.scope, tr);
+  return { scope, target: targetFrom(source, scope, tr) };
 }
 
 export function settingsPagePath(scope: SettingsScope, target: SettingsTarget): string {
@@ -731,26 +774,34 @@ function pendingFor(
   return pending;
 }
 
-export function settingsRestartReason(reason: string): string {
-  if (reason === "settings_changed") {
-    return "Settings changed";
-  }
-  if (reason === "profile_not_applied") {
-    return "Agent profile not applied";
-  }
-  if (reason === "applied_state_unknown") {
-    return "Applied state unknown";
-  }
-  return reason;
+const RESTART_REASON_KEYS: Readonly<Record<string, string>> = {
+  settings_changed: "settings.restartReasons.settings_changed",
+  profile_not_applied: "settings.restartReasons.profile_not_applied",
+  applied_state_unknown: "settings.restartReasons.applied_state_unknown",
+};
+
+function restartReasonLabel(reason: string, tr: Translate): string {
+  const key = RESTART_REASON_KEYS[reason];
+  return key === undefined ? reason : tr(key);
+}
+
+export function settingsRestartReason(
+  reason: string,
+  locale: UiLocale = "en",
+  fallbackLocale: UiLocale = "en",
+): string {
+  return restartReasonLabel(reason, (key, params, count) =>
+    serverT(locale, key, params, count, fallbackLocale),
+  );
 }
 
 /* ------------------------------------------------------------------------- */
 /* Presentation helpers                                                     */
 /* ------------------------------------------------------------------------- */
 
-function formatValue(value: unknown): string {
+function formatValue(value: unknown, tr: Translate): string {
   if (value === null || value === undefined) {
-    return "Cleared";
+    return tr("settings.values.cleared");
   }
   if (typeof value === "string") {
     return value;
@@ -758,28 +809,30 @@ function formatValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function effectiveText(effective: EffectiveValue<unknown>): string {
+function effectiveText(effective: EffectiveValue<unknown>, tr: Translate): string {
   if (effective.state === "default") {
-    return effective.value === null ? "Not set" : formatValue(effective.value);
+    return effective.value === null
+      ? tr("settings.values.notSet")
+      : formatValue(effective.value, tr);
   }
   if (effective.state === "cleared") {
-    return "Cleared";
+    return tr("settings.values.cleared");
   }
-  return formatValue(effective.value);
+  return formatValue(effective.value, tr);
 }
 
-function sourceName(source: SettingsScope | "default"): string {
-  return source === "default" ? "default" : settingsScopeLabel(source);
+function sourceName(source: SettingsScope | "default", tr: Translate): string {
+  return source === "default" ? tr("settings.source.default") : scopeLabel(source, tr);
 }
 
-function sourceLine(effective: EffectiveValue<unknown>): string {
+function sourceLine(effective: EffectiveValue<unknown>, tr: Translate): string {
   if (effective.state === "cleared" && effective.source !== "default") {
-    return `Cleared at ${settingsScopeLabel(effective.source)}`;
+    return tr("settings.source.clearedAt", { scope: scopeLabel(effective.source, tr) });
   }
   if (effective.source === "default") {
-    return "default";
+    return tr("settings.source.default");
   }
-  return `from ${settingsScopeLabel(effective.source)}`;
+  return tr("settings.source.from", { scope: scopeLabel(effective.source, tr) });
 }
 
 function ownValue(
@@ -794,18 +847,20 @@ function stringPrefill(
   scope: SettingsScope,
   own: ScopedValue<unknown>,
   effective: EffectiveValue<unknown>,
+  tr: Translate,
 ): { value: string; placeholder: string } {
   if (own.state === "set" && typeof own.value === "string") {
     return { value: own.value, placeholder: "" };
   }
-  const prefix = scope === "global" ? "Default" : "Inherited";
   const fallback =
     effective.state === "cleared"
-      ? "Cleared"
+      ? tr("settings.values.cleared")
       : effective.value === null
-        ? "Not set"
+        ? tr("settings.values.notSet")
         : String(effective.value);
-  return { value: "", placeholder: `${prefix}: ${fallback}` };
+  const key =
+    scope === "global" ? "settings.placeholder.default" : "settings.placeholder.inherited";
+  return { value: "", placeholder: tr(key, { value: fallback }) };
 }
 
 export function isWebToolConfig(value: unknown): value is { driver: "builtin" | "deepseek" } {
@@ -827,17 +882,18 @@ function ownWebValue(
     : null;
 }
 
-function scopeStateLabel(state: SettingsScopeState): string {
+function scopeStateLabel(state: SettingsScopeState, tr: Translate): string {
   if (state === "set") {
-    return "Set";
+    return tr("settings.states.set");
   }
-  return state === "cleared" ? "Cleared" : "Inherited";
+  return state === "cleared" ? tr("settings.states.cleared") : tr("settings.states.inherited");
 }
 
 function scopeDetailsFor(
   resolved: ResolvedSettings,
   scope: SettingsScope,
   key: string,
+  tr: Translate,
 ): SettingsScopeDetailProps[] {
   if (scope === "global") {
     return [];
@@ -846,10 +902,10 @@ function scopeDetailsFor(
     const row = resolved.scoped[`${entry}:${key}`] ?? { state: "absent", value: null };
     return {
       scope: entry,
-      label: settingsScopeLabel(entry),
+      label: scopeLabel(entry, tr),
       state: row.state,
-      stateLabel: scopeStateLabel(row.state),
-      valueText: row.state === "set" ? formatValue(row.value) : null,
+      stateLabel: scopeStateLabel(row.state, tr),
+      valueText: row.state === "set" ? formatValue(row.value, tr) : null,
     };
   });
 }
@@ -858,6 +914,7 @@ function inheritAction(options: {
   scope: SettingsScope;
   ownState: SettingsScopeState;
   effective: EffectiveValue<unknown>;
+  tr: Translate;
 }): SettingsRowActionProps | null {
   if (options.scope === "global") {
     return null;
@@ -866,7 +923,7 @@ function inheritAction(options: {
     return {
       visible: true,
       enabled: true,
-      label: "Inherit",
+      label: options.tr("settings.rowActions.inherit"),
       confirmLabel: null,
       reason: null,
       warning: null,
@@ -876,12 +933,14 @@ function inheritAction(options: {
     options.effective.source !== "default" &&
     (options.effective.state === "set" || options.effective.state === "cleared");
   const reason = inherited
-    ? `Already inherited from ${settingsScopeLabel(options.effective.source as SettingsScope)}.`
-    : "Already uses the default.";
+    ? options.tr("settings.rowActions.inheritReason", {
+        scope: scopeLabel(options.effective.source as SettingsScope, options.tr),
+      })
+    : options.tr("settings.rowActions.inheritDefault");
   return {
     visible: true,
     enabled: false,
-    label: "Inherit",
+    label: options.tr("settings.rowActions.inherit"),
     confirmLabel: null,
     reason,
     warning: null,
@@ -893,25 +952,26 @@ function clearAction(options: {
   ownState: SettingsScopeState;
   label: string;
   globalWarning: boolean;
+  tr: Translate;
 }): SettingsRowActionProps {
   const warning =
     options.scope === "global" && options.globalWarning
-      ? "Clearing here disables this setting for every application."
+      ? options.tr("settings.rowActions.globalClearWarning")
       : null;
   if (options.ownState === "cleared") {
     return {
       visible: true,
       enabled: false,
-      label: "Clear",
+      label: options.tr("settings.rowActions.clear"),
       confirmLabel: options.label,
-      reason: "Already cleared at this scope.",
+      reason: options.tr("settings.rowActions.clearReason"),
       warning,
     };
   }
   return {
     visible: true,
     enabled: true,
-    label: "Clear",
+    label: options.tr("settings.rowActions.clear"),
     confirmLabel: options.label,
     reason: null,
     warning,
@@ -925,12 +985,13 @@ function rowActions(options: {
   label: string;
   clearable: boolean;
   globalWarning?: boolean;
+  tr: Translate;
 }): SettingsRowActionsProps {
   return {
     save: {
       visible: true,
       enabled: true,
-      label: "Save",
+      label: options.tr("settings.rowActions.save"),
       confirmLabel: null,
       reason: null,
       warning: null,
@@ -939,6 +1000,7 @@ function rowActions(options: {
       scope: options.scope,
       ownState: options.ownState,
       effective: options.effective,
+      tr: options.tr,
     }),
     clear: options.clearable
       ? clearAction({
@@ -946,6 +1008,7 @@ function rowActions(options: {
           ownState: options.ownState,
           label: options.label,
           globalWarning: options.globalWarning === true,
+          tr: options.tr,
         })
       : null,
   };
@@ -981,7 +1044,7 @@ function selectOption(
   return { value, label, selected, disabled };
 }
 
-function modelProviderWarning(resolved: ResolvedSettings): string | undefined {
+function modelProviderWarning(resolved: ResolvedSettings, tr: Translate): string | undefined {
   const model = resolved.effective.llm.model.value;
   if (model === null) {
     return undefined;
@@ -989,16 +1052,16 @@ function modelProviderWarning(resolved: ResolvedSettings): string | undefined {
   const provider = model.split("/")[0] ?? "";
   const status = resolved.providerKeys[provider];
   if (status === undefined || status.state === "missing") {
-    return `No provider key or host auth is configured for "${provider}". The selected model may fail to authenticate.`;
+    return tr("settings.provider.warningModelMissing", { provider });
   }
   if (status.state === "cleared") {
-    return `The provider key for "${provider}" is cleared and no wider scope provides one. The selected model may fail to authenticate.`;
+    return tr("settings.provider.warningModelCleared", { provider });
   }
   if (status.state === "host" && status.authType !== "api") {
-    return `Host auth for "${provider}" is ${status.authType}, not an API key. The selected model may fail to authenticate.`;
+    return tr("settings.provider.warningModelHost", { provider, authType: status.authType });
   }
   if (status.state === "error") {
-    return `Provider "${provider}" has an unusable key: ${status.message}`;
+    return tr("settings.provider.warningUnusable", { provider, message: status.message });
   }
   return undefined;
 }
@@ -1007,6 +1070,7 @@ function webToolWarning(
   key: string,
   effective: EffectiveValue<{ driver: "builtin" | "deepseek"; options?: { provider?: string } }>,
   resolved: ResolvedSettings,
+  tr: Translate,
 ): string | undefined {
   const value = effective.value;
   if (value === null) {
@@ -1014,56 +1078,56 @@ function webToolWarning(
   }
   if (value.driver === "builtin") {
     if (key === "web.search" && (process.env.HANSE_OMO_PLUGIN ?? "").trim().length === 0) {
-      return "Built-in search requires the OMO baseline (HANSE_OMO_PLUGIN). No built-in search tool is available until OMO is installed and enabled.";
+      return tr("settings.provider.warningBuiltinSearch");
     }
     return undefined;
   }
   const provider = value.options?.provider ?? "";
   const status = resolved.providerKeys[provider];
   if (status === undefined || status.state === "missing") {
-    return `No provider key or host auth is configured for "${provider}". The managed web tool will be unavailable.`;
+    return tr("settings.provider.warningWebMissing", { provider });
   }
   if (status.state === "cleared") {
-    return `The provider key for "${provider}" is cleared and no wider scope provides one. The managed web tool will be unavailable.`;
+    return tr("settings.provider.warningWebCleared", { provider });
   }
   if (status.state === "host" && status.authType !== "api") {
-    return `Host auth for "${provider}" is ${status.authType}, not an API key. The managed web tool will be unavailable.`;
+    return tr("settings.provider.warningWebHost", { provider, authType: status.authType });
   }
   if (status.state === "error") {
-    return `Provider "${provider}" has an unusable key: ${status.message}`;
+    return tr("settings.provider.warningUnusable", { provider, message: status.message });
   }
   return undefined;
 }
 
-function providerStatusLabel(status: ProviderKeyStatus): string {
+function providerStatusLabel(status: ProviderKeyStatus, tr: Translate): string {
   switch (status.state) {
     case "set":
-      return `Set at ${status.source}`;
+      return tr("settings.source.setAt", { scope: scopeLabel(status.source, tr) });
     case "cleared":
-      return `Cleared at ${status.source}`;
+      return tr("settings.source.clearedAt", { scope: scopeLabel(status.source, tr) });
     case "host":
-      return `Host auth (${status.authType})`;
+      return tr("settings.source.hostAuth", { authType: status.authType });
     case "error":
-      return `Error: ${status.message}`;
+      return tr("settings.source.errorWithMessage", { message: status.message });
     default:
-      return "Missing";
+      return tr("settings.source.missing");
   }
 }
 
-function providerSourceLine(status: ProviderKeyStatus): string {
+function providerSourceLine(status: ProviderKeyStatus, tr: Translate): string {
   if (status.state === "set") {
-    return `from ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.from", { scope: scopeLabel(status.source, tr) });
   }
   if (status.state === "cleared") {
-    return `Cleared at ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.clearedAt", { scope: scopeLabel(status.source, tr) });
   }
   if (status.state === "host") {
-    return "from host auth";
+    return tr("settings.source.fromHostAuth");
   }
   if (status.state === "error") {
-    return "error";
+    return tr("settings.source.error");
   }
-  return "default";
+  return tr("settings.source.default");
 }
 
 function providerState(status: ProviderKeyStatus): SettingsProviderRowProps["state"] {
@@ -1082,6 +1146,7 @@ function providerActions(
   status: ProviderKeyStatus,
   scope: SettingsScope,
   provider: string,
+  tr: Translate,
 ): SettingsRowActionsProps {
   const inherit: SettingsRowActionProps | null =
     scope === "global"
@@ -1090,7 +1155,7 @@ function providerActions(
         ? {
             visible: true,
             enabled: true,
-            label: "Inherit",
+            label: tr("settings.rowActions.inherit"),
             confirmLabel: null,
             reason: null,
             warning: null,
@@ -1098,15 +1163,16 @@ function providerActions(
         : {
             visible: true,
             enabled: false,
-            label: "Inherit",
+            label: tr("settings.rowActions.inherit"),
             confirmLabel: null,
-            reason: `Already inherited from ${
-              status.state === "set" || status.state === "cleared"
-                ? settingsScopeLabel(status.source)
-                : status.state === "host"
-                  ? "host auth"
-                  : "default"
-            }.`,
+            reason: tr("settings.rowActions.inheritReason", {
+              scope:
+                status.state === "set" || status.state === "cleared"
+                  ? scopeLabel(status.source, tr)
+                  : status.state === "host"
+                    ? tr("settings.source.hostAuthSource")
+                    : tr("settings.source.default"),
+            }),
             warning: null,
           };
   const clear: SettingsRowActionProps =
@@ -1114,16 +1180,16 @@ function providerActions(
       ? {
           visible: true,
           enabled: false,
-          label: "Clear",
-          confirmLabel: `${provider} key`,
-          reason: "Already cleared at this scope.",
+          label: tr("settings.rowActions.clear"),
+          confirmLabel: tr("settings.rowActions.clearProviderKey", { provider }),
+          reason: tr("settings.rowActions.clearReason"),
           warning: null,
         }
       : {
           visible: true,
           enabled: true,
-          label: "Clear",
-          confirmLabel: `${provider} key`,
+          label: tr("settings.rowActions.clear"),
+          confirmLabel: tr("settings.rowActions.clearProviderKey", { provider }),
           reason: null,
           warning: null,
         };
@@ -1131,7 +1197,7 @@ function providerActions(
     save: {
       visible: true,
       enabled: true,
-      label: "Save",
+      label: tr("settings.rowActions.save"),
       confirmLabel: null,
       reason: null,
       warning: null,
@@ -1145,17 +1211,17 @@ function gitAuthPillState(status: GitAuthStatus): SettingsGitCredentialProps["st
   return status.state;
 }
 
-function gitAuthSourceLine(status: GitAuthStatus): string {
+function gitAuthSourceLine(status: GitAuthStatus, tr: Translate): string {
   if (status.state === "set") {
-    return `from ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.from", { scope: scopeLabel(status.source, tr) });
   }
   if (status.state === "cleared") {
-    return `Cleared at ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.clearedAt", { scope: scopeLabel(status.source, tr) });
   }
-  return "default";
+  return tr("settings.source.default");
 }
 
-function gitAuthMetadata(status: GitAuthStatus): string {
+function gitAuthMetadata(status: GitAuthStatus, tr: Translate): string {
   if (status.state === "set" && status.kind === "ssh") {
     return status.publicKey;
   }
@@ -1163,17 +1229,18 @@ function gitAuthMetadata(status: GitAuthStatus): string {
     return status.hosts.join(", ");
   }
   if (status.state === "cleared") {
-    return "Cleared";
+    return tr("settings.values.cleared");
   }
   if (status.state === "error") {
-    return "Error";
+    return tr("settings.values.error");
   }
-  return "Not set";
+  return tr("settings.values.notSet");
 }
 
 function gitAuthScopeDetails(
   scoped: Record<SettingsScope, GitAuthScopedState>,
   scope: SettingsScope,
+  tr: Translate,
 ): SettingsScopeDetailProps[] {
   if (scope === "global") {
     return [];
@@ -1182,9 +1249,14 @@ function gitAuthScopeDetails(
     const state = scoped[entry] ?? "absent";
     return {
       scope: entry,
-      label: settingsScopeLabel(entry),
+      label: scopeLabel(entry, tr),
       state: state === "absent" ? "absent" : state,
-      stateLabel: state === "absent" ? "Inherited" : state === "cleared" ? "Cleared" : "Set",
+      stateLabel:
+        state === "absent"
+          ? tr("settings.states.inherited")
+          : state === "cleared"
+            ? tr("settings.states.cleared")
+            : tr("settings.states.set"),
       valueText: null,
     };
   });
@@ -1198,180 +1270,175 @@ function providerRowId(provider: string): string {
 /* Labels                                                                   */
 /* ------------------------------------------------------------------------- */
 
-const LABELS: SettingsLabelsProps = {
-  nav: {
-    ariaLabel: "Settings",
-    scopeLabel: "Settings scope",
-    sectionsLabel: "Settings sections",
-    scopes: {
-      global: "Global",
-      project: "Project",
-      app: "Application",
-      applicationShort: "App",
+function labelsFor(tr: Translate): SettingsLabelsProps {
+  const l = (path: string): string => tr(`settings.labels.${path}`);
+  return {
+    nav: {
+      ariaLabel: l("nav.ariaLabel"),
+      scopeLabel: l("nav.scopeLabel"),
+      sectionsLabel: l("nav.sectionsLabel"),
+      scopes: {
+        global: tr("settings.scope.global"),
+        project: tr("settings.scope.project"),
+        app: tr("settings.scope.app"),
+        applicationShort: tr("settings.scope.appShort"),
+      },
+      sections: {
+        agent: tr("settings.sections.agent"),
+        web: tr("settings.sections.web"),
+        context: tr("settings.sections.context"),
+        notifications: tr("settings.sections.notifications"),
+        git: tr("settings.sections.git"),
+        restart: tr("settings.sections.restart"),
+        sources: tr("settings.sections.sources"),
+        interface: tr("settings.sections.interface"),
+      },
     },
     sections: {
-      agent: "Agent",
-      web: "Web tools",
-      context: "Context",
-      notifications: "Notifications",
-      git: "Git",
-      restart: "Restart",
-      sources: "Skill sources",
+      agent: tr("settings.sections.agent"),
+      web: tr("settings.sections.web"),
+      context: tr("settings.sections.context"),
+      notifications: tr("settings.sections.notifications"),
+      git: tr("settings.sections.git"),
+      restart: tr("settings.sections.restartPending"),
+      sources: tr("settings.sections.sources"),
+      interface: tr("settings.sections.interface"),
     },
-  },
-  sections: {
-    agent: "Agent",
-    web: "Web tools",
-    context: "Context",
-    notifications: "Notifications",
-    git: "Git",
-    restart: "Restart & pending",
-    sources: "Skill sources",
-  },
-  actions: {
-    save: "Save override",
-    inherit: "Use inherited",
-    clear: "Clear at this scope",
-    clearTitle: "Clear setting at this scope?",
-    clearBody:
-      "Wider scopes will no longer apply. The setting stays disabled until you set it again.",
-    clearConfirm: "Clear setting",
-    cancel: "Cancel",
-    restartAgent: "Restart agent",
-    testConnection: "Test connection",
-  },
-  providers: {
-    title: "Providers",
-    hint: "Keys are encrypted at rest and never shown again. A cleared key suppresses wider scopes and host auth.",
-    empty: "No providers are referenced by the effective model or web tools.",
-    addTitle: "Add provider key",
-    keyLabel: "API key",
-    providerLabel: "Provider",
-    providerPlaceholder: "deepseek",
-    changeKey: "Change key",
-    masked: "Not shown",
-  },
-  pickers: {
-    chooseModel: "Choose model",
-    modelDialogTitle: "Choose a model",
-    providerLabel: "Provider",
-    searchProviders: "Search providers",
-    searchModels: "Search models",
-    manualEntry: "Enter manually",
-    noProviders:
-      "No providers have a configured credential at this scope. Add a provider key below or enter the model manually.",
-    noModels: "No models found for this provider.",
-    unavailable: "The model catalog is unavailable. Only custom providers are shown.",
-    loading: "Loading...",
-    retry: "Retry",
-    browseProviders: "Browse providers",
-    providerDialogTitle: "Choose a provider",
-    customBadge: "Custom",
-    contextWindow: "Context",
-    attachments: "Attachments",
-    tools: "Tools",
-    reasoning: "Reasoning",
-    close: "Close",
-  },
-  modelProviders: {
-    title: "Custom model providers",
-    hint: "Global OpenAI-compatible endpoints. The API key stays in the Providers block.",
-    empty: "No custom providers yet.",
-    addTitle: "Add custom provider",
-    globalHint: "Custom model providers are global.",
-    manage: "Manage in Global settings",
-    name: "Name",
-    baseUrl: "Base URL",
-    models: "Models",
-    modelsHint: "One row per model. Context and max output are required token limits.",
-    providerId: "Provider id",
-    providerIdPlaceholder: "llm-lan",
-    namePlaceholder: "LLM LAN",
-    baseUrlPlaceholder: "http://gateway.example:4000/v1",
-    deleteConfirmPrefix: "Delete provider",
-    modelsCount: "models",
-    modelRow: "Model",
-    modelId: "Model id",
-    modelName: "Display name",
-    contextWindow: "Context window (tokens)",
-    outputLimit: "Max output (tokens)",
-    inputLimit: "Max input (tokens)",
-    capabilities: "Capabilities",
-    attachments: "Attachments (image, PDF, video)",
-    reasoning: "Reasoning output",
-    toolCalls: "Tool calls",
-    temperature: "Temperature parameter",
-    cost: "Cost (USD per 1M tokens)",
-    costInput: "Input cost",
-    costOutput: "Output cost",
-    addModel: "Add model",
-    removeModel: "Remove model",
-    modelIdPlaceholder: "deepseek-chat",
-    modelNamePlaceholder: "DeepSeek Chat",
-    contextWindowPlaceholder: "1000000",
-    outputLimitPlaceholder: "64000",
-    inputLimitPlaceholder: "Optional",
-    costPlaceholder: "0.00",
-  },
-  git: {
-    title: "Git",
-    badge: "Identity and credentials",
-    noscript: "Git credential changes require JavaScript.",
-    user: "User name",
-    email: "User email",
-    ssh: "SSH credential",
-    https: "HTTPS credential",
-    key: {
-      overline: "Public key",
-      fingerprint: "Fingerprint",
-      knownHosts: "known_hosts",
-      knownHostsSet: "Set — strict host checking.",
-      knownHostsUnset: "Not set — accept-new (TOFU) on first connection.",
-      allowedHosts: "Allowed hosts",
-      username: "Username",
-      cleared:
-        "A tombstone at this scope suppresses wider credentials; nothing is materialized for the app.",
-      missing:
-        "No credential is set or inherited; git operations that need a remote credential fail closed.",
+    actions: {
+      save: l("actions.save"),
+      inherit: l("actions.inherit"),
+      clear: l("actions.clear"),
+      clearTitle: l("actions.clearTitle"),
+      clearBody: l("actions.clearBody"),
+      clearConfirm: l("actions.clearConfirm"),
+      cancel: l("actions.cancel"),
+      restartAgent: l("actions.restartAgent"),
+      testConnection: l("actions.testConnection"),
     },
-    testApp:
-      "Test connection checks the form values against the remote without saving them. An empty SSH private key tests the saved credential. The agent must be running.",
-    credentialCheck: "Credential check",
-    credentialCheckHint: "Run the remote check from an application settings page.",
-    appSettings: "Application settings",
-    testHint:
-      "Test connection checks the form values against the remote without saving them. An empty SSH private key tests the saved credential. The agent must be running.",
-    securityNotes:
-      "Passphrase-protected SSH keys are not supported in v1; use an unencrypted deploy key. Without known_hosts, SSH uses accept-new (TOFU) on first connection. HTTPS hosts are mandatory and matched exactly; remote URLs with a different host fail closed. Use scoped deploy keys or fine-grained tokens with the least privilege — the agent can read its own materialized credentials.",
-  },
-  notifications: {
-    title: "Notifications",
-    hint: "Telegram delivery for turn completion and attention events. Secrets are encrypted at rest and never shown again.",
-    mode: "Notification mode",
-    enabled: "Telegram delivery",
-    chatId: "Chat id",
-    publicBaseUrl: "Public base URL",
-    apiBaseUrl: "API base URL",
-    includeAnswer: "Include full answer",
-    botToken: "Bot token",
-    proxyUrl: "Proxy URL",
-    secretHint:
-      "A cleared secret suppresses wider scopes. Set it again or inherit to restore delivery.",
-    test: "Send test message",
-    testHint:
-      "Sends a fixed test message through the effective bot token, chat id, proxy, and API base URL.",
-    unconfigured:
-      "Telegram notifications are enabled, but the bot token or chat id is not configured.",
-  },
-  restart: {
-    title: "Restart & pending",
-    badge: "Restart",
-    hint: "Settings changes apply only on an explicit restart. A restart interrupts an active turn; sessions are kept.",
-    empty: "No running agents are waiting for a restart.",
-    profileWarnings: "OMO profile warnings",
-  },
-  warnings: "Warnings",
-};
+    providers: {
+      title: l("providers.title"),
+      hint: l("providers.hint"),
+      empty: l("providers.empty"),
+      addTitle: l("providers.addTitle"),
+      keyLabel: l("providers.keyLabel"),
+      providerLabel: l("providers.providerLabel"),
+      providerPlaceholder: l("providers.providerPlaceholder"),
+      changeKey: l("providers.changeKey"),
+      masked: l("providers.masked"),
+    },
+    pickers: {
+      chooseModel: l("pickers.chooseModel"),
+      modelDialogTitle: l("pickers.modelDialogTitle"),
+      providerLabel: l("pickers.providerLabel"),
+      searchProviders: l("pickers.searchProviders"),
+      searchModels: l("pickers.searchModels"),
+      manualEntry: l("pickers.manualEntry"),
+      noProviders: l("pickers.noProviders"),
+      noModels: l("pickers.noModels"),
+      unavailable: l("pickers.unavailable"),
+      loading: l("pickers.loading"),
+      retry: l("pickers.retry"),
+      browseProviders: l("pickers.browseProviders"),
+      providerDialogTitle: l("pickers.providerDialogTitle"),
+      customBadge: l("pickers.customBadge"),
+      contextWindow: l("pickers.contextWindow"),
+      attachments: l("pickers.attachments"),
+      tools: l("pickers.tools"),
+      reasoning: l("pickers.reasoning"),
+      close: l("pickers.close"),
+    },
+    modelProviders: {
+      title: l("modelProviders.title"),
+      hint: l("modelProviders.hint"),
+      empty: l("modelProviders.empty"),
+      addTitle: l("modelProviders.addTitle"),
+      globalHint: l("modelProviders.globalHint"),
+      manage: l("modelProviders.manage"),
+      name: l("modelProviders.name"),
+      baseUrl: l("modelProviders.baseUrl"),
+      models: l("modelProviders.models"),
+      modelsHint: l("modelProviders.modelsHint"),
+      providerId: l("modelProviders.providerId"),
+      providerIdPlaceholder: l("modelProviders.providerIdPlaceholder"),
+      namePlaceholder: l("modelProviders.namePlaceholder"),
+      baseUrlPlaceholder: l("modelProviders.baseUrlPlaceholder"),
+      deleteConfirmPrefix: l("modelProviders.deleteConfirmPrefix"),
+      modelsCount: l("modelProviders.modelsCount"),
+      modelRow: l("modelProviders.modelRow"),
+      modelId: l("modelProviders.modelId"),
+      modelName: l("modelProviders.modelName"),
+      contextWindow: l("modelProviders.contextWindow"),
+      outputLimit: l("modelProviders.outputLimit"),
+      inputLimit: l("modelProviders.inputLimit"),
+      capabilities: l("modelProviders.capabilities"),
+      attachments: l("modelProviders.attachments"),
+      reasoning: l("modelProviders.reasoning"),
+      toolCalls: l("modelProviders.toolCalls"),
+      temperature: l("modelProviders.temperature"),
+      cost: l("modelProviders.cost"),
+      costInput: l("modelProviders.costInput"),
+      costOutput: l("modelProviders.costOutput"),
+      addModel: l("modelProviders.addModel"),
+      removeModel: l("modelProviders.removeModel"),
+      modelIdPlaceholder: l("modelProviders.modelIdPlaceholder"),
+      modelNamePlaceholder: l("modelProviders.modelNamePlaceholder"),
+      contextWindowPlaceholder: l("modelProviders.contextWindowPlaceholder"),
+      outputLimitPlaceholder: l("modelProviders.outputLimitPlaceholder"),
+      inputLimitPlaceholder: l("modelProviders.inputLimitPlaceholder"),
+      costPlaceholder: l("modelProviders.costPlaceholder"),
+    },
+    git: {
+      title: l("git.title"),
+      badge: l("git.badge"),
+      noscript: l("git.noscript"),
+      user: l("git.user"),
+      email: l("git.email"),
+      ssh: l("git.ssh"),
+      https: l("git.https"),
+      key: {
+        overline: l("git.key.overline"),
+        fingerprint: l("git.key.fingerprint"),
+        knownHosts: l("git.key.knownHosts"),
+        knownHostsSet: l("git.key.knownHostsSet"),
+        knownHostsUnset: l("git.key.knownHostsUnset"),
+        allowedHosts: l("git.key.allowedHosts"),
+        username: l("git.key.username"),
+        cleared: l("git.key.cleared"),
+        missing: l("git.key.missing"),
+      },
+      testApp: l("git.testApp"),
+      credentialCheck: l("git.credentialCheck"),
+      credentialCheckHint: l("git.credentialCheckHint"),
+      appSettings: l("git.appSettings"),
+      testHint: l("git.testHint"),
+      securityNotes: l("git.securityNotes"),
+    },
+    notifications: {
+      title: l("notifications.title"),
+      hint: l("notifications.hint"),
+      mode: l("notifications.mode"),
+      enabled: l("notifications.enabled"),
+      chatId: l("notifications.chatId"),
+      publicBaseUrl: l("notifications.publicBaseUrl"),
+      apiBaseUrl: l("notifications.apiBaseUrl"),
+      includeAnswer: l("notifications.includeAnswer"),
+      botToken: l("notifications.botToken"),
+      proxyUrl: l("notifications.proxyUrl"),
+      secretHint: l("notifications.secretHint"),
+      test: l("notifications.test"),
+      testHint: l("notifications.testHint"),
+      unconfigured: l("notifications.unconfigured"),
+    },
+    restart: {
+      title: l("restart.title"),
+      badge: l("restart.badge"),
+      hint: l("restart.hint"),
+      empty: l("restart.empty"),
+      profileWarnings: l("restart.profileWarnings"),
+    },
+    warnings: l("warnings"),
+  };
+}
 
 /* ------------------------------------------------------------------------- */
 /* Assembly                                                                 */
@@ -1383,6 +1450,8 @@ export interface SettingsBuildInput {
   readonly scope: SettingsScope;
   readonly target: SettingsTarget;
   readonly notice?: Notice | null;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
 export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | undefined {
@@ -1390,6 +1459,10 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
   if (settings === undefined) {
     return undefined;
   }
+  const locale = input.locale ?? "en";
+  const fallbackLocale = input.fallbackLocale ?? "en";
+  const tr: Translate = (key, params, count) => serverT(locale, key, params, count, fallbackLocale);
+  const labels = labelsFor(tr);
   const { scope, target, site } = input;
   const entities = settingsPageEntities(site, scope, target);
   if (entities === undefined) {
@@ -1407,30 +1480,33 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
 
   const title =
     scope === "global"
-      ? "Settings"
+      ? tr("settings.page.title")
       : scope === "project" && project !== undefined
-        ? `${project.name} settings`
-        : `${app?.appKey ?? ""} settings`;
+        ? tr("settings.page.projectTitle", { name: project.name })
+        : tr("settings.page.appTitle", { app: app?.appKey ?? "" });
   const description =
     scope === "global"
-      ? "Coordinator-wide defaults for models, provider keys, and web tools. Narrower scopes can override them."
+      ? tr("settings.page.globalDescription")
       : scope === "project"
-        ? `Project overrides for ${project?.name ?? ""}. Application scopes can override these values.`
-        : `Application overrides for ${app?.appKey ?? ""}. These values are the narrowest scope.`;
+        ? tr("settings.page.projectDescription", { name: project?.name ?? "" })
+        : tr("settings.page.appDescription", { app: app?.appKey ?? "" });
   const breadcrumb =
     scope === "global"
-      ? [{ label: "Workbench", href: "/" }, { label: "Settings" }]
+      ? [
+          { label: tr("settings.page.breadcrumbWorkbench"), href: "/" },
+          { label: tr("settings.page.breadcrumbSettings") },
+        ]
       : scope === "project"
         ? [
-            { label: "Projects", href: "/projects" },
+            { label: tr("settings.page.breadcrumbProjects"), href: "/projects" },
             {
               label: project?.name ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
             },
-            { label: "Settings" },
+            { label: tr("settings.page.breadcrumbSettings") },
           ]
         : [
-            { label: "Projects", href: "/projects" },
+            { label: tr("settings.page.breadcrumbProjects"), href: "/projects" },
             {
               label: project?.name ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}`,
@@ -1439,7 +1515,7 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
               label: app?.appKey ?? "",
               href: `/projects/${encodeURIComponent(project?.id ?? "")}/apps/${encodeURIComponent(app?.appKey ?? "")}`,
             },
-            { label: "Settings" },
+            { label: tr("settings.page.breadcrumbSettings") },
           ];
 
   const projectHref =
@@ -1475,7 +1551,7 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
 
   const scopeProps: SettingsScopeProps = {
     scope,
-    scopeLabel: settingsScopeLabel(scope),
+    scopeLabel: scopeLabel(scope, tr),
     projectId: project?.id ?? null,
     projectName: project?.name ?? null,
     appKey: app?.appKey ?? null,
@@ -1492,8 +1568,8 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
       appHref,
       projectCurrent: scope === "project",
       appCurrent: scope === "app",
-      projectShortLabel: "Project",
-      appShortLabel: "Application",
+      projectShortLabel: tr("settings.scope.project"),
+      appShortLabel: tr("settings.scope.app"),
     },
     hrefs: {
       global: "/settings",
@@ -1510,26 +1586,24 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
   const percentEffective = resolved.effective.context.autoCompact.percent;
   const gitNameEffective = resolved.effective.git.user.name;
   const gitEmailEffective = resolved.effective.git.user.email;
+  const modelWarning = modelProviderWarning(resolved, tr);
 
   const modelRow = buildRow({
     id: "setting-llm-model",
     key: "llm.model",
-    title: "Model",
-    hint: "Selected model applies to new sessions and OMO agents; existing sessions may keep their model.",
+    title: tr("settings.rows.model.title"),
+    hint: tr("settings.rows.model.hint"),
     kind: "model",
     scope,
     target,
     resolved,
     effective: modelEffective,
-    warnings:
-      modelProviderWarning(resolved) === undefined
-        ? []
-        : [modelProviderWarning(resolved) as string],
-    effectiveText: effectiveText(modelEffective),
+    warnings: modelWarning === undefined ? [] : [modelWarning],
+    effectiveText: effectiveText(modelEffective, tr),
     clearable: false,
     text: {
-      value: stringPrefill(scope, ownValue(resolved, scope, "llm.model"), modelEffective).value,
-      placeholder: stringPrefill(scope, ownValue(resolved, scope, "llm.model"), modelEffective)
+      value: stringPrefill(scope, ownValue(resolved, scope, "llm.model"), modelEffective, tr).value,
+      placeholder: stringPrefill(scope, ownValue(resolved, scope, "llm.model"), modelEffective, tr)
         .placeholder,
       required: true,
       autocomplete: "off",
@@ -1538,13 +1612,14 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
     },
     returnTo: `${returnTo}#setting-llm-model`,
     errorSlotId: "setting-llm-model-error",
+    tr,
   });
 
   const searchRow = buildWebRow({
     id: "setting-web-search",
     key: "web.search",
-    title: "Web search",
-    hint: "Built-in uses the existing OMO/opencode tools. DeepSeek uses the managed hanse_web MCP server.",
+    title: tr("settings.rows.webSearch.title"),
+    hint: tr("settings.rows.webSearch.hint"),
     effective: searchEffective as EffectiveValue<{
       driver: "builtin" | "deepseek";
       options?: Record<string, unknown>;
@@ -1560,14 +1635,16 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
         options?: { provider?: string };
       }>,
       resolved,
+      tr,
     ),
+    tr,
   });
 
   const fetchRow = buildWebRow({
     id: "setting-web-fetch",
     key: "web.fetch",
-    title: "Web fetch",
-    hint: "Built-in uses opencode webfetch. DeepSeek uses the managed hanse_web MCP server.",
+    title: tr("settings.rows.webFetch.title"),
+    hint: tr("settings.rows.webFetch.hint"),
     effective: fetchEffective as EffectiveValue<{
       driver: "builtin" | "deepseek";
       options?: Record<string, unknown>;
@@ -1583,7 +1660,9 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
         options?: { provider?: string };
       }>,
       resolved,
+      tr,
     ),
+    tr,
   });
 
   const enabledRow = buildEnabledRow({
@@ -1592,6 +1671,7 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
     resolved,
     effective: enabledEffective,
     returnTo,
+    tr,
   });
   const percentRow = buildPercentRow({
     scope,
@@ -1599,6 +1679,7 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
     resolved,
     effective: percentEffective,
     returnTo,
+    tr,
   });
   const runtimeMemoryRow = buildRuntimeMemoryRow({
     scope,
@@ -1606,30 +1687,33 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
     resolved,
     effective: resolved.effective.runtime.memoryMb,
     returnTo,
+    tr,
   });
   const gitNameRow = buildIdentityRow({
     key: "git.user.name",
     id: "setting-git-user-name",
     rowId: "git-identity-name",
     inputId: "git-user-name",
-    title: "User name",
+    title: tr("settings.rows.gitName.title"),
     scope,
     target,
     resolved,
     effective: gitNameEffective,
     returnTo,
+    tr,
   });
   const gitEmailRow = buildIdentityRow({
     key: "git.user.email",
     id: "setting-git-user-email",
     rowId: "git-identity-email",
     inputId: "git-user-email",
-    title: "User email",
+    title: tr("settings.rows.gitEmail.title"),
     scope,
     target,
     resolved,
     effective: gitEmailEffective,
     returnTo,
+    tr,
   });
 
   const providerEntries = Object.entries(resolved.providerKeys).sort(([a], [b]) =>
@@ -1642,19 +1726,19 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
       state: providerState(status),
       configured: providerConfigured(status),
       usable: providerUsable(status),
-      masked: LABELS.providers.masked,
-      effectiveText: providerStatusLabel(status),
-      sourceLine: providerSourceLine(status),
+      masked: labels.providers.masked,
+      effectiveText: providerStatusLabel(status, tr),
+      sourceLine: providerSourceLine(status, tr),
       warning: status.state === "error" ? status.message : null,
       rowId: providerRowId(provider),
       errorSlotId: `provider-error-${index}`,
-      actions: providerActions(status, scope, provider),
+      actions: providerActions(status, scope, provider, tr),
       form: formProps(
         scope,
         target,
         `${returnTo}#providers`,
         "/api/settings/provider",
-        "Provider key updated.",
+        tr("settings.notices.providerKeyUpdated"),
       ),
     }),
   );
@@ -1674,8 +1758,8 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
         key: {
           status: keyStatus,
           state: providerState(keyStatus),
-          label: providerStatusLabel(keyStatus),
-          masked: LABELS.providers.masked,
+          label: providerStatusLabel(keyStatus, tr),
+          masked: labels.providers.masked,
         },
         rowId: `custom-provider-${encodeURIComponent(provider.id)}`,
         nameInputId: `custom-provider-name-${index}`,
@@ -1703,9 +1787,19 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
     resolved,
     returnTo,
     testAppPath: scope === "app" ? null : (firstAppSettingsPath(site, project?.id) ?? null),
+    labels,
+    tr,
   });
 
-  const notifications = buildNotificationsProps({ scope, target, resolved, returnTo });
+  const notifications = buildNotificationsProps({
+    scope,
+    target,
+    resolved,
+    returnTo,
+    labels,
+    tr,
+  });
+  const preferences = settings.uiPreferences();
 
   const profileWarnings =
     scope === "app" && app !== undefined ? (input.deps.manager?.profileWarnings(app.id) ?? []) : [];
@@ -1715,7 +1809,7 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
       appKey: entry.appKey,
       projectId: entry.projectId,
       reasons: entry.reasons,
-      reasonLabels: entry.reasons.map(settingsRestartReason),
+      reasonLabels: entry.reasons.map((reason) => restartReasonLabel(reason, tr)),
       href: `/projects/${encodeURIComponent(entry.projectId)}/apps/${encodeURIComponent(entry.appKey)}`,
       restartAction: `/api/apps/${encodeURIComponent(entry.appKey)}/restart?project=${encodeURIComponent(entry.projectId)}`,
       returnTo,
@@ -1723,12 +1817,23 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
     restartRequired: resolved.pendingRestart.length > 0,
     profileWarnings,
     returnTo,
-    hint: LABELS.restart.hint,
+    hint: labels.restart.hint,
   };
 
   return {
     scope: scopeProps,
     effective: resolved.effective,
+    ...(scope === "global"
+      ? {
+          interface: {
+            locale: preferences.locale,
+            fallbackLocale: preferences.fallbackLocale,
+            fontInterface: preferences.fontInterface,
+            fontCode: preferences.fontCode,
+            codeLigatures: preferences.codeLigatures,
+          },
+        }
+      : {}),
     scoped: resolved.scoped,
     providerKeys: resolved.providerKeys,
     gitAuth: resolved.gitAuth,
@@ -1752,7 +1857,7 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
     git,
     notifications,
     restart,
-    labels: LABELS,
+    labels,
     dialogs: {
       clear: {
         id: "settings-clear-dialog",
@@ -1761,11 +1866,11 @@ export function buildSettingsProps(input: SettingsBuildInput): SettingsProps | u
         bodyId: "settings-clear-body",
         formId: "settings-clear-form",
         action: "/api/settings",
-        title: LABELS.actions.clearTitle,
-        body: LABELS.actions.clearBody,
+        title: labels.actions.clearTitle,
+        body: labels.actions.clearBody,
         fieldError: "field-error",
-        cancel: LABELS.actions.cancel,
-        submit: LABELS.actions.clearConfirm,
+        cancel: labels.actions.cancel,
+        submit: labels.actions.clearConfirm,
       },
     },
     dirty: false,
@@ -1779,6 +1884,39 @@ function modelOptions(providers: readonly ModelProvider[]): string[] {
       providers.flatMap((provider) => provider.models.map((model) => `${provider.id}/${model.id}`)),
     ),
   ].sort();
+}
+
+function prefixedPlaceholder(scope: SettingsScope, value: string, tr: Translate): string {
+  const key =
+    scope === "global" ? "settings.placeholder.default" : "settings.placeholder.inherited";
+  return tr(key, { value });
+}
+
+function driverLabel(id: string, fallback: string, tr: Translate): string {
+  if (id === "builtin") {
+    return tr("settings.web.driver.builtin");
+  }
+  if (id === "deepseek") {
+    return tr("settings.web.driver.deepseek");
+  }
+  return fallback;
+}
+
+function driverFieldLabel(name: string, fallback: string, tr: Translate): string {
+  switch (name) {
+    case "provider":
+      return tr("settings.web.field.provider");
+    case "count":
+      return tr("settings.web.field.count");
+    case "needContent":
+      return tr("settings.web.field.needContent");
+    case "timeoutMs":
+      return tr("settings.web.field.timeoutMs");
+    case "maxContentChars":
+      return tr("settings.web.field.maxContentChars");
+    default:
+      return fallback;
+  }
 }
 
 function buildRow(options: {
@@ -1802,8 +1940,10 @@ function buildRow(options: {
   inheritedNote?: string | null;
   returnTo: string;
   errorSlotId: string;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, options.key);
+  const line = sourceLine(options.effective, options.tr);
   return {
     id: options.id,
     key: options.key,
@@ -1816,13 +1956,13 @@ function buildRow(options: {
       source: options.effective.source,
       sources: options.effective.sources,
       text: options.effectiveText,
-      sourceLine: sourceLine(options.effective),
+      sourceLine: line,
     },
     effectiveText: options.effectiveText,
-    sourceLine: sourceLine(options.effective),
+    sourceLine: line,
     own,
     warnings: options.warnings,
-    scopeDetails: scopeDetailsFor(options.resolved, options.scope, options.key),
+    scopeDetails: scopeDetailsFor(options.resolved, options.scope, options.key, options.tr),
     actions: rowActions({
       scope: options.scope,
       ownState: own.state,
@@ -1830,13 +1970,14 @@ function buildRow(options: {
       label: options.title,
       clearable: options.clearable,
       globalWarning: options.globalWarning === true,
+      tr: options.tr,
     }),
     form: formProps(
       options.scope,
       options.target,
       options.returnTo,
       "/api/settings",
-      "Settings saved.",
+      options.tr("settings.notices.saved"),
     ),
     text: options.text ?? null,
     select: options.select ?? null,
@@ -1858,13 +1999,21 @@ function buildWebRow(options: {
   target: SettingsTarget;
   returnTo: string;
   warning: string | undefined;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, options.key);
   const current = ownWebValue(options.resolved, options.scope, options.key);
   const driver = current?.driver;
-  const placeholder = driver === undefined ? selectOption("", "Choose a driver", true, true) : null;
+  const placeholder =
+    driver === undefined
+      ? selectOption("", options.tr("settings.web.chooseDriver"), true, true)
+      : null;
   const choices = webDriverDefinitions.map((definition) =>
-    selectOption(definition.id, definition.label, driver === definition.id),
+    selectOption(
+      definition.id,
+      driverLabel(definition.id, definition.label, options.tr),
+      driver === definition.id,
+    ),
   );
   const options_ =
     (current as { driver: "builtin" | "deepseek"; options?: Record<string, unknown> } | null)
@@ -1874,7 +2023,7 @@ function buildWebRow(options: {
     const raw = options_[field.name];
     return {
       name: field.name,
-      label: field.label,
+      label: driverFieldLabel(field.name, field.label, options.tr),
       type: field.type === "checkbox" ? "checkbox" : field.type === "number" ? "number" : "text",
       min: field.min ?? null,
       max: field.max ?? null,
@@ -1886,10 +2035,13 @@ function buildWebRow(options: {
   });
   const effectiveValue = options.effective.value;
   const effectiveTextValue =
-    effectiveValue === null ? effectiveText(options.effective) : effectiveValue.driver;
+    effectiveValue === null ? effectiveText(options.effective, options.tr) : effectiveValue.driver;
   const inheritedNote =
     options.scope !== "global" && own.state === "absent" && options.effective.value !== null
-      ? `This scope inherits ${options.effective.value.driver} from ${sourceName(options.effective.source)}. Saving creates an override.`
+      ? options.tr("settings.web.inheritedNote", {
+          driver: options.effective.value.driver,
+          source: sourceName(options.effective.source, options.tr),
+        })
       : null;
   return buildRow({
     id: options.id,
@@ -1914,6 +2066,7 @@ function buildWebRow(options: {
     inheritedNote,
     returnTo: `${options.returnTo}#${options.key.replace(/\./g, "-")}`,
     errorSlotId: `${options.id}-error`,
+    tr: options.tr,
   });
 }
 
@@ -1923,41 +2076,49 @@ function buildEnabledRow(options: {
   resolved: ResolvedSettings;
   effective: EffectiveValue<boolean>;
   returnTo: string;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, "context.auto_compact.enabled");
   const prefill =
     own.state === "set" && typeof own.value === "boolean" ? (own.value ? "true" : "false") : "";
+  const onLabel = options.tr("settings.values.on");
+  const offLabel = options.tr("settings.values.off");
   const placeholder =
     prefill.length > 0
       ? null
       : selectOption(
           "",
-          `${options.scope === "global" ? "Default" : "Inherited"}: ${options.effective.value === true ? "On" : "Off"}`,
+          prefixedPlaceholder(
+            options.scope,
+            options.effective.value === true ? onLabel : offLabel,
+            options.tr,
+          ),
           true,
           true,
         );
   return buildRow({
     id: "setting-context-auto-compact",
     key: "context.auto_compact.enabled",
-    title: "Auto-compaction",
-    hint: "Automatically compacts top-level sessions when context usage crosses the threshold. Live; no restart is required.",
+    title: options.tr("settings.rows.contextEnabled.title"),
+    hint: options.tr("settings.rows.contextEnabled.hint"),
     kind: "context-enabled",
     scope: options.scope,
     target: options.target,
     resolved: options.resolved,
     effective: options.effective,
     warnings: [],
-    effectiveText: options.effective.value === true ? "On" : "Off",
+    effectiveText: options.effective.value === true ? onLabel : offLabel,
     clearable: false,
     select: {
       options: [
-        selectOption("true", "On", prefill === "true"),
-        selectOption("false", "Off", prefill === "false"),
+        selectOption("true", onLabel, prefill === "true"),
+        selectOption("false", offLabel, prefill === "false"),
       ],
       placeholder,
     },
     returnTo: `${options.returnTo}#setting-context-auto-compact`,
     errorSlotId: "setting-context-auto-compact-error",
+    tr: options.tr,
   });
 }
 
@@ -1967,19 +2128,18 @@ function buildPercentRow(options: {
   resolved: ResolvedSettings;
   effective: EffectiveValue<number>;
   returnTo: string;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, "context.auto_compact.percent");
   const value = own.state === "set" && typeof own.value === "number" ? String(own.value) : "";
   const effectivePercent = options.effective.value ?? 80;
   const placeholder =
-    value.length > 0
-      ? ""
-      : `${options.scope === "global" ? "Default" : "Inherited"}: ${effectivePercent}%`;
+    value.length > 0 ? "" : prefixedPlaceholder(options.scope, `${effectivePercent}%`, options.tr);
   return buildRow({
     id: "setting-context-auto-compact-percent",
     key: "context.auto_compact.percent",
-    title: "Auto-compaction threshold",
-    hint: "Percentage of the model context window used when auto-compaction is on. opencode's own overflow compaction remains a fallback.",
+    title: options.tr("settings.rows.contextPercent.title"),
+    hint: options.tr("settings.rows.contextPercent.hint"),
     kind: "context-percent",
     scope: options.scope,
     target: options.target,
@@ -1988,12 +2148,13 @@ function buildPercentRow(options: {
     warnings: [],
     effectiveText:
       options.effective.value === null
-        ? effectiveText(options.effective)
+        ? effectiveText(options.effective, options.tr)
         : `${options.effective.value}%`,
     clearable: false,
     number: { value, placeholder, min: 1, max: 99, step: 1, required: true },
     returnTo: `${options.returnTo}#setting-context-auto-compact-percent`,
     errorSlotId: "setting-context-auto-compact-percent-error",
+    tr: options.tr,
   });
 }
 
@@ -2003,19 +2164,21 @@ function buildRuntimeMemoryRow(options: {
   resolved: ResolvedSettings;
   effective: EffectiveValue<number>;
   returnTo: string;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, "runtime.memory_mb");
   const value = own.state === "set" && typeof own.value === "number" ? String(own.value) : "";
   const effectiveMb = options.effective.value ?? DEFAULT_APP_MEMORY_MB;
+  const unit = options.tr("settings.units.mb");
   const placeholder =
     value.length > 0
       ? ""
-      : `${options.scope === "global" ? "Default" : "Inherited"}: ${effectiveMb} MB`;
+      : prefixedPlaceholder(options.scope, `${effectiveMb} ${unit}`, options.tr);
   return buildRow({
     id: "setting-runtime-memory",
     key: "runtime.memory_mb",
-    title: "Memory limit",
-    hint: "Container memory cap for this application, in MB (1 MB = 1024 x 1024 bytes). A configured runner maximum is the hard ceiling.",
+    title: options.tr("settings.rows.runtimeMemory.title"),
+    hint: options.tr("settings.rows.runtimeMemory.hint"),
     kind: "runtime-memory",
     scope: options.scope,
     target: options.target,
@@ -2024,12 +2187,13 @@ function buildRuntimeMemoryRow(options: {
     warnings: [],
     effectiveText:
       options.effective.value === null
-        ? effectiveText(options.effective)
-        : `${options.effective.value} MB`,
+        ? effectiveText(options.effective, options.tr)
+        : `${options.effective.value} ${unit}`,
     clearable: false,
     number: { value, placeholder, min: 128, max: 65536, step: 1, required: true },
     returnTo: `${options.returnTo}#setting-runtime-memory`,
     errorSlotId: "setting-runtime-memory-error",
+    tr: options.tr,
   });
 }
 
@@ -2044,9 +2208,10 @@ function buildIdentityRow(options: {
   resolved: ResolvedSettings;
   effective: EffectiveValue<string | null>;
   returnTo: string;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, options.key);
-  const prefill = stringPrefill(options.scope, own, options.effective);
+  const prefill = stringPrefill(options.scope, own, options.effective, options.tr);
   return {
     ...buildRow({
       id: options.id,
@@ -2059,7 +2224,7 @@ function buildIdentityRow(options: {
       resolved: options.resolved,
       effective: options.effective,
       warnings: [],
-      effectiveText: effectiveText(options.effective),
+      effectiveText: effectiveText(options.effective, options.tr),
       clearable: true,
       text: {
         value: prefill.value,
@@ -2071,36 +2236,39 @@ function buildIdentityRow(options: {
       },
       returnTo: `${options.returnTo}#${options.rowId}`,
       errorSlotId: `${options.rowId}-error`,
+      tr: options.tr,
     }),
     id: options.id,
   };
 }
 
-function notificationModeLabel(value: NotificationMode | null): string {
+function notificationModeLabel(value: NotificationMode | null, tr: Translate): string {
   if (value === "off") {
-    return "Off";
+    return tr("settings.notificationRows.modes.off");
   }
-  return value === "attention" ? "Attention only" : "All";
+  return value === "attention"
+    ? tr("settings.notificationRows.modes.attention")
+    : tr("settings.notificationRows.modes.all");
 }
 
-function telegramSecretText(status: SecretStatus): string {
+function telegramSecretText(status: SecretStatus, tr: Translate): string {
   if (status.state === "set") {
-    return `Set at ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.setAt", { scope: scopeLabel(status.source, tr) });
   }
   if (status.state === "cleared") {
-    return `Cleared at ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.clearedAt", { scope: scopeLabel(status.source, tr) });
   }
-  return "Not set";
+  return tr("settings.values.notSet");
 }
 
-function telegramSecretSourceLine(status: SecretStatus): string {
+function telegramSecretSourceLine(status: SecretStatus, tr: Translate): string {
   if (status.state === "set") {
-    return `from ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.from", { scope: scopeLabel(status.source, tr) });
   }
   if (status.state === "cleared") {
-    return `Cleared at ${settingsScopeLabel(status.source)}`;
+    return tr("settings.source.clearedAt", { scope: scopeLabel(status.source, tr) });
   }
-  return "Not set";
+  return tr("settings.values.notSet");
 }
 
 function buildNotificationModeRow(options: {
@@ -2109,14 +2277,23 @@ function buildNotificationModeRow(options: {
   resolved: ResolvedSettings;
   effective: EffectiveValue<NotificationMode>;
   returnTo: string;
+  labels: SettingsLabelsProps;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, "notifications.mode");
   const current = own.state === "set" && typeof own.value === "string" ? own.value : undefined;
+  const offLabel = options.tr("settings.notificationRows.modes.off");
+  const attentionLabel = options.tr("settings.notificationRows.modes.attention");
+  const allLabel = options.tr("settings.notificationRows.modes.all");
   const placeholder =
     current === undefined
       ? selectOption(
           "",
-          `${options.scope === "global" ? "Default" : "Inherited"}: ${notificationModeLabel(options.effective.value)}`,
+          prefixedPlaceholder(
+            options.scope,
+            notificationModeLabel(options.effective.value, options.tr),
+            options.tr,
+          ),
           true,
           true,
         )
@@ -2124,26 +2301,27 @@ function buildNotificationModeRow(options: {
   return buildRow({
     id: "setting-notifications-mode",
     key: "notifications.mode",
-    title: LABELS.notifications.mode,
-    hint: "Off sends nothing, Attention only sends interruptions, and All also sends turn completion.",
+    title: options.labels.notifications.mode,
+    hint: options.tr("settings.notificationRows.modeHint"),
     kind: "notification-mode",
     scope: options.scope,
     target: options.target,
     resolved: options.resolved,
     effective: options.effective,
     warnings: [],
-    effectiveText: notificationModeLabel(options.effective.value),
+    effectiveText: notificationModeLabel(options.effective.value, options.tr),
     clearable: true,
     select: {
       options: [
-        selectOption("off", "Off", current === "off"),
-        selectOption("attention", "Attention only", current === "attention"),
-        selectOption("all", "All", current === "all"),
+        selectOption("off", offLabel, current === "off"),
+        selectOption("attention", attentionLabel, current === "attention"),
+        selectOption("all", allLabel, current === "all"),
       ],
       placeholder,
     },
     returnTo: `${options.returnTo}#setting-notifications-mode`,
     errorSlotId: "setting-notifications-mode-error",
+    tr: options.tr,
   });
 }
 
@@ -2158,17 +2336,20 @@ function buildNotificationBooleanRow(options: {
   resolved: ResolvedSettings;
   effective: EffectiveValue<boolean>;
   returnTo: string;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, options.key);
   const prefill =
     own.state === "set" && typeof own.value === "boolean" ? (own.value ? "true" : "false") : "";
   const enabled = options.effective.value === true;
+  const onLabel = options.tr("settings.values.on");
+  const offLabel = options.tr("settings.values.off");
   const placeholder =
     prefill.length > 0
       ? null
       : selectOption(
           "",
-          `${options.scope === "global" ? "Default" : "Inherited"}: ${enabled ? "On" : "Off"}`,
+          prefixedPlaceholder(options.scope, enabled ? onLabel : offLabel, options.tr),
           true,
           true,
         );
@@ -2183,17 +2364,18 @@ function buildNotificationBooleanRow(options: {
     resolved: options.resolved,
     effective: options.effective,
     warnings: [],
-    effectiveText: enabled ? "On" : "Off",
+    effectiveText: enabled ? onLabel : offLabel,
     clearable: true,
     select: {
       options: [
-        selectOption("true", "On", prefill === "true"),
-        selectOption("false", "Off", prefill === "false"),
+        selectOption("true", onLabel, prefill === "true"),
+        selectOption("false", offLabel, prefill === "false"),
       ],
       placeholder,
     },
     returnTo: `${options.returnTo}#${options.id}`,
     errorSlotId: `${options.id}-error`,
+    tr: options.tr,
   });
 }
 
@@ -2207,9 +2389,10 @@ function buildNotificationTextRow(options: {
   resolved: ResolvedSettings;
   effective: EffectiveValue<string>;
   returnTo: string;
+  tr: Translate;
 }): SettingsRowProps {
   const own = ownValue(options.resolved, options.scope, options.key);
-  const prefill = stringPrefill(options.scope, own, options.effective);
+  const prefill = stringPrefill(options.scope, own, options.effective, options.tr);
   return buildRow({
     id: options.id,
     key: options.key,
@@ -2221,7 +2404,7 @@ function buildNotificationTextRow(options: {
     resolved: options.resolved,
     effective: options.effective,
     warnings: [],
-    effectiveText: effectiveText(options.effective),
+    effectiveText: effectiveText(options.effective, options.tr),
     clearable: true,
     text: {
       value: prefill.value,
@@ -2233,6 +2416,7 @@ function buildNotificationTextRow(options: {
     },
     returnTo: `${options.returnTo}#${options.id}`,
     errorSlotId: `${options.id}-error`,
+    tr: options.tr,
   });
 }
 
@@ -2243,6 +2427,8 @@ function telegramSecretProps(options: {
   scope: SettingsScope;
   target: SettingsTarget;
   returnTo: string;
+  labels: SettingsLabelsProps;
+  tr: Translate;
 }): SettingsTelegramSecretProps {
   return {
     field: options.field,
@@ -2250,16 +2436,16 @@ function telegramSecretProps(options: {
     status: options.status,
     state: options.status.state,
     configured: options.status.state === "set",
-    masked: LABELS.providers.masked,
-    effectiveText: telegramSecretText(options.status),
-    sourceLine: telegramSecretSourceLine(options.status),
-    actions: providerActions(options.status, options.scope, options.label),
+    masked: options.labels.providers.masked,
+    effectiveText: telegramSecretText(options.status, options.tr),
+    sourceLine: telegramSecretSourceLine(options.status, options.tr),
+    actions: providerActions(options.status, options.scope, options.label, options.tr),
     form: formProps(
       options.scope,
       options.target,
       `${options.returnTo}#telegram-${options.field}`,
       "/api/settings/telegram",
-      "Telegram secret updated.",
+      options.tr("settings.notices.telegramSecretUpdated"),
     ),
   };
 }
@@ -2269,6 +2455,8 @@ function buildNotificationsProps(options: {
   target: SettingsTarget;
   resolved: ResolvedSettings;
   returnTo: string;
+  labels: SettingsLabelsProps;
+  tr: Translate;
 }): SettingsNotificationsProps {
   const effective = options.resolved.effective.notifications;
   const enabled = effective.telegram.enabled.value === true;
@@ -2278,7 +2466,10 @@ function buildNotificationsProps(options: {
   return {
     enabled,
     configured,
-    warning: enabled && !configured ? LABELS.notifications.unconfigured : null,
+    warning: enabled && !configured ? options.labels.notifications.unconfigured : null,
+    locale: {
+      value: normalizeUiLocale(effective.telegram.locale.value ?? "en"),
+    },
     rows: {
       mode: buildNotificationModeRow({
         scope: options.scope,
@@ -2286,89 +2477,100 @@ function buildNotificationsProps(options: {
         resolved: options.resolved,
         effective: effective.mode,
         returnTo: options.returnTo,
+        labels: options.labels,
+        tr: options.tr,
       }),
       telegramEnabled: buildNotificationBooleanRow({
         key: "notifications.telegram.enabled",
         id: "setting-notifications-telegram-enabled",
-        title: LABELS.notifications.enabled,
-        hint: "Delivers notifications through Telegram. Disabling stops delivery without a restart.",
+        title: options.labels.notifications.enabled,
+        hint: options.tr("settings.notificationRows.telegramEnabledHint"),
         kind: "notification-enabled",
         scope: options.scope,
         target: options.target,
         resolved: options.resolved,
         effective: effective.telegram.enabled,
         returnTo: options.returnTo,
+        tr: options.tr,
       }),
       chatId: buildNotificationTextRow({
         key: "notifications.telegram.chat_id",
         id: "setting-notifications-chat-id",
-        title: LABELS.notifications.chatId,
-        hint: "Numeric chat id (optionally negative) or an @name.",
+        title: options.labels.notifications.chatId,
+        hint: options.tr("settings.notificationRows.chatIdHint"),
         scope: options.scope,
         target: options.target,
         resolved: options.resolved,
         effective: effective.telegram.chatId,
         returnTo: options.returnTo,
+        tr: options.tr,
       }),
       publicBaseUrl: buildNotificationTextRow({
         key: "notifications.public_base_url",
         id: "setting-notifications-public-base-url",
-        title: LABELS.notifications.publicBaseUrl,
-        hint: "Base URL used for session links in messages. No query or fragment.",
+        title: options.labels.notifications.publicBaseUrl,
+        hint: options.tr("settings.notificationRows.publicBaseUrlHint"),
         scope: options.scope,
         target: options.target,
         resolved: options.resolved,
         effective: effective.publicBaseUrl,
         returnTo: options.returnTo,
+        tr: options.tr,
       }),
       apiBaseUrl: buildNotificationTextRow({
         key: "notifications.telegram.api_base_url",
         id: "setting-notifications-api-base-url",
-        title: LABELS.notifications.apiBaseUrl,
-        hint: "Bot API base URL. Keep the default unless a compatible gateway is used.",
+        title: options.labels.notifications.apiBaseUrl,
+        hint: options.tr("settings.notificationRows.apiBaseUrlHint"),
         scope: options.scope,
         target: options.target,
         resolved: options.resolved,
         effective: effective.telegram.apiBaseUrl,
         returnTo: options.returnTo,
+        tr: options.tr,
       }),
       includeAnswer: buildNotificationBooleanRow({
         key: "notifications.include_answer",
         id: "setting-notifications-include-answer",
-        title: LABELS.notifications.includeAnswer,
-        hint: "Include the full final assistant answer in completion messages.",
+        title: options.labels.notifications.includeAnswer,
+        hint: options.tr("settings.notificationRows.includeAnswerHint"),
         kind: "notification-include-answer",
         scope: options.scope,
         target: options.target,
         resolved: options.resolved,
         effective: effective.includeAnswer,
         returnTo: options.returnTo,
+        tr: options.tr,
       }),
     },
     secrets: {
       botToken: telegramSecretProps({
         field: "bot_token",
-        label: LABELS.notifications.botToken,
+        label: options.labels.notifications.botToken,
         status: options.resolved.telegram.botToken,
         scope: options.scope,
         target: options.target,
         returnTo: options.returnTo,
+        labels: options.labels,
+        tr: options.tr,
       }),
       proxyUrl: telegramSecretProps({
         field: "proxy_url",
-        label: LABELS.notifications.proxyUrl,
+        label: options.labels.notifications.proxyUrl,
         status: options.resolved.telegram.proxyUrl,
         scope: options.scope,
         target: options.target,
         returnTo: options.returnTo,
+        labels: options.labels,
+        tr: options.tr,
       }),
     },
     test: {
       action: "/api/settings/telegram/test",
       returnTo: options.returnTo,
       errorId: "telegram-test-error",
-      label: LABELS.notifications.test,
-      hint: LABELS.notifications.testHint,
+      label: options.labels.notifications.test,
+      hint: options.labels.notifications.testHint,
     },
   };
 }
@@ -2379,6 +2581,8 @@ function buildGitProps(options: {
   resolved: ResolvedSettings;
   returnTo: string;
   testAppPath: string | null;
+  labels: SettingsLabelsProps;
+  tr: Translate;
 }): SettingsGitProps {
   const credential = (kind: GitAuthKind, title: string): SettingsGitCredentialProps => {
     const status = options.resolved.gitAuth[kind];
@@ -2388,9 +2592,12 @@ function buildGitProps(options: {
       options.scope === "global" || scopedState !== "absent"
         ? null
         : status.state === "set" || status.state === "cleared"
-          ? `Already inherited from ${settingsScopeLabel(status.source)}.`
-          : "No credential is set at this scope.";
-    const clearReason = scopedState === "cleared" ? "Already cleared at this scope." : null;
+          ? options.tr("settings.rowActions.inheritReason", {
+              scope: scopeLabel(status.source, options.tr),
+            })
+          : options.tr("settings.rowActions.noCredential");
+    const clearReason =
+      scopedState === "cleared" ? options.tr("settings.rowActions.clearReason") : null;
     const allowTest = options.scope === "app";
     return {
       kind,
@@ -2399,12 +2606,12 @@ function buildGitProps(options: {
       state: gitAuthPillState(status),
       configured: status.state === "set",
       hasSecret: status.state === "set",
-      masked: LABELS.providers.masked,
-      effectiveText: gitAuthMetadata(status),
-      sourceLine: gitAuthSourceLine(status),
+      masked: options.labels.providers.masked,
+      effectiveText: gitAuthMetadata(status, options.tr),
+      sourceLine: gitAuthSourceLine(status, options.tr),
       scopedState,
       scoped,
-      scopeDetails: gitAuthScopeDetails(scoped, options.scope),
+      scopeDetails: gitAuthScopeDetails(scoped, options.scope, options.tr),
       allowTest,
       inheritReason,
       clearReason,
@@ -2427,19 +2634,22 @@ function buildGitProps(options: {
         options.target,
         `${options.returnTo}#setting-git-${kind}`,
         "/api/settings/git",
-        "Settings saved.",
+        options.tr("settings.notices.saved"),
       ),
     };
   };
   return {
     identity: [],
-    ssh: credential("ssh", LABELS.git.ssh),
-    https: credential("https", LABELS.git.https),
+    ssh: credential("ssh", options.labels.git.ssh),
+    https: credential("https", options.labels.git.https),
     testAppPath: options.testAppPath,
     testCheck: {
-      hint: options.scope === "app" ? LABELS.git.testHint : LABELS.git.credentialCheckHint,
+      hint:
+        options.scope === "app"
+          ? options.labels.git.testHint
+          : options.labels.git.credentialCheckHint,
       href: options.scope === "app" ? null : options.testAppPath,
     },
-    securityNotes: LABELS.git.securityNotes,
+    securityNotes: options.labels.git.securityNotes,
   };
 }

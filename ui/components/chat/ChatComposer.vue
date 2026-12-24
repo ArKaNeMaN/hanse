@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   type PendingSendView,
   pendingSendActions,
   pendingSendLabel,
 } from "../../../assets/chat-core.js";
 import type { SendDelivery } from "../../chat/send.js";
+import { translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 
 const props = defineProps<{
@@ -22,6 +24,7 @@ const props = defineProps<{
   commandActive?: boolean;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
   "update:draft": [value: string];
   send: [];
@@ -224,8 +227,8 @@ defineExpose({ focus, resize });
       <button
         class="btn btn-ghost btn-icon chat-attach"
         type="button"
-        aria-label="Attach files"
-        title="Attach files"
+        :aria-label="t('chat.composer.attachFiles')"
+        :title="t('chat.composer.attachFiles')"
         data-chat-attach
         :disabled="disabled || commandActive === true"
         @click="chooseFiles"
@@ -235,14 +238,14 @@ defineExpose({ focus, resize });
       <button
         class="btn btn-ghost btn-icon chat-commands-button"
         type="button"
-        aria-label="Commands"
-        title="Commands"
+        :aria-label="t('chat.composer.commands')"
+        :title="t('chat.composer.commands')"
         data-chat-commands-button
         @click="emit('open-commands')"
       >
         <AppIcon name="slash" />
       </button>
-      <label class="sr-only" for="chat-composer-input">Message</label>
+      <label class="sr-only" for="chat-composer-input">{{ t("chat.composer.messageLabel") }}</label>
       <textarea
         id="chat-composer-input"
         ref="input"
@@ -264,34 +267,36 @@ defineExpose({ focus, resize });
         class="btn chat-send-button"
         :class="mode === 'stop' ? 'btn-danger' : 'btn-primary'"
         type="button"
-        :aria-label="mode === 'stop' ? 'Stop' : 'Send'"
+        :aria-label="mode === 'stop' ? t('chat.composer.stop') : t('chat.composer.send')"
         :data-chat-send="mode === 'send' ? 'true' : undefined"
         :data-chat-abort="mode === 'stop' ? 'true' : undefined"
         :disabled="mode === 'stop' ? stopDisabled : sendDisabled"
         @click="primary"
       >
         <AppIcon :name="mode === 'stop' ? 'stop' : 'send'" />
-        <span class="btn__label">{{ mode === "stop" ? "Stop" : "Send" }}</span>
+        <span class="btn__label">{{
+          mode === "stop" ? t("chat.composer.stop") : t("chat.composer.send")
+        }}</span>
       </button>
     </div>
     <div class="composer__hint" id="chat-composer-hint">
-      <span>Enter to send / Shift+Enter for a new line</span>
-      <span v-if="delivery === 'sending'">Sending…</span>
-      <span v-else-if="delivery === 'unknown'">Delivery unknown</span>
-      <span v-else-if="delivery === 'queued'">Queued</span>
+      <span>{{ t("chat.composer.hint") }}</span>
+      <span v-if="delivery === 'sending'">{{ t("chat.composer.sending") }}</span>
+      <span v-else-if="delivery === 'unknown'">{{ t("chat.composer.deliveryUnknown") }}</span>
+      <span v-else-if="delivery === 'queued'">{{ t("chat.composer.queued") }}</span>
     </div>
     <p v-if="error !== null" class="field-error" role="alert" data-chat-send-error>
       {{ error }}
     </p>
     <div v-if="showRecovery" class="chat-send-recovery" role="status" data-chat-send-recovery>
-      <span>Delivery unknown; checking…</span>
+      <span>{{ t("chat.composer.deliveryUnknownChecking") }}</span>
       <button
         class="btn btn-secondary btn-sm"
         type="button"
         data-chat-send-check
         @click="emit('check-unknown')"
       >
-        Check again
+        {{ t("chat.composer.checkAgain") }}
       </button>
       <button
         class="btn btn-ghost btn-sm"
@@ -299,7 +304,7 @@ defineExpose({ focus, resize });
         data-chat-send-remove
         @click="emit('remove-unknown')"
       >
-        Remove
+        {{ t("chat.composer.remove") }}
       </button>
     </div>
     <div
@@ -310,33 +315,33 @@ defineExpose({ focus, resize });
       :data-pending-id="entry.id"
       :data-state="entry.state"
     >
-      <span>{{ pendingSendLabel(entry) }}</span>
+      <span>{{ pendingSendLabel(entry, translate) }}</span>
       <button
-        v-if="pendingSendActions(entry.state).canRestore"
+        v-if="pendingSendActions(entry.state, translate).canRestore"
         class="btn btn-secondary btn-sm"
         type="button"
         data-pending-restore
         @click="emit('restore-pending', entry)"
       >
-        Restore
+        {{ t("chat.composer.restore") }}
       </button>
       <button
-        v-if="pendingSendActions(entry.state).canRetry"
+        v-if="pendingSendActions(entry.state, translate).canRetry"
         class="btn btn-secondary btn-sm"
         type="button"
         data-pending-retry
         @click="emit('retry-pending', entry)"
       >
-        {{ pendingSendActions(entry.state).retryLabel }}
+        {{ pendingSendActions(entry.state, translate).retryLabel }}
       </button>
       <button
-        v-if="!pendingSendActions(entry.state).readOnly"
+        v-if="!pendingSendActions(entry.state, translate).readOnly"
         class="btn btn-ghost btn-sm"
         type="button"
         data-pending-dismiss
         @click="emit('dismiss-pending', entry)"
       >
-        Dismiss
+        {{ t("chat.composer.dismiss") }}
       </button>
     </div>
   </form>

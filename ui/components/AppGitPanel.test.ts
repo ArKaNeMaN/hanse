@@ -1,9 +1,10 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { AppGitSummaryProps } from "../app-types.js";
 import type { GitLoadFailure, GitNotice } from "../composables/useAppGit.js";
 import { actionsHint, type GitStatus, gitControlRules, summaryFromStatus } from "../git-types.js";
+import { applyUiLocale } from "../i18n/index.js";
 import AppGitPanel from "./AppGitPanel.vue";
 
 const LAST_COMMIT = {
@@ -222,5 +223,20 @@ describe("AppGitPanel", () => {
     expect(missing.get("#repository-card").text()).toContain("Application path not found");
     expect(missing.find("a[href='/projects/p']").exists()).toBe(true);
     expect(missing.get("#changes-card").text()).toContain("Changes are unavailable");
+  });
+});
+
+describe("AppGitPanel localization", () => {
+  afterEach(async () => {
+    await applyUiLocale("en", "en");
+  });
+
+  it("renders Russian git labels and clean-state copy", async () => {
+    await applyUiLocale("ru", "ru");
+    const wrapper = mountPanel(status());
+    expect(wrapper.get("#repository-card").text()).toContain("Репозиторий");
+    expect(wrapper.get("#repository-card").text()).toContain("Чисто");
+    expect(wrapper.get("#git-clean").text()).toContain("Рабочее дерево чисто");
+    expect(wrapper.get("#changes-card").text()).toContain("Изменения");
   });
 });

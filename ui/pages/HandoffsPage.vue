@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
@@ -35,6 +36,7 @@ const props = defineProps<{ boot: BootPayload }>();
 const route = useRoute();
 const router = useRouter();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 function queryString(value: unknown): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -89,7 +91,7 @@ const failure = computed(() => {
   const error = inboxQuery.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load the handoff inbox.";
+    : t("handoffs.page.loadError");
 });
 const counts = computed(() => view.value?.counts ?? EMPTY_COUNTS);
 const rows = computed(() =>
@@ -132,9 +134,13 @@ async function refreshInbox(): Promise<void> {
 
 function messageFor(kind: "dispatch" | "reply", decision: "approved" | "rejected"): string {
   if (kind === "reply") {
-    return decision === "approved" ? "Reply approved." : "Reply rejected.";
+    return decision === "approved"
+      ? t("handoffs.messages.replyApproved")
+      : t("handoffs.messages.replyRejected");
   }
-  return decision === "approved" ? "Handoff approved." : "Handoff rejected.";
+  return decision === "approved"
+    ? t("handoffs.messages.handoffApproved")
+    : t("handoffs.messages.handoffRejected");
 }
 
 async function decideInline(row: HandoffRow, decision: "approved" | "rejected"): Promise<void> {
@@ -157,7 +163,7 @@ async function decideInline(row: HandoffRow, decision: "approved" | "rejected"):
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not record the decision.";
+        : t("handoffs.messages.decisionFailed");
     toasts.push(message, "error");
   } finally {
     pendingDecision.value = null;
@@ -174,16 +180,18 @@ async function openReview(row: HandoffRow): Promise<void> {
 <template>
   <header class="page-header">
     <div class="page-header__main">
-      <p class="overline">Workbench</p>
-      <h1 class="page-title">Handoffs</h1>
+      <p class="overline">{{ t("handoffs.page.overline") }}</p>
+      <h1 class="page-title">{{ t("handoffs.page.title") }}</h1>
       <p class="page-description">
-        Requests between sibling applications, with operator approval where required.
+        {{ t("handoffs.page.description") }}
       </p>
       <div class="page-meta">
-        <span class="mono">{{ counts.all }} total</span>
-        <span class="mono">{{ counts.waiting }} waiting</span>
-        <span class="mono">{{ counts.active }} active</span>
-        <span class="mono">{{ counts.replies }} replies waiting</span>
+        <span class="mono">{{ t("handoffs.page.total", { count: counts.all }) }}</span>
+        <span class="mono">{{ t("handoffs.page.waiting", { count: counts.waiting }) }}</span>
+        <span class="mono">{{ t("handoffs.page.active", { count: counts.active }) }}</span>
+        <span class="mono">
+          {{ t("handoffs.page.repliesWaiting", { count: counts.replies }) }}
+        </span>
       </div>
     </div>
   </header>
@@ -195,33 +203,33 @@ async function openReview(row: HandoffRow): Promise<void> {
       role="status"
       aria-live="polite"
     >
-      Updating handoffs…
+      {{ t("handoffs.page.updating") }}
     </p>
 
     <section v-if="failed" class="card" aria-labelledby="handoffs-error-title">
       <div class="card__head">
         <h2 class="card__title" id="handoffs-error-title">
-          {{ notFound ? "Handoffs not found" : "Handoffs could not be loaded" }}
+          {{ notFound ? t("handoffs.page.notFoundTitle") : t("handoffs.page.errorTitle") }}
         </h2>
       </div>
       <div class="card__body stack--tight">
         <p class="form-error" role="alert">{{ failure }}</p>
         <div class="cluster">
           <button class="btn btn-secondary btn-sm" type="button" @click="inboxQuery.refetch()">
-            <AppIcon name="refresh" />Retry
+            <AppIcon name="refresh" />{{ t("common.retry") }}
           </button>
         </div>
       </div>
     </section>
 
     <p v-else-if="view === undefined" class="hint" role="status" aria-live="polite">
-      Loading handoffs…
+      {{ t("handoffs.page.loading") }}
     </p>
 
     <template v-else>
       <div class="toolbar">
         <!-- biome-ignore lint/a11y/useSemanticElements: keep the legacy segmented control markup -->
-        <div class="segmented" role="group" aria-label="Handoff filter">
+        <div class="segmented" role="group" :aria-label="t('handoffs.filters.ariaLabel')">
           <SmartLink
             v-for="entry in view.filters"
             :key="entry.value"
@@ -246,7 +254,7 @@ async function openReview(row: HandoffRow): Promise<void> {
             name="filter"
             :value="view.search.hiddenFilter"
           >
-          <label class="sr-only" for="handoff-search">Search handoffs</label>
+          <label class="sr-only" for="handoff-search">{{ t("handoffs.search.label") }}</label>
           <input
             id="handoff-search"
             v-model="searchInput"
@@ -255,13 +263,15 @@ async function openReview(row: HandoffRow): Promise<void> {
             :placeholder="view.search.placeholder"
             autocomplete="off"
           >
-          <button class="btn btn-secondary" type="submit"><AppIcon name="search" />Search</button>
+          <button class="btn btn-secondary" type="submit">
+            <AppIcon name="search" />{{ t("handoffs.search.submit") }}
+          </button>
           <SmartLink
             v-if="view.search.clearHref !== null"
             class="btn btn-ghost"
             :to="view.search.clearHref"
           >
-            Clear search
+            {{ t("handoffs.search.clear") }}
           </SmartLink>
         </form>
       </div>
@@ -289,40 +299,42 @@ async function openReview(row: HandoffRow): Promise<void> {
             <table class="table table--stack table--handoffs table--inbox">
               <thead>
                 <tr>
-                  <th scope="col">Id</th>
-                  <th scope="col">Route</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Summary</th>
-                  <th scope="col">Updated</th>
+                  <th scope="col">{{ t("handoffs.table.id") }}</th>
+                  <th scope="col">{{ t("handoffs.table.route") }}</th>
+                  <th scope="col">{{ t("handoffs.table.state") }}</th>
+                  <th scope="col">{{ t("handoffs.table.summary") }}</th>
+                  <th scope="col">{{ t("handoffs.table.updated") }}</th>
                   <th scope="col"></th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="row in rows" :id="`handoff-${row.id}`" :key="row.id">
-                  <td data-label="Id">
+                  <td :data-label="t('handoffs.table.id')">
                     <span class="mono table__nowrap">{{ row.shortId }}</span>
                   </td>
-                  <td data-label="Route">
+                  <td :data-label="t('handoffs.table.route')">
                     <RouteText :from="row.fromAppKey" :to="row.toAppKey" />
-                    <span v-if="row.crossProject" class="badge badge-sm">Cross-project</span>
+                    <span v-if="row.crossProject" class="badge badge-sm">
+                      {{ t("handoffs.badge.crossProject") }}
+                    </span>
                   </td>
-                  <td data-label="State">
+                  <td :data-label="t('handoffs.table.state')">
                     <div class="cluster">
                       <StatusPill :pill="row.statePill" />
                       <StatusPill v-if="row.reply !== undefined" :pill="row.reply" />
                     </div>
                   </td>
-                  <td data-label="Summary">
+                  <td :data-label="t('handoffs.table.summary')">
                     <span class="table__primary">{{ row.summary }}</span>
                   </td>
-                  <td data-label="Updated">
+                  <td :data-label="t('handoffs.table.updated')">
                     <span class="mono table__nowrap">
                       <time :datetime="row.updatedAt" :title="absoluteTime(row.updatedAt)">
                         {{ timeAgo(row.updatedAt) }}
                       </time>
                     </span>
                   </td>
-                  <td data-label="Actions" class="table__actions">
+                  <td :data-label="t('handoffs.table.actions')" class="table__actions">
                     <div class="table__action-group">
                       <form
                         v-if="row.inlineDecision !== null"
@@ -344,7 +356,7 @@ async function openReview(row: HandoffRow): Promise<void> {
                           :disabled="pending(row)"
                           @click="decideInline(row, 'rejected')"
                         >
-                          Reject
+                          {{ t("handoffs.table.reject") }}
                         </button>
                         <button
                           class="btn btn-primary btn-sm"
@@ -352,11 +364,11 @@ async function openReview(row: HandoffRow): Promise<void> {
                           :disabled="pending(row)"
                           @click="decideInline(row, 'approved')"
                         >
-                          Approve
+                          {{ t("handoffs.table.approve") }}
                         </button>
                       </form>
                       <button class="btn btn-ghost btn-sm" type="button" @click="openReview(row)">
-                        Review
+                        {{ t("handoffs.table.review") }}
                       </button>
                     </div>
                   </td>

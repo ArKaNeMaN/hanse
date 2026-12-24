@@ -8,6 +8,8 @@
  * (at most once per retry window, 5 s cooldown, never while hidden).
  */
 
+import { translate } from "../i18n/index.js";
+
 export type TerminalStatusKind =
   | "connecting"
   | "live"
@@ -25,14 +27,62 @@ export interface TerminalStatusMeta {
 }
 
 export const TERMINAL_STATUS: Record<TerminalStatusKind, TerminalStatusMeta> = {
-  connecting: { label: "Connecting", state: "queued", icon: "loader" },
-  live: { label: "Live", state: "in_progress", icon: "activity" },
-  reconnecting: { label: "Reconnecting", state: "dispatching", icon: "refresh" },
-  paused: { label: "Paused", state: "cancelled", icon: "slash" },
-  stopped: { label: "Agent stopped", state: "queued", icon: "clock" },
-  closed: { label: "Terminal closed", state: "cancelled", icon: "slash" },
-  exited: { label: "Shell exited", state: "cancelled", icon: "slash" },
-  failed: { label: "Connection failed", state: "failed", icon: "alert-triangle" },
+  connecting: {
+    get label() {
+      return translate("terminal.status.connecting");
+    },
+    state: "queued",
+    icon: "loader",
+  },
+  live: {
+    get label() {
+      return translate("terminal.status.live");
+    },
+    state: "in_progress",
+    icon: "activity",
+  },
+  reconnecting: {
+    get label() {
+      return translate("terminal.status.reconnecting");
+    },
+    state: "dispatching",
+    icon: "refresh",
+  },
+  paused: {
+    get label() {
+      return translate("terminal.status.paused");
+    },
+    state: "cancelled",
+    icon: "slash",
+  },
+  stopped: {
+    get label() {
+      return translate("terminal.status.stopped");
+    },
+    state: "queued",
+    icon: "clock",
+  },
+  closed: {
+    get label() {
+      return translate("terminal.status.closed");
+    },
+    state: "cancelled",
+    icon: "slash",
+  },
+  exited: {
+    get label() {
+      return translate("terminal.status.exited");
+    },
+    state: "cancelled",
+    icon: "slash",
+  },
+  failed: {
+    get label() {
+      return translate("terminal.status.failed");
+    },
+    state: "failed",
+    icon: "alert-triangle",
+  },
 };
 
 export const TERMINAL_RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000] as const;
@@ -179,9 +229,9 @@ export function createTerminalSocket(options: TerminalSocketOptions): TerminalSo
     if (retryFailure) {
       setStatus("failed");
     } else {
-      setStatus("reconnecting", `in ${seconds}s`);
+      setStatus("reconnecting", translate("terminal.socket.retryIn", { seconds }));
     }
-    setBanner(`Connection failed. Reconnecting in ${seconds}s.`);
+    setBanner(translate("terminal.socket.reconnectBanner", { seconds }));
   }
 
   function showStopped(): void {
@@ -202,7 +252,7 @@ export function createTerminalSocket(options: TerminalSocketOptions): TerminalSo
     if (retryAttempt >= TERMINAL_RETRY_DELAYS.length) {
       retryFailure = false;
       setStatus("paused");
-      setBanner("Connection lost. Automatic reconnects stopped; reconnect to try again.");
+      setBanner(translate("terminal.socket.retriesExhausted"));
       return;
     }
     const delay = TERMINAL_RETRY_DELAYS[retryAttempt] ?? TERMINAL_RETRY_DELAYS.at(-1) ?? 15000;
@@ -337,16 +387,16 @@ export function createTerminalSocket(options: TerminalSocketOptions): TerminalSo
     const normalExit = code === 1000 || code === 1001;
     if (manual) {
       setStatus("closed");
-      setBanner("Terminal closed. The application keeps running.");
+      setBanner(translate("terminal.socket.closed"));
       options.onExit?.("closed");
     } else if (normalExit) {
       setStatus("exited");
-      setBanner("Shell exited. Reconnect to start a new shell.");
+      setBanner(translate("terminal.socket.exited"));
       options.onExit?.("exited");
     } else {
       retryFailure = code === 1011;
       setStatus(retryFailure ? "failed" : "reconnecting");
-      setBanner("Connection failed. Checking the runtime...");
+      setBanner(translate("terminal.socket.checkingRuntime"));
       options.onExit?.("failed");
     }
     const state = await fetchRuntimeState();
@@ -427,7 +477,7 @@ export function createTerminalSocket(options: TerminalSocketOptions): TerminalSo
       generation += 1;
       clearRetry();
       setStatus("closed");
-      setBanner("Terminal closed. The application keeps running.");
+      setBanner(translate("terminal.socket.closed"));
       const current = socket;
       if (current === null) {
         options.onExit?.("closed");

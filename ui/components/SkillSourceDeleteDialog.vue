@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { SkillSourceView } from "../skill-sources-types.js";
 
 const props = defineProps<{
@@ -9,6 +10,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
+const { t } = useI18n({ useScope: "global" });
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const typed = ref("");
@@ -58,29 +60,39 @@ function cancel(): void {
     <div class="dialog__frame">
       <form class="dialog__form" @submit.prevent="confirm">
         <div class="dialog__head">
-          <h2 class="dialog__title" id="skill-source-delete-title">Delete skill source?</h2>
+          <h2 class="dialog__title" id="skill-source-delete-title">
+            {{ t("skills.ui.sourceDelete.title") }}
+          </h2>
           <p v-if="source !== null" class="dialog__meta mono">{{ source.name }}</p>
         </div>
 
         <div class="dialog__body">
           <ul class="skill-source-consequences">
-            <li>Removes the source, its stored token, and its sync schedule.</li>
+            <li>{{ t("skills.ui.sourceDelete.removes") }}</li>
             <li>
-              The cached snapshot is retained for the cleanup window; local skills are not deleted.
+              {{ t("skills.ui.sourceDelete.retained") }}
             </li>
             <li>
-              {{ source?.skillCount ?? 0 }} skills from this source will stop resolving for new
-              launches.
+              {{
+                t(
+                  "skills.ui.sourceDelete.skillsStop",
+                  { count: source?.skillCount ?? 0 },
+                  source?.skillCount ?? 0,
+                )
+              }}
             </li>
-            <li>Local skills are not deleted.</li>
+            <li>{{ t("skills.ui.sourceDelete.localKept") }}</li>
           </ul>
           <p class="hint">
-            Disable is the reversible action: it stops scheduled sync and resolution but keeps the
-            source configuration.
+            {{ t("skills.ui.sourceDelete.disableHint") }}
           </p>
           <div class="field">
             <label class="label" for="skill-source-delete-slug">
-              Type <span class="mono">{{ source?.slug }}</span> to confirm
+              <i18n-t keypath="skills.ui.sourceDelete.confirmLabel" tag="span">
+                <template #slug>
+                  <span class="mono">{{ source?.slug }}</span>
+                </template>
+              </i18n-t>
             </label>
             <input
               id="skill-source-delete-slug"
@@ -92,17 +104,17 @@ function cancel(): void {
               aria-describedby="skill-source-delete-hint"
             >
             <p class="hint" id="skill-source-delete-hint">
-              This permanently removes the source. The cached snapshot follows the cleanup policy.
+              {{ t("skills.ui.sourceDelete.confirmHint") }}
             </p>
           </div>
         </div>
 
         <div class="dialog__foot">
           <button class="btn btn-ghost" type="button" :disabled="busy" @click="cancel">
-            Cancel
+            {{ t("common.cancel") }}
           </button>
           <button class="btn btn-danger" type="submit" :disabled="busy || !matches">
-            Delete source
+            {{ t("skills.ui.sourceDelete.submit") }}
           </button>
         </div>
       </form>

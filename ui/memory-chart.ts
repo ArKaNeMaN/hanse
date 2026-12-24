@@ -7,6 +7,8 @@
  * unit tested without a chart library.
  */
 
+import { currentUiLocale, translate } from "./i18n/index.js";
+
 export type MemoryWindow = "6h" | "24h" | "72h";
 export type MemoryBucket = "auto" | "10m" | "30m";
 export type ResolvedMemoryBucket = "10m" | "30m";
@@ -90,9 +92,9 @@ export function bucketSeconds(bucket: ResolvedMemoryBucket): number {
 }
 
 export function memoryWindowLabel(window: MemoryWindow): string {
-  if (window === "6h") return "6 hours";
-  if (window === "24h") return "24 hours";
-  return "72 hours";
+  if (window === "24h") return translate("app.memory.windows.24h");
+  if (window === "72h") return translate("app.memory.windows.72h");
+  return translate("app.memory.windows.6h");
 }
 
 function roundNumber(value: number): number {
@@ -110,23 +112,31 @@ export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
     return "—";
   }
+  const locale = currentUiLocale();
   if (bytes >= GIB) {
-    return `${roundNumber(bytes / GIB)} GiB`;
+    const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(
+      roundNumber(bytes / GIB),
+    );
+    return `${value} ${translate("app.memory.units.gib")}`;
   }
-  return `${roundNumber(bytes / MIB)} MiB`;
+  const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(
+    roundNumber(bytes / MIB),
+  );
+  return `${value} ${translate("app.memory.units.mib")}`;
 }
 
-/** `13:42` in a fixed 24-hour clock; `unknown` for an unparseable timestamp. */
+/** `13:42` in a fixed 24-hour clock; localized `unknown` for an unparseable timestamp. */
 export function formatClock(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
-    return "unknown";
+    return translate("app.memory.clock.unknown");
   }
-  return date.toLocaleTimeString("en-GB", {
+  return new Intl.DateTimeFormat(currentUiLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  });
+    hourCycle: "h23",
+  }).format(date);
 }
 
 /**
@@ -293,23 +303,43 @@ export function chartDescription(
   const label = memoryWindowLabel(window);
   const samples = summary?.samples ?? buckets.reduce((total, bucket) => total + bucket.samples, 0);
   if (samples === 0 || buckets.length === 0) {
-    return `Working set memory over the last ${label}. No samples in this range.`;
+    return translate("app.memory.chart.description.empty", { window: label });
   }
-  const parts = [
-    `Working set memory over the last ${label}`,
-    `${buckets.length} buckets with samples`,
-  ];
-  if (summary?.currentBytes !== null && summary?.currentBytes !== undefined) {
-    parts.push(`current ${formatBytes(summary.currentBytes)}`);
-  }
-  if (summary?.peakBytes !== null && summary?.peakBytes !== undefined) {
-    parts.push(`peak ${formatBytes(summary.peakBytes)}`);
-  }
+  const bucketsText = translate(
+    "app.memory.chart.buckets",
+    { count: buckets.length },
+    buckets.length,
+  );
+  const current =
+    summary?.currentBytes !== null && summary?.currentBytes !== undefined
+      ? translate("app.memory.chart.currentSuffix", {
+          value: formatBytes(summary.currentBytes),
+        })
+      : "";
+  const peak =
+    summary?.peakBytes !== null && summary?.peakBytes !== undefined
+      ? translate("app.memory.chart.peakSuffix", { value: formatBytes(summary.peakBytes) })
+      : "";
   const oom = coalesceOomEvents(events);
+  const oomText =
+    oom.length > 0
+      ? translate("app.memory.chart.oomSuffix", { count: oom.length }, oom.length)
+      : "";
   if (oom.length > 0) {
-    parts.push(`${oom.length} OOM ${oom.length === 1 ? "event" : "events"}`);
+    return translate("app.memory.chart.description.summaryWithOom", {
+      window: label,
+      buckets: bucketsText,
+      current,
+      peak,
+      oom: oomText,
+    });
   }
-  return `${parts.join(", ")}. Buckets with no samples are omitted.`;
+  return translate("app.memory.chart.description.summary", {
+    window: label,
+    buckets: bucketsText,
+    current,
+    peak,
+  });
 }
 
 export interface AxisTick {
@@ -320,13 +350,15 @@ export interface AxisTick {
 function tickLabel(at: number, includeDay: boolean): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "";
-  const time = date.toLocaleTimeString("en-GB", {
+  const locale = currentUiLocale();
+  const time = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  });
+    hourCycle: "h23",
+  }).format(date);
   if (!includeDay) return time;
-  const day = date.toLocaleDateString("en-GB", { weekday: "short" });
+  const day = new Intl.DateTimeFormat(locale, { weekday: "short" }).format(date);
   return `${day} ${time}`;
 }
 

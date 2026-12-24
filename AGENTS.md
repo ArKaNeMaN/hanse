@@ -29,7 +29,8 @@ Requires Node.js >= 22.12.0.
 ```bash
 npm install
 npm run typecheck   # tsc --noEmit
-npm run typecheck:ui # vue-tsc for ui/ and src/shared/routes.ts
+npm run typecheck:ui # vue-tsc for ui/ and shared pure modules
+npm run check:i18n  # catalog parity/plural/placeholder checks + SFC raw-text scan
 npm test            # vitest (server + jsdom UI projects)
 npm run lint        # biome
 npm run build       # tsc + Tailwind CSS + Vite UI -> dist/, assets/app.css, assets/ui/
@@ -65,8 +66,13 @@ be restarted after the build to pick it up.
 
 - TypeScript, ESM, `moduleResolution: NodeNext`. Relative imports use `.js` extensions.
 - The Vue client lives in `ui/` with its own `tsconfig.ui.json` (`moduleResolution: Bundler`). It
-  imports the pure `src/shared/routes.ts` only; do not add `node:*` imports there. No SFC `<style>`
-  blocks or `v-html`; use the existing Tailwind classes and `DESIGN.md` tokens.
+  imports pure shared modules from `src/shared/` (routes, i18n catalogs/locale helpers, fonts); do
+  not add `node:*` imports there. No SFC `<style>` blocks or `v-html`; use the existing Tailwind
+  classes and `DESIGN.md` tokens.
+- Product UI copy is shared by the server and Vue client through
+  `src/shared/i18n/locales/{en,ru}/*.json` (assembled in `src/shared/i18n/messages/`). Do not
+  hardcode user-facing copy; use the shared translator / Vue I18n keys, keep en/ru key parity, and
+  run `npm run check:i18n`.
 - Every page route is served by the Vite client; `/login` is JS-required. Missing UI build returns a
   self-contained static 503, unknown/missing resources return the Vue 404, and page failures return a
   static 500. Rollback is image-only with a UI-build check; all fixes land in Vue. `/api/ui/*` and SPA

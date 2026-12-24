@@ -2,7 +2,13 @@ import type { Handoff, HandoffReplyState, HandoffState } from "../../coordinator
 import type { HostMemoryView } from "../../coordinator/host-memory.js";
 import { operatorProjects, type SiteModel } from "../dashboard.js";
 import type { OverviewChatSessionProps } from "../recent-sessions.js";
-import { appKeyFor, handoffCounts, projectLastActivity, reviewHref } from "./shared.js";
+import {
+  appKeyFor,
+  handoffCounts,
+  type LocaleOptions,
+  projectLastActivity,
+  reviewHref,
+} from "./shared.js";
 
 const FAILURE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const REASON_MAX = 300;
@@ -66,7 +72,7 @@ export interface OverviewProps {
   readonly hostMemory: HostMemoryView | null;
 }
 
-export interface OverviewPropsOptions {
+export interface OverviewPropsOptions extends LocaleOptions {
   readonly recentSessions?: readonly OverviewChatSessionProps[];
   readonly chatsActive?: number;
   readonly hostMemory?: HostMemoryView | null;

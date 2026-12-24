@@ -5,9 +5,12 @@
  * reject use the existing `/api/apps/:app/ssh/approvals/:id/decision` route.
  */
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import type { SshApprovalView } from "../../../src/ssh/types.js";
 import { apiMutation, apiQuery } from "../../api.js";
 import type { ChatSshApprovalsResponse } from "../../chat/types.js";
+import { absoluteTime } from "../../format.js";
+import { translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 
 const props = withDefaults(
@@ -21,6 +24,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ "update:count": [count: number] }>();
+const { t } = useI18n({ useScope: "global" });
 
 const approvals = ref<readonly SshApprovalView[]>([]);
 const error = ref<string | null>(null);
@@ -48,7 +52,7 @@ async function refresh(): Promise<void> {
     emit("update:count", approvals.value.length);
     error.value = null;
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : "Could not load SSH approvals.";
+    error.value = failure instanceof Error ? failure.message : translate("chat.ssh.loadError");
   } finally {
     inFlight = false;
   }
@@ -67,7 +71,7 @@ async function decide(approval: SshApprovalView, decision: "approve" | "reject")
     );
     await refresh();
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : "Could not record this decision.";
+    error.value = failure instanceof Error ? failure.message : translate("chat.ssh.decisionError");
   } finally {
     const remaining = new Set(busy.value);
     remaining.delete(approval.id);
@@ -111,8 +115,8 @@ onBeforeUnmount(() => {
     aria-labelledby="context-ssh-approvals-title"
   >
     <div class="cluster summary-row">
-      <h2 class="overline" id="context-ssh-approvals-title">SSH approvals</h2>
-      <span class="caption">{{ approvals.length }} pending</span>
+      <h2 class="overline" id="context-ssh-approvals-title">{{ t("chat.ssh.approvalsTitle") }}</h2>
+      <span class="caption">{{ t("chat.ssh.pendingCount", { count: approvals.length }) }}</span>
     </div>
     <p v-if="error !== null" class="field-error" role="alert">{{ error }}</p>
     <div class="stack--tight">
@@ -123,12 +127,16 @@ onBeforeUnmount(() => {
         :data-approval-id="approval.id"
       >
         <div class="card__body stack--tight">
-          <p class="overline">SSH approval required</p>
+          <p class="overline">{{ t("chat.ssh.required") }}</p>
           <h3 class="card__title">{{ approval.hostName }} · {{ approval.action }}</h3>
           <pre class="ssh-command">{{ approval.commandPreview }}</pre>
           <p class="small">
-            Requested {{ approval.requestedAt }}; expires {{ approval.expiresAt }}. Approving grants
-            this application arbitrary command execution on this host while the grant is active.
+            {{
+              t("chat.ssh.requested", {
+                requestedAt: absoluteTime(approval.requestedAt),
+                expiresAt: absoluteTime(approval.expiresAt),
+              })
+            }}
           </p>
           <div class="cluster">
             <button
@@ -138,7 +146,7 @@ onBeforeUnmount(() => {
               :disabled="disabled || busy.has(approval.id)"
               @click="decide(approval, 'approve')"
             >
-              <AppIcon name="check" />Approve
+              <AppIcon name="check" />{{ t("chat.ssh.approve") }}
             </button>
             <button
               class="btn btn-ghost btn-sm"
@@ -147,7 +155,7 @@ onBeforeUnmount(() => {
               :disabled="disabled || busy.has(approval.id)"
               @click="decide(approval, 'reject')"
             >
-              Reject
+              {{ t("chat.ssh.reject") }}
             </button>
           </div>
         </div>

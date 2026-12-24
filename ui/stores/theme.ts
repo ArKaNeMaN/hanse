@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
+import { translate } from "../i18n/index.js";
 
 export type ThemeName = "dark" | "light";
 
@@ -14,9 +15,13 @@ function currentTheme(): ThemeName {
 export const useThemeStore = defineStore("theme", () => {
   const theme = ref<ThemeName>(currentTheme());
   const nextTheme = computed<ThemeName>(() => (theme.value === "light" ? "dark" : "light"));
-  const label = computed(() => (theme.value === "light" ? "Dark" : "Light"));
+  const label = computed(() =>
+    theme.value === "light" ? translate("common.theme.dark") : translate("common.theme.light"),
+  );
   const ariaLabel = computed(() =>
-    theme.value === "light" ? "Switch to dark theme" : "Switch to light theme",
+    theme.value === "light"
+      ? translate("common.theme.switchToDark")
+      : translate("common.theme.switchToLight"),
   );
 
   function apply(next: ThemeName): void {

@@ -2,7 +2,7 @@ import { type DeleteOptions, DeletionError } from "../coordinator/deletion.js";
 import { isMasterProject } from "../master/constants.js";
 import { verifyAgentToken } from "../mcp/agent-tokens.js";
 import { principalFrom } from "./auth.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpLocale, lifecycleErrorResponse } from "./errors.js";
 import {
   agentTokenFor,
   type HttpDeps,
@@ -13,6 +13,7 @@ import {
   safeDecode,
   wantsHtml,
 } from "./handler.js";
+import { staticErrorResponse } from "./static-error.js";
 import { safeLocalPath } from "./ui.js";
 
 const APP_POST_PATH = /^\/api\/projects\/([^/]+)\/apps\/([^/]+)\/delete$/;
@@ -66,10 +67,6 @@ export function isDeletionRoute(method: string, pathname: string): boolean {
 
 function json(status: number, value: unknown): HttpResponse {
   return { status, contentType: "application/json; charset=utf-8", body: JSON.stringify(value) };
-}
-
-function html(status: number, body: string): HttpResponse {
-  return { status, contentType: "text/html; charset=utf-8", body };
 }
 
 function parseForm(body: string | undefined): Record<string, string> {
@@ -164,14 +161,20 @@ function deletionFailure(
   return json(error.status, { error: error.message, code: error.code });
 }
 
-function deletionUnavailable(request: HttpRequest): HttpResponse {
+function deletionUnavailable(
+  request: HttpRequest,
+  tr: ReturnType<typeof httpLocale>["tr"],
+  preferences: ReturnType<typeof httpLocale>["preferences"],
+): HttpResponse {
   if (wantsHtml(request)) {
-    return html(
-      503,
-      "<!doctype html><html><head><title>Deletion unavailable</title></head><body><p>Deletion is not configured on this coordinator.</p></body></html>",
-    );
+    return staticErrorResponse({
+      status: 503,
+      titleKey: "errors.deletion.unavailableTitle",
+      messageKey: "errors.deletion.unavailableMessage",
+      preferences,
+    });
   }
-  return json(503, { error: "deletion is not configured", code: "deletion_unavailable" });
+  return json(503, { error: tr("errors.deletion.notConfigured"), code: "deletion_unavailable" });
 }
 
 /**
@@ -189,14 +192,15 @@ export async function handleDeletion(
   if (target === undefined) {
     return undefined;
   }
+  const { tr, preferences } = httpLocale(deps.settings);
   if (isMasterProject(target.projectId)) {
-    const message = "The master agent cannot be deleted.";
+    const message = tr("errors.deletion.masterProtected");
     return wantsHtml(request)
       ? redirectWithNotice(defaultLocation(target), message, "error")
       : json(409, { error: message, code: "master_protected" });
   }
   if (deps.deletion === undefined) {
-    return deletionUnavailable(request);
+    return deletionUnavailable(request, tr, preferences);
   }
 
   const fields = mutationFields(request);
@@ -208,7 +212,7 @@ export async function handleDeletion(
   );
 
   if (crossSiteRequest(request)) {
-    const message = "Cross-site deletion requests are not allowed.";
+    const message = tr("errors.deletion.crossSite");
     return wantsHtml(request)
       ? redirectWithNotice(location, message, "error")
       : json(403, { error: message, code: "cross_site_request" });
@@ -220,7 +224,7 @@ export async function handleDeletion(
     verifyAgentToken(deps.db, presentedAgentToken) !== undefined
   ) {
     return json(403, {
-      error: "agent tokens may only call the MCP endpoint",
+      error: tr("errors.api.agentTokenForbidden"),
       code: "forbidden",
     });
   }
@@ -229,10 +233,10 @@ export async function handleDeletion(
   if (principal === undefined) {
     return wantsHtml(request)
       ? loginRedirectTo(location)
-      : json(401, { error: "sign in required", code: "unauthorized" });
+      : json(401, { error: tr("errors.api.signInRequired"), code: "unauthorized" });
   }
   if (principal.kind !== "human") {
-    const message = "Only a human operator may delete a project or application.";
+    const message = tr("errors.deletion.humanOnly");
     return wantsHtml(request)
       ? redirectWithNotice(location, message, "error")
       : json(403, { error: message, code: "forbidden" });
@@ -254,24 +258,26 @@ export async function handleDeletion(
           ? "/projects"
           : `/projects/${encodeURIComponent(result.projectId)}`;
       const deletedMessage =
-        result.kind === "project" ? "Project deleted." : "Application deleted.";
+        result.kind === "project"
+          ? tr("notices.deletion.projectDeleted")
+          : tr("notices.deletion.applicationDeleted");
       const warningCount = result.warnings.length;
       const message =
         warningCount === 0
           ? deletedMessage
-          : `${deletedMessage} Completed with ${warningCount} warning${warningCount === 1 ? "" : "s"}.`;
+          : `${deletedMessage} ${tr("notices.deletion.warningsSuffix", { count: warningCount }, warningCount)}`;
       return redirectWithNotice(successLocation, message, warningCount === 0 ? "success" : "error");
     }
     return json(200, result);
   } catch (error) {
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       return mapped;
     }
     if (error instanceof DeletionError) {
       return deletionFailure(request, error, location);
     }
-    const message = "Deletion failed; retry or check the coordinator logs.";
+    const message = tr("errors.deletion.failed");
     return wantsHtml(request)
       ? redirectWithNotice(location, message, "error")
       : json(500, { error: message, code: "deletion_failed" });

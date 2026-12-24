@@ -7,6 +7,8 @@
  * exactly one `<link>`.
  */
 
+import { translate } from "../i18n/index.js";
+
 export const TERMINAL_SCRIPTS = [
   "/assets/vendor/xterm/xterm-6.0.0.js",
   "/assets/vendor/xterm/addon-fit-0.11.0.js",
@@ -77,7 +79,9 @@ function defaultWait(element: HTMLScriptElement | HTMLLinkElement): Promise<void
       () =>
         reject(
           new Error(
-            `failed to load ${element.getAttribute("src") ?? element.getAttribute("href")}`,
+            translate("terminal.loader.loadFailed", {
+              target: element.getAttribute("src") ?? element.getAttribute("href") ?? "",
+            }),
           ),
         ),
       { once: true },
@@ -124,7 +128,7 @@ function readGlobals(doc: Document): XtermGlobals {
       ? (fit as { FitAddon: unknown }).FitAddon
       : fit;
   if (typeof Terminal !== "function" || typeof FitAddon !== "function") {
-    throw new Error("terminal engine is unavailable");
+    throw new Error(translate("terminal.loader.engineUnavailable"));
   }
   return {
     Terminal: Terminal as unknown as XtermConstructor,

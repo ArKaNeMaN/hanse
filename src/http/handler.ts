@@ -36,6 +36,7 @@ import { VERSION } from "../version.js";
 import { humanFrom, principalFrom } from "./auth.js";
 import { buildSite } from "./dashboard.js";
 import { drainingResponse } from "./deploy.js";
+import { httpLocale, type ServerTranslator } from "./errors.js";
 import { isHtmlPageRequest } from "./page-request.js";
 import { allHandoffs } from "./props/shared.js";
 import { staticErrorResponse } from "./static-error.js";
@@ -107,6 +108,7 @@ export interface HttpResponse {
   status: number;
   contentType: string;
   body: string;
+  bodyBytes?: Buffer;
   headers?: Record<string, string>;
 }
 
@@ -161,6 +163,26 @@ const ASSETS: Record<string, { file: string; contentType: string }> = {
   "/assets/vendor/xterm/addon-unicode-graphemes-0.4.0.js": {
     file: "vendor/xterm/addon-unicode-graphemes-0.4.0.js",
     contentType: "text/javascript; charset=utf-8",
+  },
+  "/assets/vendor/firacode/5.3.1/fira-code-latin-wght-normal.woff2": {
+    file: "vendor/firacode/5.3.1/fira-code-latin-wght-normal.woff2",
+    contentType: "font/woff2",
+  },
+  "/assets/vendor/firacode/5.3.1/fira-code-latin-ext-wght-normal.woff2": {
+    file: "vendor/firacode/5.3.1/fira-code-latin-ext-wght-normal.woff2",
+    contentType: "font/woff2",
+  },
+  "/assets/vendor/firacode/5.3.1/fira-code-cyrillic-wght-normal.woff2": {
+    file: "vendor/firacode/5.3.1/fira-code-cyrillic-wght-normal.woff2",
+    contentType: "font/woff2",
+  },
+  "/assets/vendor/firacode/5.3.1/fira-code-cyrillic-ext-wght-normal.woff2": {
+    file: "vendor/firacode/5.3.1/fira-code-cyrillic-ext-wght-normal.woff2",
+    contentType: "font/woff2",
+  },
+  "/assets/vendor/firacode/5.3.1/fira-code-symbols2-wght-normal.woff2": {
+    file: "vendor/firacode/5.3.1/fira-code-symbols2-wght-normal.woff2",
+    contentType: "font/woff2",
   },
   "/assets/favicon.svg": { file: "favicon.svg", contentType: "image/svg+xml" },
 };
@@ -248,32 +270,33 @@ function sessionCookie(token: string): string {
 
 /** JSON login for the SPA; the form `POST /login` keeps the legacy redirect path. */
 function sessionLogin(deps: HttpDeps, request: HttpRequest): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   if (!isSameOrigin(request)) {
-    return json(403, { error: "cross-site request rejected", code: "cross_origin" });
+    return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_origin" });
   }
   let payload: unknown;
   try {
     payload = JSON.parse(request.body ?? "{}");
   } catch {
-    return json(400, { error: "invalid request", code: "invalid_body" });
+    return json(400, { error: tr("errors.api.invalidRequest"), code: "invalid_body" });
   }
   if (typeof payload !== "object" || payload === null) {
-    return json(400, { error: "invalid request", code: "invalid_body" });
+    return json(400, { error: tr("errors.api.invalidRequest"), code: "invalid_body" });
   }
   const fields = payload as Record<string, unknown>;
   const token = typeof fields.token === "string" ? fields.token.trim() : "";
   const next = loginDestination(typeof fields.next === "string" ? fields.next : undefined);
   if (token.length === 0) {
-    return json(401, { error: "missing token", code: "missing_token" });
+    return json(401, { error: tr("errors.api.missingToken"), code: "missing_token" });
   }
   let principal: Principal;
   try {
     principal = authenticate(deps.db, `Bearer ${token}`);
   } catch {
-    return json(401, { error: "invalid token", code: "invalid_token" });
+    return json(401, { error: tr("errors.api.invalidToken"), code: "invalid_token" });
   }
   if (principal.kind !== "human") {
-    return json(401, { error: "not a human principal", code: "not_human" });
+    return json(401, { error: tr("errors.api.notHuman"), code: "not_human" });
   }
   return json(
     200,
@@ -336,7 +359,7 @@ const UI_ASSET_TYPES: Record<string, string> = {
  * Vite-built client assets are hashed and immutable. They live under `assets/ui/` and are served
  * outside the fixed allowlist so a new build does not require a handler change.
  */
-function uiAsset(request: HttpRequest): HttpResponse | undefined {
+function uiAsset(request: HttpRequest, tr: ServerTranslator): HttpResponse | undefined {
   if (!request.path.startsWith(UI_ASSET_PREFIX)) {
     return undefined;
   }
@@ -344,26 +367,28 @@ function uiAsset(request: HttpRequest): HttpResponse | undefined {
   const root = path.resolve(process.env.HANSE_ASSETS ?? path.join(process.cwd(), "assets"), "ui");
   const resolved = path.resolve(root, relative);
   if (relative.length === 0 || (resolved !== root && !resolved.startsWith(`${root}${path.sep}`))) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
+  const binary = path.extname(resolved).toLowerCase() === ".woff2";
   try {
     return {
       status: 200,
       contentType:
         UI_ASSET_TYPES[path.extname(resolved).toLowerCase()] ?? "application/octet-stream",
-      body: readFileSync(resolved, "utf8"),
+      body: binary ? "" : readFileSync(resolved, "utf8"),
+      ...(binary ? { bodyBytes: readFileSync(resolved) } : {}),
       headers: {
         "cache-control":
           relative === "mermaid-frame.html" ? "no-store" : "public, max-age=31536000, immutable",
       },
     };
   } catch {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
 }
 
-function asset(request: HttpRequest): HttpResponse | undefined {
-  const ui = uiAsset(request);
+function asset(request: HttpRequest, tr: ServerTranslator): HttpResponse | undefined {
+  const ui = uiAsset(request, tr);
   if (ui !== undefined) {
     return ui;
   }
@@ -373,13 +398,17 @@ function asset(request: HttpRequest): HttpResponse | undefined {
   }
   try {
     const root = process.env.HANSE_ASSETS ?? path.join(process.cwd(), "assets");
+    const filePath = path.join(root, entry.file);
+    const binary = entry.contentType === "font/woff2";
     return {
       status: 200,
       contentType: entry.contentType,
-      body: readFileSync(path.join(root, entry.file), "utf8"),
+      body: binary ? "" : readFileSync(filePath, "utf8"),
+      ...(binary ? { bodyBytes: readFileSync(filePath) } : {}),
+      ...(binary ? { headers: { "cache-control": "public, max-age=31536000, immutable" } } : {}),
     };
   } catch {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
 }
 
@@ -518,9 +547,14 @@ function attemptDecision(
   explicitPath: boolean,
   principal: Principal,
 ): DecisionAttemptResult {
+  const { tr } = httpLocale(deps.settings);
   const explicitDecision = fields.decision;
   if (explicitPath && explicitDecision !== "approved" && explicitDecision !== "rejected") {
-    return { ok: false, status: 400, message: "Decision must be approved or rejected." };
+    return {
+      ok: false,
+      status: 400,
+      message: tr("errors.handoff.decisionMustBeApprovedOrRejected"),
+    };
   }
   const decision: "approved" | "rejected" = explicitPath
     ? explicitDecision === "rejected"
@@ -537,7 +571,7 @@ function attemptDecision(
 
   const approvalId = pendingApprovalId(deps.db, parsed.handoffId, approvalKind);
   if (approvalId === undefined) {
-    return { ok: false, status: 409, message: "No pending approval for this handoff." };
+    return { ok: false, status: 409, message: tr("errors.handoff.noPendingApproval") };
   }
   try {
     decideApproval(deps.db, approvalId, principal, decision, reason);
@@ -551,11 +585,11 @@ function attemptDecision(
   const message =
     approvalKind === "reply"
       ? decision === "approved"
-        ? "Reply approved."
-        : "Reply rejected."
+        ? tr("notices.handoff.replyApproved")
+        : tr("notices.handoff.replyRejected")
       : decision === "approved"
-        ? "Handoff approved."
-        : "Handoff rejected.";
+        ? tr("notices.handoff.handoffApproved")
+        : tr("notices.handoff.handoffRejected");
   return { ok: true, outcome: { decision, message } };
 }
 
@@ -564,16 +598,13 @@ function spaDecision(
   request: HttpRequest,
   parsed: { handoffId: string; decision: "approved" | "rejected" },
 ): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const guard = guardSpaMutation(deps, request);
   if (!guard.ok) {
     return guard.response;
   }
   if (guard.principal.kind !== "human") {
-    return json(
-      403,
-      { error: "only a human principal may decide an approval" },
-      SPA_MUTATION_HEADERS,
-    );
+    return json(403, { error: tr("errors.api.humanOnlyDecision") }, SPA_MUTATION_HEADERS);
   }
   const result = attemptDecision(deps, parsed, guard.fields, true, guard.principal);
   if (!result.ok) {
@@ -583,9 +614,10 @@ function spaDecision(
 }
 
 function routeDecision(deps: HttpDeps, request: HttpRequest): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const parsed = decisionFor(request.method, request.path);
   if (parsed === undefined) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   if (isSpaMutation(request) && request.path.endsWith("/decision")) {
     return spaDecision(deps, request, parsed);
@@ -596,13 +628,15 @@ function routeDecision(deps: HttpDeps, request: HttpRequest): HttpResponse {
   const returnTo = safeLocalPath(fields.return_to, browser ? "/handoffs" : "/");
 
   if (principal === undefined) {
-    return browser ? loginRedirectTo(returnTo) : json(401, { error: "sign in required" });
+    return browser
+      ? loginRedirectTo(returnTo)
+      : json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
     if (browser) {
-      return redirectWithNotice(returnTo, "Only a human operator can decide an approval.", "error");
+      return redirectWithNotice(returnTo, tr("notices.handoff.onlyHumanDecision"), "error");
     }
-    return json(403, { error: "only a human principal may decide an approval" });
+    return json(403, { error: tr("errors.api.humanOnlyDecision") });
   }
 
   const result = attemptDecision(
@@ -631,7 +665,7 @@ function routeMutation(
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
     if (!wantsHtml(request)) {
-      return json(401, { error: "sign in required" });
+      return json(401, { error: httpLocale(deps.settings).tr("errors.api.signInRequired") });
     }
     const fallback = request.path === "/api/projects" ? "/projects" : "/";
     return loginRedirectTo(safeLocalPath(fields.return_to, fallback));
@@ -674,12 +708,13 @@ type SpaMutationGuard =
 
 /** Shared SPA mutation gate: form-encoded body, same-origin, then authentication. */
 function guardSpaMutation(deps: HttpDeps, request: HttpRequest): SpaMutationGuard {
+  const { tr } = httpLocale(deps.settings);
   if (!isFormEncoded(request)) {
     return {
       ok: false,
       response: json(
         415,
-        { error: "unsupported content type", code: "content_type" },
+        { error: tr("errors.api.unsupportedContentType"), code: "content_type" },
         SPA_MUTATION_HEADERS,
       ),
     };
@@ -689,7 +724,7 @@ function guardSpaMutation(deps: HttpDeps, request: HttpRequest): SpaMutationGuar
       ok: false,
       response: json(
         403,
-        { error: "cross-site request rejected", code: "origin" },
+        { error: tr("errors.api.crossSiteRejected"), code: "origin" },
         SPA_MUTATION_HEADERS,
       ),
     };
@@ -698,7 +733,7 @@ function guardSpaMutation(deps: HttpDeps, request: HttpRequest): SpaMutationGuar
   if (principal === undefined) {
     return {
       ok: false,
-      response: json(401, { error: "sign in required" }, SPA_MUTATION_HEADERS),
+      response: json(401, { error: tr("errors.api.signInRequired") }, SPA_MUTATION_HEADERS),
     };
   }
   const versionFailure = requireUiVersion(request);
@@ -709,6 +744,7 @@ function guardSpaMutation(deps: HttpDeps, request: HttpRequest): SpaMutationGuar
 }
 
 function spaProjectCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const guard = guardSpaMutation(deps, request);
   if (!guard.ok) {
     return guard.response;
@@ -716,7 +752,7 @@ function spaProjectCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
   const fields = guard.fields;
   const name = (fields.name ?? "").trim();
   if (name.length === 0) {
-    return json(400, { error: "Project name is required." }, SPA_MUTATION_HEADERS);
+    return json(400, { error: tr("errors.api.projectNameRequired") }, SPA_MUTATION_HEADERS);
   }
   try {
     const project = createProject(provisioningDeps(deps), { name });
@@ -727,13 +763,14 @@ function spaProjectCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
         return json(
           409,
           {
-            error: "A deletion is in progress for this location; try again when it finishes.",
+            error: tr("errors.api.deletionInProgressLocation"),
             code: "deletion_in_progress",
           },
           SPA_MUTATION_HEADERS,
         );
       }
-      const message = error.code === "project_exists" ? "Project already exists." : error.message;
+      const message =
+        error.code === "project_exists" ? tr("errors.api.projectExists") : error.message;
       return json(error.status, { error: message, code: error.code }, SPA_MUTATION_HEADERS);
     }
     throw error;
@@ -741,6 +778,7 @@ function spaProjectCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
 }
 
 function spaAddApplication(deps: HttpDeps, request: HttpRequest, projectId: string): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const guard = guardSpaMutation(deps, request);
   if (!guard.ok) {
     return guard.response;
@@ -748,11 +786,11 @@ function spaAddApplication(deps: HttpDeps, request: HttpRequest, projectId: stri
   const fields = guard.fields;
   const project = deps.getProjects().find((candidate) => candidate.id === projectId);
   if (project === undefined) {
-    return json(400, { error: "Project not found." }, SPA_MUTATION_HEADERS);
+    return json(400, { error: tr("errors.api.projectNotFoundSentence") }, SPA_MUTATION_HEADERS);
   }
   const name = (fields.name ?? "").trim();
   if (name.length === 0) {
-    return json(400, { error: "Application name is required." }, SPA_MUTATION_HEADERS);
+    return json(400, { error: tr("errors.api.applicationNameRequired") }, SPA_MUTATION_HEADERS);
   }
   const projectRow = deps.db
     .prepare("SELECT deleting FROM projects WHERE id = ?")
@@ -761,7 +799,7 @@ function spaAddApplication(deps: HttpDeps, request: HttpRequest, projectId: stri
     return json(
       409,
       {
-        error: "This project is being deleted; finish the deletion first.",
+        error: tr("errors.api.deletionIncompleteProject"),
         code: "deletion_incomplete",
       },
       SPA_MUTATION_HEADERS,
@@ -783,7 +821,7 @@ function spaAddApplication(deps: HttpDeps, request: HttpRequest, projectId: stri
         return json(
           409,
           {
-            error: "A deletion is in progress for this application; try again when it finishes.",
+            error: tr("errors.api.deletionInProgressApplication"),
             code: "deletion_in_progress",
           },
           SPA_MUTATION_HEADERS,
@@ -799,6 +837,7 @@ function spaAddApplication(deps: HttpDeps, request: HttpRequest, projectId: stri
 }
 
 function spaHandoffCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const guard = guardSpaMutation(deps, request);
   if (!guard.ok) {
     return guard.response;
@@ -811,13 +850,13 @@ function spaHandoffCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
       ? candidates[0]
       : candidates.find((candidate) => candidate.id === requested);
   if (project === undefined) {
-    return json(400, { error: "Project not found." }, SPA_MUTATION_HEADERS);
+    return json(400, { error: tr("errors.api.projectNotFoundSentence") }, SPA_MUTATION_HEADERS);
   }
   const summary = fields.summary?.trim() ?? "";
   if (summary.length === 0) {
     return json(
       400,
-      { error: "Summary is required.", code: "summary_required" },
+      { error: tr("errors.api.summaryRequired"), code: "summary_required" },
       SPA_MUTATION_HEADERS,
     );
   }
@@ -836,7 +875,7 @@ function spaHandoffCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
         403,
         {
           ok: false,
-          error: "Handoff denied by project policy.",
+          error: tr("errors.api.handoffDenied"),
           code: "handoff_denied",
           status: "denied",
         },
@@ -848,7 +887,7 @@ function spaHandoffCreate(deps: HttpDeps, request: HttpRequest): HttpResponse {
         409,
         {
           ok: false,
-          error: "Handoff already exists.",
+          error: tr("errors.api.handoffExists"),
           code: "handoff_exists",
           handoffId: result.handoffId,
           status: "existing",
@@ -884,27 +923,28 @@ function routeRuntimeStatus(deps: HttpDeps, request: HttpRequest): HttpResponse 
   if (match === null || request.method !== "GET") {
     return undefined;
   }
+  const { tr } = httpLocale(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may read runtime status" });
+    return json(403, { error: tr("errors.api.humanOnlyRuntimeStatus") });
   }
   const appKey = safeDecode(match[1] ?? "");
   const projectId = request.query?.project;
   if (projectId === undefined || projectId.length === 0) {
-    return json(400, { error: "project query is required" });
+    return json(400, { error: tr("errors.api.projectQueryRequired") });
   }
   const project = deps.getProjects().find((candidate) => candidate.id === projectId);
   if (project === undefined) {
-    return json(404, { error: "project not found" });
+    return json(404, { error: tr("errors.api.projectNotFound") });
   }
   const app = deps.db
     .prepare("SELECT id FROM apps WHERE project_id = ? AND app_key = ?")
     .get(project.id, appKey) as { id: string } | undefined;
   if (app === undefined) {
-    return json(404, { error: "application not found" });
+    return json(404, { error: tr("errors.api.applicationNotFound") });
   }
   const row = deps.db
     .prepare(
@@ -968,12 +1008,13 @@ export function provisioningDeps(deps: HttpDeps): {
 }
 
 function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
-  const assetResponse = asset(request);
+  const { tr, preferences } = httpLocale(deps.settings);
+  const assetResponse = asset(request, tr);
   if (assetResponse !== undefined) {
     return assetResponse;
   }
   if (request.path.startsWith("/assets/")) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
 
   const presentedAgentToken = agentTokenFor(request);
@@ -981,7 +1022,7 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
     presentedAgentToken !== undefined &&
     verifyAgentToken(deps.db, presentedAgentToken) !== undefined
   ) {
-    return json(403, { error: "agent tokens may only call the MCP endpoint" });
+    return json(403, { error: tr("errors.api.agentTokenForbidden") });
   }
 
   if (request.method === "GET" && request.path === "/healthz") {
@@ -1045,13 +1086,14 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
     if (wantsHtml(request)) {
       return staticErrorResponse({
         status: 405,
-        title: "Sign-in changed",
-        message: "This form is no longer supported. Open the sign-in page to continue.",
-        action: { href: "/login", label: "Open sign-in" },
+        titleKey: "static.signInChangedTitle",
+        messageKey: "static.signInChangedMessage",
+        action: { href: "/login", labelKey: "static.openSignIn" },
         headers,
+        preferences,
       });
     }
-    return json(405, { error: "Method not allowed" }, headers);
+    return json(405, { error: tr("errors.api.methodNotAllowedTitle") }, headers);
   }
 
   if (request.method === "POST" && request.path === "/logout") {
@@ -1085,10 +1127,10 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
   if (request.method === "GET" && request.path === "/api/handoffs") {
     const principal = principalFrom(deps, request);
     if (principal === undefined) {
-      return json(401, { error: "sign in required" });
+      return json(401, { error: tr("errors.api.signInRequired") });
     }
     if (principal.kind !== "human") {
-      return json(403, { error: "only a human principal may list handoffs" });
+      return json(403, { error: tr("errors.api.humanOnlyListHandoffs") });
     }
     const site = buildSite(deps);
     return json(200, {
@@ -1114,17 +1156,17 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
           ? candidates[0]
           : candidates.find((candidate) => candidate.id === requested);
       if (project === undefined) {
-        return browserError(request, "/projects", "Project not found.");
+        return browserError(request, "/projects", tr("errors.api.projectNotFoundSentence"));
       }
       const summary = fields.summary?.trim() ?? "";
       if (browser && summary.length === 0) {
-        return redirectWithNotice(returnTo, "Summary is required.", "error");
+        return redirectWithNotice(returnTo, tr("errors.api.summaryRequired"), "error");
       }
       try {
         const result = project.service.requestSiblingChange({
           fromAppKey: fields.from ?? "",
           toAppKey: fields.to ?? "",
-          summary: summary.length === 0 ? "(no summary)" : summary,
+          summary: summary.length === 0 ? tr("notices.handoff.noSummary") : summary,
           spec: fields.spec ?? "",
           requiresApproval: fields.requires_approval === "1",
           origin: "operator",
@@ -1133,15 +1175,15 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
           return redirect("/");
         }
         if (result.status === "denied") {
-          return redirectWithNotice(returnTo, "Handoff denied by project policy.", "error");
+          return redirectWithNotice(returnTo, tr("errors.api.handoffDenied"), "error");
         }
         return redirectWithNotice(
           returnTo,
           result.status === "existing"
-            ? "Handoff already exists."
+            ? tr("errors.api.handoffExists")
             : result.status === "awaiting_approval"
-              ? "Handoff created; awaiting operator approval."
-              : "Handoff created.",
+              ? tr("notices.handoff.createdAwaitingApproval")
+              : tr("notices.handoff.created"),
           "success",
         );
       } catch (error) {
@@ -1167,12 +1209,12 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
       const browser = wantsHtml(request);
       const name = (fields.name ?? "").trim();
       if (name.length === 0) {
-        return browserError(request, "/projects", "Project name is required.");
+        return browserError(request, "/projects", tr("errors.api.projectNameRequired"));
       }
       try {
         const project = createProject(provisioningDeps(deps), { name });
         return browser
-          ? redirectWithNotice(`/projects/${project.id}`, "Project created.", "success")
+          ? redirectWithNotice(`/projects/${project.id}`, tr("notices.project.created"), "success")
           : redirect("/");
       } catch (error) {
         if (error instanceof ProvisioningError) {
@@ -1180,12 +1222,12 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
             return deletionConflict(
               request,
               "/projects",
-              "A deletion is in progress for this location; try again when it finishes.",
+              tr("errors.api.deletionInProgressLocation"),
               "deletion_in_progress",
             );
           }
           const message =
-            error.code === "project_exists" ? "Project already exists." : error.message;
+            error.code === "project_exists" ? tr("errors.api.projectExists") : error.message;
           if (!browser) {
             return json(error.status, { error: message, code: error.code });
           }
@@ -1207,11 +1249,11 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
       const returnTo = safeLocalPath(fields.return_to, `/projects/${projectId}`);
       const project = deps.getProjects().find((candidate) => candidate.id === projectId);
       if (project === undefined) {
-        return browserError(request, "/projects", "Project not found.");
+        return browserError(request, "/projects", tr("errors.api.projectNotFoundSentence"));
       }
       const name = (fields.name ?? "").trim();
       if (name.length === 0) {
-        return browserError(request, returnTo, "Application name is required.");
+        return browserError(request, returnTo, tr("errors.api.applicationNameRequired"));
       }
       const projectRow = deps.db
         .prepare("SELECT deleting FROM projects WHERE id = ?")
@@ -1220,7 +1262,7 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
         return deletionConflict(
           request,
           returnTo,
-          "This project is being deleted; finish the deletion first.",
+          tr("errors.api.deletionIncompleteProject"),
           "deletion_incomplete",
         );
       }
@@ -1234,7 +1276,7 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
             : { remote: (fields.remote ?? "").trim() }),
         });
         return browser
-          ? redirectWithNotice(returnTo, "Application added.", "success")
+          ? redirectWithNotice(returnTo, tr("notices.application.added"), "success")
           : redirect("/");
       } catch (error) {
         if (error instanceof ProvisioningError) {
@@ -1242,7 +1284,7 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
             return deletionConflict(
               request,
               returnTo,
-              "A deletion is in progress for this application; try again when it finishes.",
+              tr("errors.api.deletionInProgressApplication"),
               "deletion_in_progress",
             );
           }
@@ -1254,11 +1296,11 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
           }
           const message =
             error.code === "clone_failed"
-              ? `failed to add application: ${error.message}`
+              ? tr("errors.api.addApplicationFailed", { message: error.message })
               : error.code === "invalid_manifest" ||
                   error.code === "project_manifest_missing" ||
                   error.code === "io_error"
-                ? `failed to update manifest: ${error.message}`
+                ? tr("errors.api.updateManifestFailed", { message: error.message })
                 : error.message;
           return redirectWithNotice(returnTo, message, "error");
         }
@@ -1268,7 +1310,7 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
   }
 
   if (isApiPath(request.path)) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
 
   if (request.method === "GET") {
@@ -1277,17 +1319,18 @@ function route(deps: HttpDeps, request: HttpRequest): HttpResponse {
       return loginRedirect(request);
     }
     if (!isHtmlPageRequest(request)) {
-      return json(404, { error: "not found" });
+      return json(404, { error: tr("errors.api.notFound") });
     }
     return staticErrorResponse({
       status: 404,
-      title: "Page not found",
-      message: "Nothing is moored here.",
-      action: { href: "/", label: "Open overview" },
+      titleKey: "static.notFound",
+      messageKey: "static.nothingMoored",
+      action: { href: "/", labelKey: "static.openOverview" },
+      preferences,
     });
   }
 
-  return json(404, { error: "not found" });
+  return json(404, { error: tr("errors.api.notFound") });
 }
 
 export function handleRequest(deps: HttpDeps, request: HttpRequest): HttpResponse {

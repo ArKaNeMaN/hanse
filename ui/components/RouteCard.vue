@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import { absoluteTime, timeAgo } from "../format.js";
 import { type HandoffState, statusPill } from "../status.js";
 import AppIcon from "./AppIcon.vue";
@@ -16,7 +17,9 @@ const props = defineProps<{
   reviewHref: string;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const pill = computed(() => statusPill(props.state));
+const ariaLabel = computed(() => t("common.routeCard.aria", { from: props.from, to: props.to }));
 </script>
 
 <template>
@@ -25,10 +28,10 @@ const pill = computed(() => statusPill(props.state));
       <span class="mono table__nowrap">{{ id.slice(0, 8) }}</span>
       <StatusPill :pill="pill" />
     </div>
-    <div class="route" :aria-label="`Handoff from ${from} to ${to}`">
+    <div class="route" :aria-label="ariaLabel">
       <span class="route__end">
         <span class="route__app">{{ from }}</span>
-        <span class="route__meta">origin</span>
+        <span class="route__meta">{{ t("common.routeCard.origin") }}</span>
       </span>
       <span class="route__track" aria-hidden="true">
         <span class="route__node"></span>
@@ -37,7 +40,7 @@ const pill = computed(() => statusPill(props.state));
       </span>
       <span class="route__end route__end--to">
         <span class="route__app">{{ to }}</span>
-        <span class="route__meta">target</span>
+        <span class="route__meta">{{ t("common.routeCard.target") }}</span>
       </span>
     </div>
     <p class="route-card__summary">{{ summary }}</p>
@@ -48,7 +51,7 @@ const pill = computed(() => statusPill(props.state));
         </time>
       </span>
       <SmartLink class="btn btn-ghost btn-sm" :to="reviewHref">
-        Review <AppIcon name="arrow-right" />
+        {{ t("common.review") }} <AppIcon name="arrow-right" />
       </SmartLink>
     </div>
   </article>

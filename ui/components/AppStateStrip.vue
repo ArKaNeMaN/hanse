@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import type { AppSettingsProps } from "../app-types.js";
 import { absoluteTime, timeAgo } from "../format.js";
 import type { ProcessError, ProcessEvent, ProcessPhase } from "../process/types.js";
@@ -38,6 +39,8 @@ const props = withDefaults(
   },
 );
 
+const { t } = useI18n({ useScope: "global" });
+
 const emit = defineEmits<{
   restart: [];
   stop: [];
@@ -57,8 +60,8 @@ const activity = computed<"starting" | "stopping" | null>(() => {
 });
 
 const activityLabel = computed(() => {
-  if (activity.value === "stopping") return "Stopping…";
-  if (activity.value === "starting") return "Starting…";
+  if (activity.value === "stopping") return t("app.actions.stopping");
+  if (activity.value === "starting") return t("app.actions.starting");
   return "";
 });
 
@@ -68,7 +71,6 @@ const phaseDetail = computed(() => {
   if (phase === null || phase === undefined) return "";
   const label = processPhaseLabel(phase);
   if (activity.value === "stopping" && phase === "stopping") return "";
-  if (activity.value === "starting" && label === "Starting") return "";
   return label;
 });
 
@@ -76,13 +78,13 @@ const errorMessage = computed<string | null>(() => {
   const message = props.processError?.message;
   if (typeof message === "string" && message.trim().length > 0) return message;
   if (props.runtimeState === "error") {
-    return "The agent failed to start. No error details were recorded.";
+    return t("app.state.errors.failedToStart");
   }
   return null;
 });
 
 const errorTitle = computed<string | null>(() =>
-  props.processError?.code === "oom_killed" ? "Agent ran out of memory" : null,
+  props.processError?.code === "oom_killed" ? t("app.state.errors.oomTitle") : null,
 );
 
 const errorAt = computed<string | null>(() => {
@@ -104,9 +106,9 @@ function onHistoryToggle(event: Event): void {
 </script>
 
 <template>
-  <section class="state-strip" id="app-state" aria-label="Application state">
+  <section class="state-strip" id="app-state" :aria-label="t('app.state.ariaLabel')">
     <div class="state-strip__cell" id="runtime-state">
-      <span class="state-strip__label">Runtime</span>
+      <span class="state-strip__label">{{ t("app.state.runtime") }}</span>
       <div class="state-strip__value"><StatusPill :pill="runtime" /></div>
       <p
         v-if="activity !== null"
@@ -140,7 +142,7 @@ function onHistoryToggle(event: Event): void {
           :disabled="actionsBusy"
           @click="emit('restart')"
         >
-          <AppIcon name="refresh" />Restart agent
+          <AppIcon name="refresh" />{{ t("app.actions.restartAgent") }}
         </button>
         <button
           v-if="canStop"
@@ -150,7 +152,7 @@ function onHistoryToggle(event: Event): void {
           :disabled="actionsBusy"
           @click="emit('stop')"
         >
-          <AppIcon name="stop" />Stop agent
+          <AppIcon name="stop" />{{ t("app.actions.stopAgent") }}
         </button>
         <button
           v-if="canStart"
@@ -160,20 +162,23 @@ function onHistoryToggle(event: Event): void {
           :disabled="actionsBusy"
           @click="emit('start')"
         >
-          <AppIcon name="activity" />Start agent
+          <AppIcon name="activity" />{{ t("app.actions.startAgent") }}
         </button>
       </div>
       <p v-if="runtimeError !== null" class="hint">{{ runtimeError }}</p>
       <details class="disclosure" id="process-history" @toggle="onHistoryToggle">
         <summary>
-          Process history<AppIcon name="chevron-down" class-name="disclosure__chevron" />
+          {{ t("app.state.history.title")
+          }}<AppIcon name="chevron-down" class-name="disclosure__chevron" />
         </summary>
         <div class="stack--tight">
           <p v-if="historyError !== null" class="field-error" role="alert">{{ historyError }}</p>
           <p v-else-if="historyLoading && historyEvents.length === 0" class="hint" role="status">
-            Loading process history…
+            {{ t("app.state.history.loading") }}
           </p>
-          <p v-else-if="historyEvents.length === 0" class="hint">No process events recorded.</p>
+          <p v-else-if="historyEvents.length === 0" class="hint">
+            {{ t("app.state.history.empty") }}
+          </p>
           <ol v-else class="stack--tight" id="process-history-events">
             <li v-for="event in historyEvents" :key="event.id" class="cluster" data-process-event>
               <span class="mono">
@@ -197,13 +202,13 @@ function onHistoryToggle(event: Event): void {
             :disabled="historyLoading"
             @click="emit('load-older')"
           >
-            Load older
+            {{ t("app.state.history.loadOlder") }}
           </button>
         </div>
       </details>
     </div>
     <div class="state-strip__cell" id="settings-state">
-      <span class="state-strip__label">Settings</span>
+      <span class="state-strip__label">{{ t("app.state.settingsLabel") }}</span>
       <div class="state-strip__value"><StatusPill :pill="settingsPill" /></div>
       <p class="small">{{ settings.copy }}</p>
       <div v-if="settings.actionLabel !== null" class="state-strip__actions">

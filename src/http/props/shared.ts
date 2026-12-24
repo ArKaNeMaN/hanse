@@ -6,6 +6,12 @@
  */
 
 import type { Handoff, HandoffReplyState, HandoffState } from "../../coordinator/handoff.js";
+import type { UiLocale } from "../../shared/i18n/locale.js";
+
+export interface LocaleOptions {
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
+}
 
 export type HandoffFilter = "all" | "waiting" | "active" | "closed" | "replies" | "cross";
 

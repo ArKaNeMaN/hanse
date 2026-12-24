@@ -1,11 +1,14 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { GitStatus } from "../git/service.js";
+import { resolveUiPreferences, t as serverT } from "../i18n/server.js";
 import { isMasterProject, masterChatHref } from "../master/constants.js";
 import { verifyAgentToken } from "../mcp/agent-tokens.js";
 import { SettingsValidationError } from "../settings/index.js";
 import type { SettingsScope, SettingsTarget } from "../settings/types.js";
 import { setBounded } from "../shared/bounded-cache.js";
+import type { UiLocale } from "../shared/i18n/locale.js";
+import { DEFAULT_UI_PREFERENCES, type UiPreferences } from "../shared/i18n/preferences.js";
 import {
   isPublicRoute,
   matchPage,
@@ -53,6 +56,7 @@ import { staticErrorResponse } from "./static-error.js";
 import {
   type Crumb,
   documentPage,
+  escapeHtml,
   ideBase,
   initials,
   type NavProject,
@@ -315,102 +319,156 @@ function routeChrome(
   projectId: string | undefined,
   projectName: string | undefined,
   appKey: string | undefined,
+  preferences: UiPreferences,
 ): RouteChrome {
+  const locale = preferences.locale;
+  const fallbackLocale = preferences.fallbackLocale;
+  const tr = (key: string, params?: Record<string, unknown>): string =>
+    serverT(locale, key, params, undefined, fallbackLocale);
   const project: Crumb =
     projectName === undefined
-      ? { label: "Project" }
+      ? { label: tr("route.project.label") }
       : projectId === undefined
         ? { label: projectName }
         : { label: projectName, href: `/projects/${encoded(projectId)}` };
-  const workbench = { label: "Workbench", href: "/" };
-  const projects = { label: "Projects", href: "/projects" };
+  const workbench = { label: tr("route.workbench"), href: "/" };
+  const projects = { label: tr("route.projects.label"), href: "/projects" };
   switch (routeId) {
     case "overview":
-      return { title: "Fleet overview", breadcrumb: [workbench, { label: "Overview" }] };
+      return {
+        title: tr("route.overview.title"),
+        breadcrumb: [workbench, { label: tr("route.overview.label") }],
+      };
     case "projects":
-      return { title: "Projects", breadcrumb: [workbench, { label: "Projects" }] };
+      return {
+        title: tr("route.projects.title"),
+        breadcrumb: [workbench, { label: tr("route.projects.label") }],
+      };
     case "project":
       return {
-        title: projectName ?? "Project",
-        breadcrumb: [{ label: "Projects", href: "/projects" }, { label: projectName ?? "Project" }],
+        title: projectName ?? tr("route.project.label"),
+        breadcrumb: [
+          { label: tr("route.projects.label"), href: "/projects" },
+          { label: projectName ?? tr("route.project.label") },
+        ],
       };
     case "handoffs":
-      return { title: "Handoffs", breadcrumb: [workbench, { label: "Handoffs" }] };
+      return {
+        title: tr("route.handoffs.title"),
+        breadcrumb: [workbench, { label: tr("route.handoffs.label") }],
+      };
     case "ssh":
-      return { title: "SSH", breadcrumb: [workbench, { label: "SSH" }] };
+      return {
+        title: tr("route.ssh.title"),
+        breadcrumb: [workbench, { label: tr("route.ssh.label") }],
+      };
     case "settings-global":
-      return { title: "Settings", breadcrumb: [workbench, { label: "Settings" }] };
+      return {
+        title: tr("route.settings.title"),
+        breadcrumb: [workbench, { label: tr("route.settings.label") }],
+      };
     case "settings-project":
       return {
-        title: "Settings",
-        breadcrumb: [projects, project, { label: "Settings" }],
+        title: tr("route.settings.title"),
+        breadcrumb: [projects, project, { label: tr("route.settings.label") }],
       };
     case "settings-app":
       return {
-        title: "Settings",
-        breadcrumb: [projects, project, { label: appKey ?? "Application" }, { label: "Settings" }],
+        title: tr("route.settings.title"),
+        breadcrumb: [
+          projects,
+          project,
+          { label: appKey ?? tr("route.app.label") },
+          { label: tr("route.settings.label") },
+        ],
       };
     case "skills-global":
-      return { title: "Skills", breadcrumb: [workbench, { label: "Skills" }] };
+      return {
+        title: tr("route.skills.title"),
+        breadcrumb: [workbench, { label: tr("route.skills.label") }],
+      };
     case "skills-project":
       return {
-        title: "Skills",
-        breadcrumb: [projects, project, { label: "Skills" }],
+        title: tr("route.skills.title"),
+        breadcrumb: [projects, project, { label: tr("route.skills.label") }],
       };
     case "skills-app":
       return {
-        title: "Skills",
-        breadcrumb: [projects, project, { label: appKey ?? "Application" }, { label: "Skills" }],
+        title: tr("route.skills.title"),
+        breadcrumb: [
+          projects,
+          project,
+          { label: appKey ?? tr("route.app.label") },
+          { label: tr("route.skills.label") },
+        ],
       };
     case "skills-new":
       return {
-        title: "New skill",
-        breadcrumb: [{ label: "Skills", href: "/skills" }, { label: "New skill" }],
+        title: tr("route.newSkill.title"),
+        breadcrumb: [
+          { label: tr("route.skills.label"), href: "/skills" },
+          { label: tr("route.newSkill.label") },
+        ],
       };
     case "skills-detail":
       return {
-        title: "Skill",
-        breadcrumb: [{ label: "Skills", href: "/skills" }, { label: "Skill" }],
+        title: tr("route.skill.title"),
+        breadcrumb: [
+          { label: tr("route.skills.label"), href: "/skills" },
+          { label: tr("route.skill.label") },
+        ],
       };
     case "app":
       return {
-        title: appKey ?? "Application",
-        breadcrumb: [projects, project, { label: appKey ?? "Application" }],
+        title: appKey ?? tr("route.app.label"),
+        breadcrumb: [projects, project, { label: appKey ?? tr("route.app.label") }],
       };
     case "chat":
       return {
-        title: appKey === undefined ? "Chat" : `${appKey} chat`,
+        title:
+          appKey === undefined
+            ? tr("route.chat.title")
+            : tr("route.chat.appTitle", { app: appKey }),
         breadcrumb: [
           projects,
           project,
           {
-            label: appKey ?? "Application",
+            label: appKey ?? tr("route.app.label"),
             ...(projectId === undefined || appKey === undefined
               ? {}
               : { href: `/projects/${encoded(projectId)}/apps/${encoded(appKey)}` }),
           },
-          { label: "Chat" },
+          { label: tr("route.chat.label") },
         ],
       };
     case "terminal":
       return {
-        title: appKey === undefined ? "Terminal" : `${appKey} terminal`,
+        title:
+          appKey === undefined
+            ? tr("route.terminal.title")
+            : tr("route.terminal.appTitle", { app: appKey }),
         breadcrumb: [
           projects,
           project,
           {
-            label: appKey ?? "Application",
+            label: appKey ?? tr("route.app.label"),
             ...(projectId === undefined || appKey === undefined
               ? {}
               : { href: `/projects/${encoded(projectId)}/apps/${encoded(appKey)}` }),
           },
-          { label: "Terminal" },
+          { label: tr("route.terminal.label") },
         ],
       };
     case "login":
-      return { title: "Sign in", breadcrumb: [{ label: "Sign in" }] };
+      return {
+        title: tr("route.login.title"),
+        breadcrumb: [{ label: tr("route.login.label") }],
+      };
     case "not-found":
-      return { title: "Page not found", breadcrumb: [{ label: "Not found" }] };
+      return {
+        title: tr("route.notFound.title"),
+        breadcrumb: [{ label: tr("route.notFound.label") }],
+      };
   }
 }
 
@@ -435,6 +493,7 @@ export function chromeFor(
   site: SiteModel,
   match: PageMatch,
   hint: ChromeScopeHint = {},
+  preferences: UiPreferences = DEFAULT_UI_PREFERENCES,
 ): ChromeData {
   const definition = routeById(match.id);
   const projectId = hint.projectId ?? (PROJECT_ROUTES.has(match.id) ? match.params.id : undefined);
@@ -443,7 +502,7 @@ export function chromeFor(
       ? undefined
       : site.projects.find((candidate) => candidate.id === projectId);
   const appKey = hint.appKey ?? (APP_ROUTES.has(match.id) ? match.params.app : undefined);
-  const chromeRoute = routeChrome(match.id, projectId, project?.name, appKey);
+  const chromeRoute = routeChrome(match.id, projectId, project?.name, appKey, preferences);
   const title = hint.title ?? chromeRoute.title;
   const breadcrumb = hint.breadcrumb === undefined ? chromeRoute.breadcrumb : [...hint.breadcrumb];
   const active = definition?.nav ?? "none";
@@ -514,15 +573,19 @@ export interface SpaDocumentInput {
   readonly manifest?: UiManifest;
   readonly devUrl?: string;
   readonly override?: "not-found" | "chat-no-apps";
+  readonly preferences?: UiPreferences;
 }
 
 export function renderSpaDocument(input: SpaDocumentInput): string {
+  const preferences = input.preferences ?? DEFAULT_UI_PREFERENCES;
   const topbar = input.topbar ?? { ideHref: ideBase() };
   const boot = {
     route: input.route,
     props: input.props,
     chrome: input.chrome,
     routeKey: input.routeKey,
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
     ...(input.operator === undefined ? {} : { operator: input.operator }),
     topbar,
     ...(input.notice === undefined ? {} : { notice: input.notice }),
@@ -541,6 +604,7 @@ export function renderSpaDocument(input: SpaDocumentInput): string {
     ...(input.manifest === undefined ? {} : { styles: [...input.manifest.css] }),
     moduleScripts,
     bootJson: `<script id="hanse-boot" type="application/json">${serializeBoot(boot)}</script>`,
+    preferences,
   });
 }
 
@@ -588,12 +652,16 @@ function renderLoginSpaDocument(input: {
   readonly routeKey: string;
   readonly manifest?: UiManifest;
   readonly devUrl?: string;
+  readonly preferences?: UiPreferences;
 }): HttpResponse {
+  const preferences = input.preferences ?? DEFAULT_UI_PREFERENCES;
+  const tr = (key: string): string =>
+    serverT(preferences.locale, key, undefined, undefined, preferences.fallbackLocale);
   const boot = {
     route: input.match,
     props: { next: input.next },
     chrome: {
-      title: "Sign in",
+      title: tr("static.signInTitle"),
       active: "none",
       breadcrumb: [],
       projects: [],
@@ -602,6 +670,8 @@ function renderLoginSpaDocument(input: {
       sshPendingCount: 0,
     },
     routeKey: input.routeKey,
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
     topbar: { ideHref: ideBase() },
   };
   const moduleScripts =
@@ -613,14 +683,15 @@ function renderLoginSpaDocument(input: {
   return {
     status: 200,
     contentType: "text/html; charset=utf-8",
-    headers: { "cache-control": "no-store" },
+    headers: { "cache-control": "no-store", "content-language": preferences.locale },
     body: documentPage({
-      title: "Sign in - hanse",
+      title: `${tr("static.signInTitle")} - hanse`,
+      preferences,
       ...(input.manifest === undefined ? {} : { styles: [...input.manifest.css] }),
       moduleScripts,
       bootJson: `<script id="hanse-boot" type="application/json">${serializeBoot(boot)}</script>`,
       body: `<main class="cover chart-ground" id="main"></main>
-    <noscript><p class="caption">Sign-in requires JavaScript.</p></noscript>
+    <noscript><p class="caption">${escapeHtml(tr("static.signInRequiresJs"))}</p></noscript>
     <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="false"></div>`,
     }),
   };
@@ -647,6 +718,7 @@ function settingsPropsForMatch(
   site: SiteModel,
   match: PageMatch,
   request: HttpRequest,
+  preferences: UiPreferences,
 ): SettingsProps | undefined {
   if (deps.settings === undefined) {
     return undefined;
@@ -658,6 +730,8 @@ function settingsPropsForMatch(
     scope,
     target,
     notice: noticeFromQuery(request) ?? null,
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
   });
 }
 
@@ -714,6 +788,7 @@ function skillsInventoryPropsForMatch(
   site: SiteModel,
   match: PageMatch,
   request: HttpRequest,
+  preferences: UiPreferences,
 ): ReturnType<typeof buildSkillsInventoryProps> {
   const scopeTarget = skillsTargetForMatch(match);
   const skills = effectiveSkillsFor(deps);
@@ -728,6 +803,8 @@ function skillsInventoryPropsForMatch(
     target: scopeTarget.target,
     filter: parseInventoryFilter(request.query?.filter),
     search: (request.query?.q ?? "").trim(),
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
   });
 }
 
@@ -735,6 +812,7 @@ function skillCreatePropsFor(
   deps: HttpDeps,
   site: SiteModel,
   request: HttpRequest,
+  preferences: UiPreferences,
 ): SkillWorkspaceProps | null {
   let scopeTarget: { scope: "global" | "project" | "app"; target: SkillTarget };
   try {
@@ -752,6 +830,8 @@ function skillCreatePropsFor(
     site,
     scope: scopeTarget.scope,
     target: scopeTarget.target,
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
   });
 }
 
@@ -760,6 +840,7 @@ function skillDetailPropsFor(
   site: SiteModel,
   match: PageMatch,
   request: HttpRequest,
+  preferences: UiPreferences,
 ): SkillWorkspaceProps | null {
   const skills = skillsServiceFor(deps);
   const id = parseSkillId(match.params.id);
@@ -776,6 +857,8 @@ function skillDetailPropsFor(
     skills,
     row,
     ...(request.query?.from === undefined ? {} : { from: request.query.from }),
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
   });
 }
 
@@ -789,20 +872,23 @@ function pagePropsFor(
   site: SiteModel,
   match: PageMatch,
   request: HttpRequest,
-  overviewChats?: OverviewChats,
+  overviewChats: OverviewChats | undefined,
+  preferences: UiPreferences,
 ): unknown {
+  const localeOptions = { locale: preferences.locale, fallbackLocale: preferences.fallbackLocale };
   if (match.id === "projects") {
-    return buildProjectsProps(site, request.query?.q);
+    return buildProjectsProps(site, request.query?.q, localeOptions);
   }
   if (match.id === "overview") {
     return buildOverviewProps(site, {
       recentSessions: overviewChats?.recentSessions,
       chatsActive: overviewChats?.chatsActive,
       hostMemory: deps.hostMemory?.view() ?? null,
+      ...localeOptions,
     });
   }
   if (match.id === "project") {
-    return buildProjectProps(site, match.params.id ?? "") ?? null;
+    return buildProjectProps(site, match.params.id ?? "", localeOptions) ?? null;
   }
   if (match.id === "app") {
     return (
@@ -811,6 +897,7 @@ function pagePropsFor(
         projectId: match.params.id ?? "",
         appKey: match.params.app ?? "",
         runtimeConfigured: deps.manager !== undefined,
+        ...localeOptions,
         ...(deps.ssh === undefined ? {} : { ssh: deps.ssh }),
         ...(deps.manager === undefined
           ? {}
@@ -823,7 +910,7 @@ function pagePropsFor(
     );
   }
   if (match.id === "handoffs") {
-    return buildHandoffsProps(site, request.query?.filter, request.query?.q);
+    return buildHandoffsProps(site, request.query?.filter, request.query?.q, localeOptions);
   }
   if (match.id === "ssh") {
     if (deps.ssh === undefined) {
@@ -833,6 +920,7 @@ function pagePropsFor(
       ssh: deps.ssh,
       site,
       scope: resolveSshScope(deps, request.query),
+      ...localeOptions,
     });
   }
   if (
@@ -840,23 +928,23 @@ function pagePropsFor(
     match.id === "settings-project" ||
     match.id === "settings-app"
   ) {
-    const props = settingsPropsForMatch(deps, site, match, request);
+    const props = settingsPropsForMatch(deps, site, match, request, preferences);
     return props ?? null;
   }
   if (match.id === "skills-global" || match.id === "skills-project" || match.id === "skills-app") {
-    return skillsInventoryPropsForMatch(deps, site, match, request) ?? null;
+    return skillsInventoryPropsForMatch(deps, site, match, request, preferences) ?? null;
   }
   if (match.id === "skills-new") {
-    return skillCreatePropsFor(deps, site, request);
+    return skillCreatePropsFor(deps, site, request, preferences);
   }
   if (match.id === "skills-detail") {
-    return skillDetailPropsFor(deps, site, match, request);
+    return skillDetailPropsFor(deps, site, match, request, preferences);
   }
   if (match.id === "chat") {
-    return chatPropsFor(deps, site, request);
+    return chatPropsFor(deps, site, request, preferences);
   }
   if (match.id === "terminal") {
-    return terminalPropsFor(site, request);
+    return terminalPropsFor(site, request, preferences);
   }
   return {};
 }
@@ -873,7 +961,12 @@ function workspaceApp(request: HttpRequest): { projectId?: string; appKey: strin
  * Chat boot props. Records the operator host only when the request carries a host. Missing
  * app/project returns null; `maybeServeSpa` owns the retired-route redirect/404.
  */
-function chatPropsFor(deps: HttpDeps, site: SiteModel, request: HttpRequest): ChatProps | null {
+function chatPropsFor(
+  deps: HttpDeps,
+  site: SiteModel,
+  request: HttpRequest,
+  preferences: UiPreferences,
+): ChatProps | null {
   const { projectId, appKey } = workspaceApp(request);
   if (appKey.length === 0) {
     return null;
@@ -892,16 +985,30 @@ function chatPropsFor(deps: HttpDeps, site: SiteModel, request: HttpRequest): Ch
       projectId: found.project.id,
       appKey: found.app.appKey,
       previews,
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
     }) ?? null
   );
 }
 
-function terminalPropsFor(site: SiteModel, request: HttpRequest): TerminalProps | null {
+function terminalPropsFor(
+  site: SiteModel,
+  request: HttpRequest,
+  preferences: UiPreferences,
+): TerminalProps | null {
   const { projectId, appKey } = workspaceApp(request);
   if (projectId === undefined || appKey.length === 0) {
     return null;
   }
-  return buildTerminalProps({ site, projectId, appKey }) ?? null;
+  return (
+    buildTerminalProps({
+      site,
+      projectId,
+      appKey,
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
+    }) ?? null
+  );
 }
 
 interface WorkspaceShellInput {
@@ -944,21 +1051,60 @@ function workspaceShellFor(match: PageMatch, props: unknown): WorkspaceShellInpu
   return undefined;
 }
 
-function staticError(status: number, title: string, message: string): HttpResponse {
+function staticError(
+  status: number,
+  title: string,
+  message: string,
+  preferences: UiPreferences = DEFAULT_UI_PREFERENCES,
+): HttpResponse {
   return staticErrorResponse({
     status,
     title,
     message,
-    action: { href: "/", label: "Open overview" },
+    action: {
+      href: "/",
+      label: serverT(
+        preferences.locale,
+        "static.openOverview",
+        undefined,
+        undefined,
+        preferences.fallbackLocale,
+      ),
+    },
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
   });
 }
 
-function staticBuildMissing(): HttpResponse {
+function staticBuildMissing(preferences: UiPreferences = DEFAULT_UI_PREFERENCES): HttpResponse {
   return staticErrorResponse({
     status: 503,
-    title: "Interface unavailable",
-    message: "This deployment has no SPA build. Redeploy the image with the UI build included.",
-    action: { href: "/", label: "Reload overview" },
+    title: serverT(
+      preferences.locale,
+      "static.interfaceUnavailable",
+      undefined,
+      undefined,
+      preferences.fallbackLocale,
+    ),
+    message: serverT(
+      preferences.locale,
+      "static.missingBuild",
+      undefined,
+      undefined,
+      preferences.fallbackLocale,
+    ),
+    action: {
+      href: "/",
+      label: serverT(
+        preferences.locale,
+        "static.reloadOverview",
+        undefined,
+        undefined,
+        preferences.fallbackLocale,
+      ),
+    },
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
   });
 }
 
@@ -966,14 +1112,41 @@ function serveNotFound(
   deps: HttpDeps,
   request: HttpRequest,
   principal: { name: string },
-  input: { site?: SiteModel; manifest?: UiManifest; devUrl?: string },
+  input: {
+    site?: SiteModel;
+    manifest?: UiManifest;
+    devUrl?: string;
+    preferences?: UiPreferences;
+  },
 ): HttpResponse {
   const site = input.site ?? buildSite(deps);
+  const preferences = input.preferences ?? DEFAULT_UI_PREFERENCES;
   const route: PageMatch = { id: "not-found", params: {} };
-  const chrome = chromeFor(site, route, {
-    title: "Page not found",
-    breadcrumb: [{ label: "Not found" }],
-  });
+  const chrome = chromeFor(
+    site,
+    route,
+    {
+      title: serverT(
+        preferences.locale,
+        "static.notFound",
+        undefined,
+        undefined,
+        preferences.fallbackLocale,
+      ),
+      breadcrumb: [
+        {
+          label: serverT(
+            preferences.locale,
+            "static.notFound",
+            undefined,
+            undefined,
+            preferences.fallbackLocale,
+          ),
+        },
+      ],
+    },
+    preferences,
+  );
   return htmlResponse(
     404,
     renderSpaDocument({
@@ -983,9 +1156,11 @@ function serveNotFound(
       routeKey: routeKey(route.id, route.params, request.query ?? {}),
       operator: { name: principal.name, initials: initials(principal.name) },
       override: "not-found",
+      preferences,
       ...(input.devUrl === undefined ? {} : { devUrl: input.devUrl }),
       ...(input.manifest === undefined ? {} : { manifest: input.manifest }),
     }),
+    preferences.locale,
   );
 }
 
@@ -993,13 +1168,45 @@ function serveChatNoApps(
   site: SiteModel,
   request: HttpRequest,
   principal: { name: string },
-  input: { manifest?: UiManifest; devUrl?: string },
+  input: { manifest?: UiManifest; devUrl?: string; preferences?: UiPreferences },
 ): HttpResponse {
+  const preferences = input.preferences ?? DEFAULT_UI_PREFERENCES;
   const route: PageMatch = { id: "chat", params: {} };
-  const chrome = chromeFor(site, route, {
-    title: "Chat",
-    breadcrumb: [{ label: "Workbench", href: "/" }, { label: "Chat" }],
-  });
+  const chrome = chromeFor(
+    site,
+    route,
+    {
+      title: serverT(
+        preferences.locale,
+        "route.chat.title",
+        undefined,
+        undefined,
+        preferences.fallbackLocale,
+      ),
+      breadcrumb: [
+        {
+          label: serverT(
+            preferences.locale,
+            "route.workbench",
+            undefined,
+            undefined,
+            preferences.fallbackLocale,
+          ),
+          href: "/",
+        },
+        {
+          label: serverT(
+            preferences.locale,
+            "route.chat.title",
+            undefined,
+            undefined,
+            preferences.fallbackLocale,
+          ),
+        },
+      ],
+    },
+    preferences,
+  );
   return htmlResponse(
     200,
     renderSpaDocument({
@@ -1009,9 +1216,11 @@ function serveChatNoApps(
       routeKey: routeKey(route.id, route.params, request.query ?? {}),
       operator: { name: principal.name, initials: initials(principal.name) },
       override: "chat-no-apps",
+      preferences,
       ...(input.devUrl === undefined ? {} : { devUrl: input.devUrl }),
       ...(input.manifest === undefined ? {} : { manifest: input.manifest }),
     }),
+    preferences.locale,
   );
 }
 
@@ -1035,10 +1244,13 @@ export function maybeServeSpa(
   if (!isHtmlPageRequest(request)) {
     return undefined;
   }
+  const preferences = resolveUiPreferences(deps.settings);
 
   const presented = agentTokenFor(request);
   if (presented !== undefined && verifyAgentToken(deps.db, presented) !== undefined) {
-    return agentForbidden();
+    return agentForbidden((key) =>
+      serverT(preferences.locale, key, undefined, undefined, preferences.fallbackLocale),
+    );
   }
 
   const match = matchPage(request.path);
@@ -1052,7 +1264,24 @@ export function maybeServeSpa(
 
   if (match === undefined) {
     if (!uiAvailable) {
-      return staticError(404, "Page not found", "Nothing is moored here.");
+      return staticError(
+        404,
+        serverT(
+          preferences.locale,
+          "static.notFound",
+          undefined,
+          undefined,
+          preferences.fallbackLocale,
+        ),
+        serverT(
+          preferences.locale,
+          "static.nothingMoored",
+          undefined,
+          undefined,
+          preferences.fallbackLocale,
+        ),
+        preferences,
+      );
     }
     if (principal === undefined) {
       return loginRedirect(request);
@@ -1060,6 +1289,7 @@ export function maybeServeSpa(
     return serveNotFound(deps, request, principal, {
       ...(devUrl === undefined ? {} : { devUrl }),
       ...(manifest === undefined ? {} : { manifest }),
+      preferences,
     });
   }
 
@@ -1069,19 +1299,20 @@ export function maybeServeSpa(
       return redirectTo(next);
     }
     if (!uiAvailable) {
-      return staticBuildMissing();
+      return staticBuildMissing(preferences);
     }
     return renderLoginSpaDocument({
       match,
       next,
       routeKey: routeKey(match.id, match.params, request.query ?? {}),
+      preferences,
       ...(devUrl === undefined ? {} : { devUrl }),
       ...(manifest === undefined ? {} : { manifest }),
     });
   }
 
   if (!uiAvailable) {
-    return staticBuildMissing();
+    return staticBuildMissing(preferences);
   }
   if (principal === undefined) {
     return loginRedirect(request);
@@ -1094,6 +1325,7 @@ export function maybeServeSpa(
       const first = firstOperatorApp(site);
       if (first === undefined) {
         return serveChatNoApps(site, request, principal, {
+          preferences,
           ...(devUrl === undefined ? {} : { devUrl }),
           ...(manifest === undefined ? {} : { manifest }),
         });
@@ -1104,10 +1336,11 @@ export function maybeServeSpa(
     }
   }
 
-  const props = pagePropsFor(deps, site, match, request, input.overviewChats);
+  const props = pagePropsFor(deps, site, match, request, input.overviewChats, preferences);
   if (props === null) {
     return serveNotFound(deps, request, principal, {
       site,
+      preferences,
       ...(devUrl === undefined ? {} : { devUrl }),
       ...(manifest === undefined ? {} : { manifest }),
     });
@@ -1124,18 +1357,20 @@ export function maybeServeSpa(
           projectId: workspace.projectId,
           appKey: workspace.appKey,
         },
+    preferences,
   );
   const notice = noticeFromQuery(request);
   return {
     status: 200,
     contentType: "text/html; charset=utf-8",
-    headers: { "cache-control": "no-store" },
+    headers: { "cache-control": "no-store", "content-language": preferences.locale },
     body: renderSpaDocument({
       route: match,
       props,
       chrome: data,
       routeKey: routeKey(match.id, match.params, request.query ?? {}),
       operator: { name: principal.name, initials: initials(principal.name) },
+      preferences,
       ...(workspace === undefined
         ? {}
         : {
@@ -1151,12 +1386,15 @@ export function maybeServeSpa(
   };
 }
 
-function htmlResponse(status: number, body: string): HttpResponse {
+function htmlResponse(status: number, body: string, locale?: UiLocale): HttpResponse {
   return {
     status,
     contentType: "text/html; charset=utf-8",
     body,
-    headers: { "cache-control": "no-store" },
+    headers: {
+      "cache-control": "no-store",
+      ...(locale === undefined ? {} : { "content-language": locale }),
+    },
   };
 }
 
@@ -1247,6 +1485,9 @@ export function handleUiApi(
   }
 
   const site = input.site ?? buildSite(deps);
+  const preferences = resolveUiPreferences(deps.settings);
+  const tr = (key: string): string =>
+    serverT(preferences.locale, key, undefined, undefined, preferences.fallbackLocale);
 
   if (request.path === "/api/ui/targets") {
     return jsonResponse(200, buildTargets(site), { "cache-control": "no-store" });
@@ -1264,7 +1505,11 @@ export function handleUiApi(
             appKey,
           );
     if (found === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     if (request.host !== undefined) {
       deps.previews?.recordOperatorHost(found.app.id, request.host);
@@ -1275,17 +1520,28 @@ export function handleUiApi(
       projectId: found.project.id,
       appKey: found.app.appKey,
       previews,
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
     });
     if (props === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     const match: PageMatch = { id: "chat", params: {} };
-    const chrome = chromeFor(site, match, {
-      projectId: props.app.projectId,
-      appKey: props.app.appKey,
-      title: props.title,
-      breadcrumb: props.breadcrumb,
-    });
+    const chrome = chromeFor(
+      site,
+      match,
+      {
+        projectId: props.app.projectId,
+        appKey: props.app.appKey,
+        title: props.title,
+        breadcrumb: props.breadcrumb,
+      },
+      preferences,
+    );
     return jsonResponse(200, { ...props, chrome }, { "cache-control": "no-store" });
   }
 
@@ -1295,17 +1551,32 @@ export function handleUiApi(
     const props =
       projectId.length === 0 || appKey.length === 0
         ? undefined
-        : buildTerminalProps({ site, projectId, appKey });
+        : buildTerminalProps({
+            site,
+            projectId,
+            appKey,
+            locale: preferences.locale,
+            fallbackLocale: preferences.fallbackLocale,
+          });
     if (props === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     const match: PageMatch = { id: "terminal", params: {} };
-    const chrome = chromeFor(site, match, {
-      projectId: props.app.projectId,
-      appKey: props.app.appKey,
-      title: props.title,
-      breadcrumb: props.breadcrumb,
-    });
+    const chrome = chromeFor(
+      site,
+      match,
+      {
+        projectId: props.app.projectId,
+        appKey: props.app.appKey,
+        title: props.title,
+        breadcrumb: props.breadcrumb,
+      },
+      preferences,
+    );
     return jsonResponse(200, { ...props, chrome }, { "cache-control": "no-store" });
   }
 
@@ -1318,8 +1589,10 @@ export function handleUiApi(
           recentSessions: input.overviewChats?.recentSessions,
           chatsActive: input.overviewChats?.chatsActive,
           hostMemory: deps.hostMemory?.view() ?? null,
+          locale: preferences.locale,
+          fallbackLocale: preferences.fallbackLocale,
         }),
-        chrome: chromeFor(site, match),
+        chrome: chromeFor(site, match, {}, preferences),
       },
       { "cache-control": "no-store" },
     );
@@ -1330,8 +1603,11 @@ export function handleUiApi(
     return jsonResponse(
       200,
       {
-        ...buildHandoffsProps(site, request.query?.filter, request.query?.q),
-        chrome: chromeFor(site, match),
+        ...buildHandoffsProps(site, request.query?.filter, request.query?.q, {
+          locale: preferences.locale,
+          fallbackLocale: preferences.fallbackLocale,
+        }),
+        chrome: chromeFor(site, match, {}, preferences),
       },
       { "cache-control": "no-store" },
     );
@@ -1349,8 +1625,10 @@ export function handleUiApi(
           ssh: deps.ssh,
           site,
           scope: resolveSshScope(deps, request.query),
+          locale: preferences.locale,
+          fallbackLocale: preferences.fallbackLocale,
         }),
-        chrome: chromeFor(site, match),
+        chrome: chromeFor(site, match, {}, preferences),
       },
       { "cache-control": "no-store" },
     );
@@ -1360,14 +1638,18 @@ export function handleUiApi(
     if (deps.settings === undefined) {
       return jsonResponse(
         503,
-        { error: "settings are not configured" },
+        { error: tr("errors.settings.notConfigured") },
         { "cache-control": "no-store" },
       );
     }
     let scope: SettingsScope;
     let target: SettingsTarget;
     try {
-      ({ scope, target } = parseSettingsTarget(request.query ?? {}));
+      ({ scope, target } = parseSettingsTarget(
+        request.query ?? {},
+        preferences.locale,
+        preferences.fallbackLocale,
+      ));
     } catch (error) {
       if (error instanceof SettingsValidationError) {
         return jsonResponse(400, { error: error.message }, { "cache-control": "no-store" });
@@ -1380,9 +1662,15 @@ export function handleUiApi(
       scope,
       target,
       notice: noticeFromQuery(request) ?? null,
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
     });
     if (props === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     const match: PageMatch = {
       id:
@@ -1398,7 +1686,7 @@ export function handleUiApi(
     };
     return jsonResponse(
       200,
-      { ...props, chrome: chromeFor(site, match) },
+      { ...props, chrome: chromeFor(site, match, {}, preferences) },
       { "cache-control": "no-store" },
     );
   }
@@ -1408,7 +1696,7 @@ export function handleUiApi(
     if (skills === undefined) {
       return jsonResponse(
         503,
-        { error: "skills are not available", code: "skills_unavailable" },
+        { error: tr("errors.skills.notAvailable"), code: "skills_unavailable" },
         { "cache-control": "no-store" },
       );
     }
@@ -1434,9 +1722,15 @@ export function handleUiApi(
       target,
       filter: parseInventoryFilter(request.query?.filter),
       search: (request.query?.q ?? "").trim(),
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
     });
     if (props === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     const match: PageMatch = {
       id:
@@ -1452,7 +1746,7 @@ export function handleUiApi(
     };
     return jsonResponse(
       200,
-      { ...props, chrome: chromeFor(site, match) },
+      { ...props, chrome: chromeFor(site, match, {}, preferences) },
       { "cache-control": "no-store" },
     );
   }
@@ -1460,19 +1754,27 @@ export function handleUiApi(
   if (skillPath !== undefined) {
     const skillId = parseSkillId(skillPath);
     if (skillId === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     const skills = skillsServiceFor(deps);
     if (skills === undefined) {
       return jsonResponse(
         503,
-        { error: "skills are not available", code: "skills_unavailable" },
+        { error: tr("errors.skills.notAvailable"), code: "skills_unavailable" },
         { "cache-control": "no-store" },
       );
     }
     const row = skills.get(skillId);
     if (row === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     const props = buildSkillDetailProps({
       deps,
@@ -1480,36 +1782,51 @@ export function handleUiApi(
       skills,
       row,
       ...(request.query?.from === undefined ? {} : { from: request.query.from }),
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
     });
     const match: PageMatch = { id: "skills-detail", params: { id: String(skillId) } };
     return jsonResponse(
       200,
-      { ...props, chrome: chromeFor(site, match, skillsChromeHint(match, props)) },
+      { ...props, chrome: chromeFor(site, match, skillsChromeHint(match, props), preferences) },
       { "cache-control": "no-store" },
     );
   }
 
   if (projectId !== undefined) {
-    const props = buildProjectProps(site, projectId);
+    const props = buildProjectProps(site, projectId, {
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
+    });
     if (props === undefined) {
-      return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
     }
     const match: PageMatch = { id: "project", params: { id: projectId } };
     return jsonResponse(
       200,
-      { ...props, chrome: chromeFor(site, match) },
+      { ...props, chrome: chromeFor(site, match, {}, preferences) },
       { "cache-control": "no-store" },
     );
   }
 
   const match = matchPage("/projects");
   if (match === undefined) {
-    return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+    return jsonResponse(404, { error: tr("errors.api.notFound") }, { "cache-control": "no-store" });
   }
-  const chrome = chromeFor(site, match);
+  const chrome = chromeFor(site, match, {}, preferences);
   return jsonResponse(
     200,
-    { ...buildProjectsProps(site, request.query?.q), chrome },
+    {
+      ...buildProjectsProps(site, request.query?.q, {
+        locale: preferences.locale,
+        fallbackLocale: preferences.fallbackLocale,
+      }),
+      chrome,
+    },
     { "cache-control": "no-store" },
   );
 }
@@ -1542,12 +1859,17 @@ export async function handleAppUiApi(
   }
 
   const site = buildSite(deps);
+  const preferences = resolveUiPreferences(deps.settings);
+  const tr = (key: string): string =>
+    serverT(preferences.locale, key, undefined, undefined, preferences.fallbackLocale);
   const projectId = request.query?.project ?? "";
   const input = {
     site,
     projectId,
     appKey,
     runtimeConfigured: deps.manager !== undefined,
+    locale: preferences.locale,
+    fallbackLocale: preferences.fallbackLocale,
     ...(deps.ssh === undefined ? {} : { ssh: deps.ssh }),
     ...(deps.manager === undefined
       ? {}
@@ -1555,7 +1877,7 @@ export async function handleAppUiApi(
   };
   const base = buildAppProps(input);
   if (base === undefined) {
-    return jsonResponse(404, { error: "not found" }, { "cache-control": "no-store" });
+    return jsonResponse(404, { error: tr("errors.api.notFound") }, { "cache-control": "no-store" });
   }
 
   let gitStatus: GitStatus | null = null;
@@ -1570,13 +1892,19 @@ export async function handleAppUiApi(
     gitError =
       error instanceof Error && "code" in error && typeof error.code === "string"
         ? error.message
-        : "Repository status is unavailable.";
+        : serverT(
+            preferences.locale,
+            "app.git.repository.statusUnavailable",
+            undefined,
+            undefined,
+            preferences.fallbackLocale,
+          );
   }
   const props = buildAppProps({ ...input, gitStatus, gitError }) ?? base;
   const match: PageMatch = { id: "app", params: { id: projectId, app: appKey } };
   return jsonResponse(
     200,
-    { ...props, chrome: chromeFor(site, match) },
+    { ...props, chrome: chromeFor(site, match, {}, preferences) },
     { "cache-control": "no-store" },
   );
 }

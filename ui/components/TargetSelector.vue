@@ -7,6 +7,7 @@
  * `dialog` primitive and Chart Room tokens.
  */
 import { computed, nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { SelectorOption } from "../selector-types.js";
 import { sameTarget, targetKey } from "../skills-target.js";
 import type {
@@ -75,6 +76,8 @@ const emit = defineEmits<{
   retry: [];
 }>();
 
+const { t } = useI18n({ useScope: "global" });
+
 interface ResolvedOption {
   readonly key: string;
   readonly value: string;
@@ -124,24 +127,42 @@ const hasCatalog = computed(() => isOptionsMode.value || catalog.value !== null)
 const hasError = computed(() => typeof props.error === "string" && props.error.length > 0);
 
 const dialogLabel = computed(
-  () => props.dialogLabel ?? (isOptionsMode.value ? "Choose option" : "Choose target"),
+  () =>
+    props.dialogLabel ??
+    (isOptionsMode.value
+      ? t("common.targetSelector.chooseOption")
+      : t("common.targetSelector.chooseTarget")),
 );
 const searchLabel = computed(
-  () => props.searchLabel ?? (isOptionsMode.value ? "Search options" : "Search targets"),
+  () =>
+    props.searchLabel ??
+    (isOptionsMode.value
+      ? t("common.targetSelector.searchOptions")
+      : t("common.targetSelector.searchTargets")),
 );
 const listboxLabel = computed(
-  () => props.listboxLabel ?? (isOptionsMode.value ? "Options" : "Targets"),
+  () =>
+    props.listboxLabel ??
+    (isOptionsMode.value ? t("common.targetSelector.options") : t("common.targetSelector.targets")),
 );
 const emptyLabel = computed(
   () =>
-    props.emptyLabel ?? (isOptionsMode.value ? "No options available." : "No targets available."),
+    props.emptyLabel ??
+    (isOptionsMode.value
+      ? t("common.targetSelector.emptyOptions")
+      : t("common.targetSelector.emptyTargets")),
 );
 const noResultsLabel = computed(
   () =>
-    props.noResultsLabel ?? (isOptionsMode.value ? "No matching options." : "No matching targets."),
+    props.noResultsLabel ??
+    (isOptionsMode.value
+      ? t("common.targetSelector.noResultsOptions")
+      : t("common.targetSelector.noResultsTargets")),
 );
 const loadingLabel = computed(() =>
-  isOptionsMode.value ? "Loading options…" : "Loading targets…",
+  isOptionsMode.value
+    ? t("common.targetSelector.loadingOptions")
+    : t("common.targetSelector.loadingTargets"),
 );
 
 function targetIcon(target: Target): string {
@@ -182,14 +203,15 @@ const triggerIcon = computed<string | null>(() => {
 
 function globalOption(): ResolvedOption {
   const target: Target = { kind: "global" };
+  const label = t("common.targetSelector.global");
   return {
     key: targetKey(target),
     value: targetKey(target),
     target,
-    label: "Global",
+    label,
     subtitle: null,
     icon: "globe",
-    search: "global",
+    search: `global ${label}`.toLowerCase(),
     current: sameTarget(target, currentTarget.value),
     disabled: false,
     indented: false,
@@ -230,7 +252,7 @@ function projectOption(project: TargetProjectProps): ResolvedOption {
 
 function appOption(app: TargetAppProps, subtitle: string | null): ResolvedOption {
   const target: Target = { kind: "app", projectId: app.projectId, appKey: app.appKey };
-  const label = app.master ? "Master" : app.appKey;
+  const label = app.master ? t("common.shell.master") : app.appKey;
   return {
     key: targetKey(target),
     value: targetKey(target),
@@ -253,14 +275,15 @@ function masterOption(app: TargetAppProps): ResolvedOption {
     appKey: app.appKey,
     master: true,
   };
+  const label = t("common.shell.master");
   return {
     key: targetKey(target),
     value: targetKey(target),
     target,
-    label: "Master",
+    label,
     subtitle: null,
     icon: "dashboard",
-    search: `master ${app.projectName} ${app.appKey}`.toLowerCase(),
+    search: `master ${label} ${app.projectName} ${app.appKey}`.toLowerCase(),
     current: sameTarget(target, currentTarget.value),
     disabled: false,
     indented: false,
@@ -319,7 +342,7 @@ const baseSections = computed<readonly BaseSection[]>(() => {
       }
     }
     if (options.length > 0) {
-      sections.push({ heading: "Projects", options });
+      sections.push({ heading: t("route.projects.label"), options });
     }
     return sections;
   }
@@ -339,7 +362,10 @@ const baseSections = computed<readonly BaseSection[]>(() => {
           sections.push({ heading: null, options: [masterOption(master)] });
         }
       } else if (config.root === "all") {
-        sections.push({ heading: null, options: [allOption("All applications")] });
+        sections.push({
+          heading: null,
+          options: [allOption(t("common.targetSelector.allApplications"))],
+        });
       }
     }
 
@@ -365,10 +391,12 @@ const baseSections = computed<readonly BaseSection[]>(() => {
     return sections;
   }
 
-  const sections: BaseSection[] = [{ heading: null, options: [allOption("All projects")] }];
+  const sections: BaseSection[] = [
+    { heading: null, options: [allOption(t("common.shell.allProjects"))] },
+  ];
   if (projects.value.length > 0) {
     sections.push({
-      heading: "Projects",
+      heading: t("route.projects.label"),
       options: projects.value.map((project) => projectOption(project)),
     });
   }
@@ -646,7 +674,7 @@ watch(allOptions, () => {
 
       <p v-if="currentMissing" class="target-current" data-target-current-missing>
         <AppIcon name="alert-triangle" />
-        Current target is not in the catalog
+        {{ t("common.targetSelector.currentMissing") }}
       </p>
 
       <p v-if="loading === true" class="target-empty" role="status" aria-live="polite">
@@ -658,7 +686,7 @@ watch(allOptions, () => {
         <p class="target-empty__message">{{ error }}</p>
         <button class="btn btn-secondary btn-sm" type="button" @click="retry">
           <AppIcon name="refresh" />
-          Retry
+          {{ t("common.retry") }}
         </button>
       </div>
 

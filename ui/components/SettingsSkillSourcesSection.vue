@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import { absoluteTime, timeAgo } from "../format.js";
+import { currentUiLocale } from "../i18n/index.js";
 import type {
   CheckResult,
   SkillSourceAction,
@@ -24,6 +26,7 @@ import StatusPill from "./StatusPill.vue";
 const props = withDefaults(defineProps<{ showIntro?: boolean }>(), { showIntro: true });
 const queryClient = useQueryClient();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 const query = useQuery<SkillSourcesResponse>({
   queryKey: ["skill-sources"],
@@ -39,7 +42,7 @@ const failure = computed(() => {
   const error = query.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load skill sources.";
+    : t("settings.skillSources.loadError");
 });
 
 const busy = ref<string | null>(null);
@@ -60,26 +63,56 @@ const drawerOpen = computed(() => drawerSource.value !== null);
 
 function statusPill(value: SkillSourceView): PillSpec {
   if (localSyncing.value.has(value.id) || value.state === "syncing") {
-    return { variant: "status", dataState: "in_progress", icon: "loader", label: "Syncing" };
+    return {
+      variant: "status",
+      dataState: "in_progress",
+      icon: "loader",
+      label: t("settings.skillSources.pillSyncing"),
+    };
   }
   switch (value.state) {
     case "never_synced":
-      return { variant: "status", dataState: "queued", icon: "clock", label: "Never synced" };
+      return {
+        variant: "status",
+        dataState: "queued",
+        icon: "clock",
+        label: t("settings.skillSources.pillNeverSynced"),
+      };
     case "ready":
-      return { variant: "status", dataState: "delivered", icon: "check", label: "Ready" };
+      return {
+        variant: "status",
+        dataState: "delivered",
+        icon: "check",
+        label: t("settings.skillSources.pillReady"),
+      };
     case "degraded":
       return {
         variant: "status",
         dataState: "awaiting_approval",
         icon: "alert-triangle",
-        label: "Degraded",
+        label: t("settings.skillSources.pillDegraded"),
       };
     case "error":
-      return { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Error" };
+      return {
+        variant: "status",
+        dataState: "failed",
+        icon: "alert-triangle",
+        label: t("settings.skillSources.pillError"),
+      };
     case "disabled":
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Disabled" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.skillSources.pillDisabled"),
+      };
     default:
-      return { variant: "status", dataState: "queued", icon: "clock", label: "Unknown" };
+      return {
+        variant: "status",
+        dataState: "queued",
+        icon: "clock",
+        label: t("settings.skillSources.pillUnknown"),
+      };
   }
 }
 
@@ -91,44 +124,59 @@ interface PrimaryAction {
 
 function primaryAction(value: SkillSourceView): PrimaryAction {
   if (localSyncing.value.has(value.id) || value.state === "syncing") {
-    return { label: "Sync now", kind: "sync", disabled: true };
+    return { label: t("settings.skillSources.actionSyncNow"), kind: "sync", disabled: true };
   }
   if (value.state === "error") {
-    return { label: "Retry sync", kind: "sync", disabled: false };
+    return { label: t("settings.skillSources.actionRetrySync"), kind: "sync", disabled: false };
   }
   if (value.state === "disabled") {
-    return { label: "Enable", kind: "enable", disabled: false };
+    return { label: t("settings.skillSources.actionEnable"), kind: "enable", disabled: false };
   }
   if (unverified.value.has(value.id)) {
-    return { label: "Sync now", kind: "sync", disabled: false };
+    return { label: t("settings.skillSources.actionSyncNow"), kind: "sync", disabled: false };
   }
   if (value.state === "degraded") {
-    return { label: "Review skills", kind: "review", disabled: false };
+    return {
+      label: t("settings.skillSources.actionReviewSkills"),
+      kind: "review",
+      disabled: false,
+    };
   }
   if (value.mode === "pinned" && value.state === "ready") {
-    return { label: "Unpin", kind: "unpin", disabled: false };
+    return { label: t("settings.skillSources.actionUnpin"), kind: "unpin", disabled: false };
   }
-  return { label: "Sync now", kind: "sync", disabled: false };
+  return { label: t("settings.skillSources.actionSyncNow"), kind: "sync", disabled: false };
+}
+
+function formatInteger(value: number): string {
+  return new Intl.NumberFormat(currentUiLocale()).format(value);
+}
+
+function formatDecimal(value: number): string {
+  return new Intl.NumberFormat(currentUiLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(value);
 }
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${formatInteger(bytes)} ${t("settings.units.byte")}`;
   }
   if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${formatDecimal(bytes / 1024)} ${t("settings.units.kb")}`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${formatDecimal(bytes / (1024 * 1024))} ${t("settings.units.mb")}`;
 }
 
 function formatInterval(seconds: number): string {
   if (seconds % 3600 === 0) {
-    return `${seconds / 3600}h`;
+    return `${formatInteger(seconds / 3600)}${t("settings.units.hourShort")}`;
   }
   if (seconds % 60 === 0) {
-    return `${seconds / 60}m`;
+    return `${formatInteger(seconds / 60)}${t("settings.units.minuteShort")}`;
   }
-  return `${seconds}s`;
+  return `${formatInteger(seconds)}${t("settings.units.secondShort")}`;
 }
 
 function hostOf(endpoint: string): string {
@@ -218,11 +266,15 @@ function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
 
 function syncToast(result: SyncResult): string {
   if (!result.changed) {
-    return "Already up to date";
+    return t("settings.skillSources.syncUpToDate");
   }
   return result.state === "degraded"
-    ? "Synced with warnings."
-    : `Synced ${result.skillCount} skills · ${formatBytes(result.totalBytes)}`;
+    ? t("settings.skillSources.syncWarnings")
+    : t(
+        "settings.skillSources.syncDone",
+        { count: result.skillCount, size: formatBytes(result.totalBytes) },
+        result.skillCount,
+      );
 }
 
 async function syncSource(value: SkillSourceView, force = false): Promise<void> {
@@ -251,11 +303,11 @@ async function syncSource(value: SkillSourceView, force = false): Promise<void> 
     if (error instanceof SyncTimeoutError) {
       await query.refetch().catch(() => undefined);
       await invalidateSource(value.id).catch(() => undefined);
-      const message = "Sync is taking longer than expected. The source state was refreshed.";
+      const message = t("settings.skillSources.syncTimeout");
       liveMessage.value = message;
       toasts.push(message, "error");
     } else {
-      const message = failureMessage(error, "Could not sync the source.");
+      const message = failureMessage(error, t("settings.skillSources.syncError"));
       liveMessage.value = message;
       toasts.push(message, "error");
       await invalidateSource(value.id).catch(() => undefined);
@@ -278,11 +330,11 @@ async function checkSource(value: SkillSourceView): Promise<void> {
     );
     checkResults.value = { ...checkResults.value, [value.id]: response.result };
     liveMessage.value = response.result.changed
-      ? `Update available · ${response.result.revision}`
-      : `Up to date · ${response.result.revision}`;
+      ? t("settings.skillSources.checkUpdateAvailable", { revision: response.result.revision })
+      : t("settings.skillSources.checkUpToDate", { revision: response.result.revision });
     await invalidateSource(value.id);
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not check for updates."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.checkError")), "error");
   } finally {
     busy.value = null;
   }
@@ -299,14 +351,12 @@ async function pinSource(value: SkillSourceView): Promise<void> {
       json: {},
     });
     const message =
-      action === "pin"
-        ? "Source pinned. Scheduled sync will check but will not publish changes."
-        : "Source unpinned. The next sync will publish changes.";
+      action === "pin" ? t("settings.skillSources.pinDone") : t("settings.skillSources.unpinDone");
     liveMessage.value = message;
     toasts.push(message, "success");
     await invalidateSource(value.id);
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not change the source pin."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.pinError")), "error");
   } finally {
     busy.value = null;
   }
@@ -319,10 +369,10 @@ async function enableSource(value: SkillSourceView): Promise<void> {
   busy.value = `enable:${value.id}`;
   try {
     await apiMutation("/api/skill-sources", { json: { action: "enable", id: value.id } });
-    liveMessage.value = "Source enabled. Syncing...";
+    liveMessage.value = t("settings.skillSources.enablePending");
     toasts.push(liveMessage.value, "success");
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not enable the source."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.enableError")), "error");
     busy.value = null;
     return;
   }
@@ -340,11 +390,11 @@ async function confirmDisable(): Promise<void> {
   try {
     await apiMutation("/api/skill-sources", { json: { action: "disable", id: value.id } });
     disableTarget.value = null;
-    liveMessage.value = "Source disabled.";
+    liveMessage.value = t("settings.skillSources.disableDone");
     toasts.push(liveMessage.value, "success");
     await invalidateSource(value.id);
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not disable the source."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.disableError")), "error");
   } finally {
     busy.value = null;
   }
@@ -373,10 +423,10 @@ async function createSource(payload: SkillSourceDialogPayload): Promise<void> {
     });
     created = response.source;
     editorOpen.value = false;
-    toasts.push("Source added. Syncing...", "success");
+    toasts.push(t("settings.skillSources.createPending"), "success");
     await invalidateSource(created.id);
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not add the source."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.createError")), "error");
   } finally {
     busy.value = null;
   }
@@ -411,10 +461,10 @@ async function updateSource(payload: SkillSourceDialogPayload): Promise<void> {
       markUnverified(value.id, true);
     }
     editorOpen.value = false;
-    toasts.push("Source updated.", "success");
+    toasts.push(t("settings.skillSources.updateDone"), "success");
     await invalidateSource(value.id);
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not update the source."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.updateError")), "error");
   } finally {
     busy.value = null;
   }
@@ -431,17 +481,17 @@ async function submitToken(token: string): Promise<void> {
       await apiMutation(`/api/skill-sources/${encodeURIComponent(target.source.id)}/secret`, {
         json: { token },
       });
-      toasts.push("Token replaced.", "success");
+      toasts.push(t("settings.skillSources.tokenReplaced"), "success");
     } else {
       await apiMutation(`/api/skill-sources/${encodeURIComponent(target.source.id)}/secret/clear`, {
         json: {},
       });
-      toasts.push("Token cleared.", "success");
+      toasts.push(t("settings.skillSources.tokenCleared"), "success");
     }
     tokenTarget.value = null;
     await invalidateSource(target.source.id);
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not update the token."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.tokenError")), "error");
   } finally {
     busy.value = null;
   }
@@ -463,10 +513,10 @@ async function confirmDelete(): Promise<void> {
     }
     queryClient.removeQueries({ queryKey: ["skill-source-skills", value.id] });
     invalidateSkills();
-    toasts.push("Source deleted.", "success");
+    toasts.push(t("settings.skillSources.deleteDone"), "success");
     await invalidateSource(null);
   } catch (error) {
-    toasts.push(failureMessage(error, "Could not delete the source."), "error");
+    toasts.push(failureMessage(error, t("settings.skillSources.deleteError")), "error");
   } finally {
     busy.value = null;
   }
@@ -582,12 +632,9 @@ watch(forceTarget, (value) => {
       class="skill-sources__toolbar"
       :class="{ 'skill-sources__toolbar--actions': !props.showIntro }"
     >
-      <p v-if="props.showIntro" class="hint">
-        Connect a skills-hub to bring external skills into every application. Local skills always
-        win.
-      </p>
+      <p v-if="props.showIntro" class="hint">{{ t("settings.skillSources.intro") }}</p>
       <button class="btn btn-primary btn-sm" type="button" @click="openEditor(null)">
-        <AppIcon name="plus" />Add source
+        <AppIcon name="plus" />{{ t("settings.skillSources.addSource") }}
       </button>
     </div>
 
@@ -601,10 +648,10 @@ watch(forceTarget, (value) => {
     <div v-else-if="failed && sources.length === 0" class="error-state" role="alert">
       <span class="error-state__mark"><AppIcon name="alert-triangle" /></span>
       <div>
-        <h3 class="error-state__title">Skill sources could not be loaded</h3>
+        <h3 class="error-state__title">{{ t("settings.skillSources.loadFailed") }}</h3>
         <p class="error-state__body">{{ failure }}</p>
         <button class="btn btn-secondary btn-sm" type="button" @click="query.refetch()">
-          <AppIcon name="refresh" />Retry
+          <AppIcon name="refresh" />{{ t("settings.skillSources.retry") }}
         </button>
       </div>
     </div>
@@ -613,23 +660,20 @@ watch(forceTarget, (value) => {
       <div v-if="failed" class="error-state" role="alert">
         <span class="error-state__mark"><AppIcon name="alert-triangle" /></span>
         <div>
-          <h3 class="error-state__title">Could not refresh skill sources</h3>
+          <h3 class="error-state__title">{{ t("settings.skillSources.refreshFailed") }}</h3>
           <p class="error-state__body">{{ failure }}</p>
           <button class="btn btn-secondary btn-sm" type="button" @click="query.refetch()">
-            <AppIcon name="refresh" />Retry
+            <AppIcon name="refresh" />{{ t("settings.skillSources.retry") }}
           </button>
         </div>
       </div>
 
       <div v-if="sources.length === 0" class="empty-state">
         <div class="empty-state__icon"><AppIcon name="layers" /></div>
-        <h3 class="empty-state__title">No skill sources</h3>
-        <p class="empty-state__body">
-          Connect a skills-hub to bring external skills into every application. Local skills always
-          win.
-        </p>
+        <h3 class="empty-state__title">{{ t("settings.skillSources.empty") }}</h3>
+        <p class="empty-state__body">{{ t("settings.skillSources.intro") }}</p>
         <button class="btn btn-primary btn-sm" type="button" @click="openEditor(null)">
-          <AppIcon name="plus" />Add source
+          <AppIcon name="plus" />{{ t("settings.skillSources.addSource") }}
         </button>
       </div>
 
@@ -637,31 +681,33 @@ watch(forceTarget, (value) => {
         <table class="table table--stack skill-source-table">
           <thead>
             <tr>
-              <th scope="col">Status</th>
-              <th scope="col">Source</th>
-              <th scope="col">Sync</th>
-              <th scope="col">Revision</th>
-              <th scope="col">Skills</th>
-              <th scope="col"><span class="sr-only">Actions</span></th>
+              <th scope="col">{{ t("settings.skillSources.columnStatus") }}</th>
+              <th scope="col">{{ t("settings.skillSources.columnSource") }}</th>
+              <th scope="col">{{ t("settings.skillSources.columnSync") }}</th>
+              <th scope="col">{{ t("settings.skillSources.columnRevision") }}</th>
+              <th scope="col">{{ t("settings.skillSources.columnSkills") }}</th>
+              <th scope="col">
+                <span class="sr-only">{{ t("settings.skillSources.columnActions") }}</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="source in sources" :key="source.id" :data-skill-source="source.slug">
-              <td data-label="Status">
+              <td :data-label="t('settings.skillSources.columnStatus')">
                 <span class="skill-source-status">
                   <StatusPill :pill="statusPill(source)" />
                   <span v-if="source.stale" class="badge badge-warning">
-                    <AppIcon name="hourglass" />Stale
+                    <AppIcon name="hourglass" />{{ t("settings.skillSources.stale") }}
                   </span>
                   <span v-if="source.mode === 'pinned'" class="badge">
-                    <AppIcon name="lock" />Pinned
+                    <AppIcon name="lock" />{{ t("settings.skillSources.pinned") }}
                   </span>
                   <span v-if="unverified.has(source.id)" class="badge badge-warning">
-                    Not verified since change
+                    {{ t("settings.skillSources.unverified") }}
                   </span>
                 </span>
               </td>
-              <td class="table__primary" data-label="Source">
+              <td class="table__primary" :data-label="t('settings.skillSources.columnSource')">
                 <button
                   class="link-button skill-source-name"
                   type="button"
@@ -682,7 +728,8 @@ watch(forceTarget, (value) => {
                   role="status"
                 >
                   <template v-if="checkedResult(source)?.changed">
-                    Update available ·
+                    {{ t("settings.skillSources.checkUpdateLabel") }}
+                    ·
                     <span class="mono">{{ checkedResult(source)?.revision }}</span>
                     <button
                       class="btn btn-secondary btn-xs"
@@ -690,16 +737,20 @@ watch(forceTarget, (value) => {
                       :disabled="busy !== null"
                       @click="syncSource(source)"
                     >
-                      Sync now
+                      {{ t("settings.skillSources.actionSyncNow") }}
                     </button>
                   </template>
                   <template v-else>
-                    Up to date · <span class="mono">{{ checkedResult(source)?.revision }}</span>
+                    {{ t("settings.skillSources.checkUpToDateLabel") }}
+                    ·
+                    <span class="mono">{{ checkedResult(source)?.revision }}</span>
                   </template>
                 </p>
               </td>
-              <td data-label="Sync">
-                <span v-if="source.lastSuccessAt === null" class="hint">Never synced</span>
+              <td :data-label="t('settings.skillSources.columnSync')">
+                <span v-if="source.lastSuccessAt === null" class="hint">
+                  {{ t("settings.skillSources.neverSynced") }}
+                </span>
                 <time
                   v-else
                   :datetime="source.lastSuccessAt"
@@ -710,13 +761,13 @@ watch(forceTarget, (value) => {
                 </time>
                 <span class="hint"> · {{ formatInterval(source.syncIntervalSec) }}</span>
               </td>
-              <td data-label="Revision">
+              <td :data-label="t('settings.skillSources.columnRevision')">
                 <span class="cluster">
                   <span class="mono">{{ shortRevision(source.revision) }}</span>
                   <AppIcon v-if="source.mode === 'pinned'" name="lock" />
                 </span>
               </td>
-              <td data-label="Skills">
+              <td :data-label="t('settings.skillSources.columnSkills')">
                 <span class="mono"
                   >{{ source.skillCount }}
                   · {{ formatBytes(source.totalBytes) }}</span
@@ -733,11 +784,12 @@ watch(forceTarget, (value) => {
                     <AppIcon name="refresh" />{{ primaryAction(source).label }}
                   </button>
                   <button class="btn btn-ghost btn-sm" type="button" @click="openDrawer(source)">
-                    View skills
+                    {{ t("settings.skillSources.actionViewSkills") }}
                   </button>
                   <details class="disclosure skill-source-menu">
                     <summary class="btn btn-ghost btn-sm skill-source-menu__summary">
-                      Actions<AppIcon name="chevron-down" class-name="disclosure__chevron" />
+                      {{ t("settings.skillSources.columnActions")
+                      }}<AppIcon name="chevron-down" class-name="disclosure__chevron" />
                     </summary>
                     <div class="skill-source-menu__panel">
                       <button
@@ -746,7 +798,7 @@ watch(forceTarget, (value) => {
                         :disabled="busy !== null"
                         @click="checkSource(source)"
                       >
-                        Check for updates
+                        {{ t("settings.skillSources.actionCheckUpdates") }}
                       </button>
                       <button
                         v-if="source.activeSnapshotId !== null"
@@ -755,7 +807,11 @@ watch(forceTarget, (value) => {
                         :disabled="busy !== null"
                         @click="pinSource(source)"
                       >
-                        {{ source.mode === "pinned" ? "Unpin" : "Pin" }}
+                        {{
+                          source.mode === "pinned"
+                            ? t("settings.skillSources.actionUnpin")
+                            : t("settings.skillSources.actionPin")
+                        }}
                       </button>
                       <button
                         class="skill-source-menu__item"
@@ -763,7 +819,11 @@ watch(forceTarget, (value) => {
                         :disabled="busy !== null"
                         @click="source.enabled ? (disableTarget = source) : enableSource(source)"
                       >
-                        {{ source.enabled ? "Disable" : "Enable" }}
+                        {{
+                          source.enabled
+                            ? t("settings.skillSources.actionDisable")
+                            : t("settings.skillSources.actionEnable")
+                        }}
                       </button>
                       <button
                         class="skill-source-menu__item"
@@ -771,7 +831,7 @@ watch(forceTarget, (value) => {
                         :disabled="busy !== null"
                         @click="openEditor(source)"
                       >
-                        Edit
+                        {{ t("settings.skillSources.actionEdit") }}
                       </button>
                       <button
                         v-if="source.lastErrorCode === 'deletion_guard'"
@@ -780,7 +840,7 @@ watch(forceTarget, (value) => {
                         :disabled="busy !== null"
                         @click="forceTarget = source"
                       >
-                        Force sync
+                        {{ t("settings.skillSources.actionForceSync") }}
                       </button>
                       <div class="skill-source-menu__rule"></div>
                       <button
@@ -789,7 +849,7 @@ watch(forceTarget, (value) => {
                         :disabled="busy !== null"
                         @click="deleteTarget = source"
                       >
-                        Delete
+                        {{ t("settings.skillSources.actionDelete") }}
                       </button>
                     </div>
                   </details>
@@ -846,16 +906,15 @@ watch(forceTarget, (value) => {
       <div class="dialog__frame">
         <form class="dialog__form" @submit.prevent="confirmDisable">
           <div class="dialog__head">
-            <h2 class="dialog__title" id="skill-source-disable-title">Disable source?</h2>
+            <h2 class="dialog__title" id="skill-source-disable-title">
+              {{ t("settings.skillSources.disableTitle") }}
+            </h2>
             <p v-if="disableTarget !== null" class="dialog__meta mono">{{ disableTarget.name }}</p>
           </div>
           <div class="dialog__body">
-            <p>
-              Scheduled sync stops and its skills stop resolving for new launches. The cached
-              snapshot is retained until cleanup; re-enabling will sync again.
-            </p>
+            <p>{{ t("settings.skillSources.disableBody") }}</p>
             <p v-if="disableTarget?.mode === 'pinned'" class="hint">
-              Pinning is reset to tracking mode. Re-enabling will sync and may publish changes.
+              {{ t("settings.skillSources.disablePinnedNote") }}
             </p>
           </div>
           <div class="dialog__foot">
@@ -865,9 +924,11 @@ watch(forceTarget, (value) => {
               :disabled="busy !== null"
               @click="disableTarget = null"
             >
-              Cancel
+              {{ t("settings.skillSources.cancel") }}
             </button>
-            <button class="btn btn-danger" type="submit" :disabled="busy !== null">Disable</button>
+            <button class="btn btn-danger" type="submit" :disabled="busy !== null">
+              {{ t("settings.skillSources.actionDisable") }}
+            </button>
           </div>
         </form>
       </div>
@@ -882,14 +943,13 @@ watch(forceTarget, (value) => {
       <div class="dialog__frame">
         <form class="dialog__form" @submit.prevent="confirmForceSync">
           <div class="dialog__head">
-            <h2 class="dialog__title" id="skill-source-force-title">Force sync?</h2>
+            <h2 class="dialog__title" id="skill-source-force-title">
+              {{ t("settings.skillSources.forceTitle") }}
+            </h2>
             <p v-if="forceTarget !== null" class="dialog__meta mono">{{ forceTarget.name }}</p>
           </div>
           <div class="dialog__body">
-            <p>
-              The last sync was blocked by the deletion guard. A forced sync bypasses that guard and
-              may publish a snapshot while a cleanup is pending.
-            </p>
+            <p>{{ t("settings.skillSources.forceBody") }}</p>
           </div>
           <div class="dialog__foot">
             <button
@@ -898,10 +958,10 @@ watch(forceTarget, (value) => {
               :disabled="busy !== null"
               @click="forceTarget = null"
             >
-              Cancel
+              {{ t("settings.skillSources.cancel") }}
             </button>
             <button class="btn btn-danger" type="submit" :disabled="busy !== null">
-              Force sync
+              {{ t("settings.skillSources.actionForceSync") }}
             </button>
           </div>
         </form>

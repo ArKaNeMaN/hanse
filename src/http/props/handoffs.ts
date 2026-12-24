@@ -10,6 +10,8 @@
  */
 
 import type { Handoff, HandoffReplyState, HandoffState } from "../../coordinator/handoff.js";
+import { t as serverT } from "../../i18n/server.js";
+import type { UiLocale } from "../../shared/i18n/locale.js";
 import type { SiteModel } from "../dashboard.js";
 import { buildProjectHandoffProps, type ProjectHandoffProps } from "./project.js";
 import {
@@ -95,13 +97,20 @@ export interface HandoffsProps {
   readonly emptyState: HandoffsEmptyStateProps | null;
 }
 
-const FILTER_LABELS: ReadonlyArray<{ value: HandoffFilter; label: string }> = [
-  { value: "all", label: "All" },
-  { value: "waiting", label: "Waiting" },
-  { value: "active", label: "Active" },
-  { value: "closed", label: "Closed" },
-  { value: "replies", label: "Replies" },
-  { value: "cross", label: "Cross-project" },
+export interface HandoffsBuildOptions {
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
+}
+
+type Translate = (key: string, params?: Readonly<Record<string, unknown>>) => string;
+
+const FILTER_KEYS: ReadonlyArray<{ value: HandoffFilter; key: string }> = [
+  { value: "all", key: "handoffs.filters.all" },
+  { value: "waiting", key: "handoffs.filters.waiting" },
+  { value: "active", key: "handoffs.filters.active" },
+  { value: "closed", key: "handoffs.filters.closed" },
+  { value: "replies", key: "handoffs.filters.replies" },
+  { value: "cross", key: "handoffs.filters.cross" },
 ];
 
 function filterMatches(filter: HandoffFilter, handoff: Handoff): boolean {
@@ -136,40 +145,41 @@ function emptyStateFor(
   filter: HandoffFilter,
   query: string,
   counts: HandoffCounts,
+  tr: Translate,
 ): HandoffsEmptyStateProps {
   const allEmpty = counts.all === 0;
   const title = allEmpty
-    ? "No handoffs yet"
+    ? tr("handoffs.empty.titles.all")
     : query.length > 0
-      ? "No matching handoffs"
+      ? tr("handoffs.empty.titles.matching")
       : filter === "waiting"
-        ? "No handoffs waiting"
+        ? tr("handoffs.empty.titles.waiting")
         : filter === "active"
-          ? "No active handoffs"
+          ? tr("handoffs.empty.titles.active")
           : filter === "replies"
-            ? "No replies waiting"
+            ? tr("handoffs.empty.titles.replies")
             : filter === "cross"
-              ? "No cross-project handoffs"
-              : "No closed handoffs";
+              ? tr("handoffs.empty.titles.cross")
+              : tr("handoffs.empty.titles.closed");
   const body = allEmpty
-    ? "Handoffs route work between applications. Open a project to create the first one."
+    ? tr("handoffs.empty.bodies.all")
     : query.length > 0
-      ? `Nothing matches “${query}” in this filter.`
+      ? tr("handoffs.empty.bodies.matching", { query })
       : filter === "waiting"
-        ? "Approval requests arrive here when an agent requires a human decision."
+        ? tr("handoffs.empty.bodies.waiting")
         : filter === "active"
-          ? "Queued, dispatching, and in-progress handoffs appear here."
+          ? tr("handoffs.empty.bodies.active")
           : filter === "replies"
-            ? "Sibling replies that need a source session or an operator decision appear here."
+            ? tr("handoffs.empty.bodies.replies")
             : filter === "cross"
-              ? "Handoffs routed to an application in another project appear here."
-              : "Delivered, rejected, failed, expired, and cancelled handoffs appear here.";
+              ? tr("handoffs.empty.bodies.cross")
+              : tr("handoffs.empty.bodies.closed");
   if (allEmpty) {
     return {
       iconName: "branch",
       title,
       body,
-      actionLabel: "Open a project",
+      actionLabel: tr("handoffs.empty.actions.openProject"),
       actionHref: "/projects",
     };
   }
@@ -178,7 +188,7 @@ function emptyStateFor(
       iconName: "search",
       title,
       body,
-      actionLabel: "Clear search",
+      actionLabel: tr("handoffs.empty.actions.clearSearch"),
       actionHref: filterHref(filter, ""),
     };
   }
@@ -186,28 +196,40 @@ function emptyStateFor(
     iconName: "search",
     title,
     body,
-    actionLabel: "Show all handoffs",
+    actionLabel: tr("handoffs.empty.actions.showAll"),
     actionHref: "/handoffs",
   };
 }
 
-function tableTitleFor(filter: HandoffFilter): string {
+function tableTitleFor(filter: HandoffFilter, tr: Translate): string {
   return filter === "all"
-    ? "All handoffs"
+    ? tr("handoffs.titles.all")
     : filter === "waiting"
-      ? "Waiting for approval"
+      ? tr("handoffs.titles.waiting")
       : filter === "active"
-        ? "Active handoffs"
+        ? tr("handoffs.titles.active")
         : filter === "cross"
-          ? "Cross-project handoffs"
-          : "Closed handoffs";
+          ? tr("handoffs.titles.cross")
+          : tr("handoffs.titles.closed");
 }
 
 export function buildHandoffsProps(
   site: SiteModel,
   filterValue?: string,
   q?: string,
+  optionsOrLocale: HandoffsBuildOptions | UiLocale = {},
+  fallbackLocaleArg?: UiLocale,
 ): HandoffsProps {
+  const options: HandoffsBuildOptions =
+    typeof optionsOrLocale === "string"
+      ? {
+          locale: optionsOrLocale,
+          ...(fallbackLocaleArg === undefined ? {} : { fallbackLocale: fallbackLocaleArg }),
+        }
+      : optionsOrLocale;
+  const locale = options.locale ?? "en";
+  const fallbackLocale = options.fallbackLocale ?? "en";
+  const tr: Translate = (key, params) => serverT(locale, key, params, undefined, fallbackLocale);
   const filter = parseHandoffFilter(filterValue);
   const query = (q ?? "").trim();
   const needle = query.toLowerCase();
@@ -253,9 +275,9 @@ export function buildHandoffsProps(
     };
   });
 
-  const filters = FILTER_LABELS.map(({ value, label }) => ({
+  const filters = FILTER_KEYS.map(({ value, key }) => ({
     value,
-    label,
+    label: tr(key),
     href: filterHref(value, query),
     count: counts[value],
     current: filter === value,
@@ -271,12 +293,12 @@ export function buildHandoffsProps(
       filter,
       query,
       hiddenFilter: filter === "all" ? null : filter,
-      placeholder: "Id, summary, application",
+      placeholder: tr("handoffs.search.placeholder"),
       clearHref: query.length > 0 ? filterHref(filter, "") : null,
     },
     returnTo,
-    tableTitle: tableTitleFor(filter),
+    tableTitle: tableTitleFor(filter, tr),
     rows,
-    emptyState: rows.length === 0 ? emptyStateFor(filter, query, counts) : null,
+    emptyState: rows.length === 0 ? emptyStateFor(filter, query, counts, tr) : null,
   };
 }

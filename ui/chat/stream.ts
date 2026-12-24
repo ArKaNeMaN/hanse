@@ -7,6 +7,7 @@
  * probes, or Pinia state; `useChatStream` drives the page lifecycle.
  */
 
+import { translate } from "../i18n/index.js";
 import type { InboundChatEvent } from "./event-reducer.js";
 
 export type ChatStreamStatusKind = "connecting" | "live" | "reconnecting" | "paused" | "stopped";
@@ -265,8 +266,8 @@ export function createChatStream(options: ChatStreamOptions): ChatStream {
         }
         const message =
           code === "stream_limit"
-            ? "Too many live chat streams for this application. Retry shortly."
-            : "The live stream is rate limited. Retry shortly.";
+            ? translate("chat.stream.limitTooMany")
+            : translate("chat.stream.limitRateLimited");
         setStatus("paused", "stream limit");
         options.onLimit?.(message);
         return;

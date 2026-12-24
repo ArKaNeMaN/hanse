@@ -23,6 +23,7 @@ import {
   gitErrorDetail,
   summaryFromStatus,
 } from "../git-types.js";
+import { translate } from "../i18n/index.js";
 import { useToastStore } from "../stores/toasts.js";
 
 export type GitNoticeTone = "success" | "warning" | "error";
@@ -50,13 +51,9 @@ export interface UseAppGitOptions {
   readonly onChanged?: () => void;
 }
 
-const BUSY_LABEL: Record<GitMutation, string> = {
-  fetch: "Fetching",
-  update: "Updating",
-  push: "Pushing",
-  commit: "Committing",
-  switch: "Switching",
-};
+function busyLabel(action: GitMutation): string {
+  return translate(`app.git.busy.${action}`);
+}
 
 const EMPTY_SUMMARY: AppGitSummaryProps = {
   loaded: false,
@@ -89,17 +86,17 @@ function loadFailure(error: unknown): GitLoadFailure {
   const outside = error instanceof ApiError && error.code === "outside_workspace";
   const locked = error instanceof ApiError && error.code === "git_locked";
   const title = outside
-    ? "Repository path outside the workspace"
+    ? translate("app.git.errors.outside_workspace.title")
     : locked
-      ? "Repository is locked"
-      : "Repository status unavailable";
+      ? translate("app.git.errors.git_locked.title")
+      : translate("app.git.errors.statusUnavailableTitle");
   const message = outside
-    ? "Git actions are blocked because the registered path is outside the coordinator workspace."
+    ? translate("app.git.errors.outside_workspace.message")
     : locked
-      ? "Another git process is using this repository. Wait for it to finish or remove a stale lock."
+      ? translate("app.git.errors.git_locked.message")
       : error instanceof Error && error.message.length > 0
         ? error.message
-        : "The repository status could not be loaded.";
+        : translate("app.git.errors.statusLoadFailed");
   return { title, message, outside, locked };
 }
 
@@ -131,10 +128,16 @@ export function useAppGit(git: Ref<AppGitProps | undefined>, options: UseAppGitO
   const busy = computed(() => busyAction.value !== null);
 
   const refreshedLabel = computed(() => {
-    if (failure.value !== null && gitStatus.value === null) return "Status unavailable";
-    if (gitStatus.value === null || refreshedAt.value === 0) return "Loading status";
+    if (failure.value !== null && gitStatus.value === null) {
+      return translate("app.git.refreshed.unavailable");
+    }
+    if (gitStatus.value === null || refreshedAt.value === 0) {
+      return translate("app.git.refreshed.loading");
+    }
     const minutes = Math.floor((nowTick.value - refreshedAt.value) / 60_000);
-    return minutes < 1 ? "Refreshed just now" : `Refreshed ${minutes}m ago`;
+    return minutes < 1
+      ? translate("app.git.refreshed.justNow")
+      : translate("app.git.refreshed.minutesAgo", { count: minutes });
   });
 
   function applyStatus(next: GitStatus): void {
@@ -168,13 +171,13 @@ export function useAppGit(git: Ref<AppGitProps | undefined>, options: UseAppGitO
     try {
       const data = await apiQuery<GitStatusResponse>(href);
       if (data.status === undefined || typeof data.status.state !== "string") {
-        throw new ApiError("The server returned an unexpected status.", 200, "git_failed");
+        throw new ApiError(translate("app.git.errors.unexpectedStatus"), 200, "git_failed");
       }
       applyStatus(data.status);
-      liveMessage.value = "Repository status loaded.";
+      liveMessage.value = translate("app.git.live.loaded");
     } catch (error) {
       failure.value = loadFailure(error);
-      liveMessage.value = "Repository status could not be loaded.";
+      liveMessage.value = translate("app.git.live.loadFailed");
     } finally {
       loading.value = false;
     }
@@ -192,7 +195,7 @@ export function useAppGit(git: Ref<AppGitProps | undefined>, options: UseAppGitO
     if (action === "commit") {
       commitError.value = null;
     }
-    liveMessage.value = `${BUSY_LABEL[action]}...`;
+    liveMessage.value = translate("app.git.live.busy", { action: busyLabel(action) });
     try {
       const data = await apiMutation<GitActionResult>(`${base}/${gitActionPath(action)}`, {
         json: body,
@@ -213,10 +216,10 @@ export function useAppGit(git: Ref<AppGitProps | undefined>, options: UseAppGitO
         typeof data.warning === "string" && data.warning.length > 0
           ? data.warning
           : fresh === null && data.status === null
-            ? "Action completed; refresh status."
+            ? translate("app.git.notices.refreshStatus")
             : null;
       if (warning !== null) {
-        warn("Action completed", warning);
+        warn(translate("app.git.notices.actionCompletedTitle"), warning);
         liveMessage.value = warning;
       } else {
         const message =
@@ -263,15 +266,15 @@ export function useAppGit(git: Ref<AppGitProps | undefined>, options: UseAppGitO
     const message = raw.trim();
     if (message.length === 0) {
       commitError.value = {
-        title: "Enter a commit message.",
-        message: "A message is required before committing.",
+        title: translate("app.git.commitErrors.emptyTitle"),
+        message: translate("app.git.commitErrors.emptyMessage"),
       };
       return;
     }
     if (hasCommitControl(raw)) {
       commitError.value = {
-        title: "Check the commit message.",
-        message: "Remove control characters before committing.",
+        title: translate("app.git.commitErrors.controlTitle"),
+        message: translate("app.git.commitErrors.controlMessage"),
       };
       return;
     }
@@ -282,7 +285,10 @@ export function useAppGit(git: Ref<AppGitProps | undefined>, options: UseAppGitO
   function requestSwitch(branch: string): void {
     if (busyAction.value !== null) return;
     if (branch.length === 0) {
-      warn("Choose a branch", "Select a local branch to switch to.");
+      warn(
+        translate("app.git.switchErrors.chooseTitle"),
+        translate("app.git.switchErrors.chooseMessage"),
+      );
       return;
     }
     const current = gitStatus.value;
@@ -292,7 +298,10 @@ export function useAppGit(git: Ref<AppGitProps | undefined>, options: UseAppGitO
       current.branch?.detached !== true &&
       current.branch?.name === branch
     ) {
-      warn("Already on this branch", `You are already on ${branch}.`);
+      warn(
+        translate("app.git.switchErrors.sameTitle"),
+        translate("app.git.switchErrors.sameMessage", { branch }),
+      );
       return;
     }
     void runAction("switch", { branch });

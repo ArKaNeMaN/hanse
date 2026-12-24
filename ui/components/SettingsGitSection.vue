@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import type {
   GitAuthKind,
@@ -17,6 +18,7 @@ import StatusPill from "./StatusPill.vue";
 const props = defineProps<{ settings: SettingsProps }>();
 const emit = defineEmits<{ changed: [message: string] }>();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 const busy = ref<string | null>(null);
 const pendingClear = ref<SettingsGitCredentialProps | null>(null);
@@ -31,13 +33,33 @@ const credentials = (): readonly SettingsGitCredentialProps[] => [
 function credentialPill(credential: SettingsGitCredentialProps): PillSpec {
   switch (credential.status.state) {
     case "set":
-      return { variant: "status", dataState: "delivered", icon: "check", label: "Set" };
+      return {
+        variant: "status",
+        dataState: "delivered",
+        icon: "check",
+        label: t("settings.gitSection.pillSet"),
+      };
     case "cleared":
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Cleared" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.gitSection.pillCleared"),
+      };
     case "error":
-      return { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Error" };
+      return {
+        variant: "status",
+        dataState: "failed",
+        icon: "alert-triangle",
+        label: t("settings.gitSection.pillError"),
+      };
     default:
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Missing" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.gitSection.pillMissing"),
+      };
   }
 }
 
@@ -103,11 +125,11 @@ async function save(event: Event, kind: GitAuthKind, action: "set" | "inherit"):
   }
   const value = draft(form, kind);
   if (action === "set" && kind === "ssh" && String(value.privateKey).trim().length === 0) {
-    toasts.push("SSH private key is required.", "error");
+    toasts.push(t("settings.gitSection.privateKeyRequired"), "error");
     return;
   }
   if (action === "set" && kind === "https" && String(value.token).trim().length === 0) {
-    toasts.push("Token is required.", "error");
+    toasts.push(t("settings.gitSection.tokenRequired"), "error");
     return;
   }
   busy.value = `${kind}:${action}`;
@@ -121,9 +143,9 @@ async function save(event: Event, kind: GitAuthKind, action: "set" | "inherit"):
       },
     });
     clearSecretFields(form);
-    emit("changed", "Git credential saved.");
+    emit("changed", t("settings.notices.gitCredentialSaved"));
   } catch (error) {
-    toasts.push(failure(error, "Could not save the git credential."), "error");
+    toasts.push(failure(error, t("settings.gitSection.saveError")), "error");
   } finally {
     busy.value = null;
   }
@@ -140,9 +162,9 @@ async function confirmClear(): Promise<void> {
       json: { ...targetBody(), kind: credential.kind, action: "clear" },
     });
     pendingClear.value = null;
-    emit("changed", "Git credential cleared.");
+    emit("changed", t("settings.notices.gitCredentialCleared"));
   } catch (error) {
-    toasts.push(failure(error, "Could not clear the git credential."), "error");
+    toasts.push(failure(error, t("settings.gitSection.clearError")), "error");
   } finally {
     busy.value = null;
   }
@@ -155,7 +177,7 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
     return;
   }
   if (scope.scope !== "app" || scope.projectId === null || scope.appKey === null) {
-    toasts.push("An application scope is required to test the remote.", "error");
+    toasts.push(t("settings.gitSection.appScopeRequired"), "error");
     return;
   }
   const remote = field(form, "testRemote").trim();
@@ -175,13 +197,13 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
       },
     });
     testResults.value = { ...testResults.value, [credential.kind]: result };
-    toasts.push("Connection authenticated.", "success");
+    toasts.push(t("settings.gitSection.testOk"), "success");
   } catch (error) {
     testErrors.value = {
       ...testErrors.value,
-      [credential.kind]: failure(error, "The remote could not be reached."),
+      [credential.kind]: failure(error, t("settings.gitSection.testError")),
     };
-    toasts.push(failure(error, "The remote could not be reached."), "error");
+    toasts.push(failure(error, t("settings.gitSection.testError")), "error");
   } finally {
     busy.value = null;
   }
@@ -244,12 +266,17 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
             {{ settings.labels.git.key.cleared }}
           </p>
           <p v-else class="hint">{{ settings.labels.git.key.missing }}</p>
-          <p class="hint">Secret: <span class="mono">{{ credential.masked }}</span></p>
+          <p class="hint">
+            {{ t("settings.gitSection.secretLabel") }}
+            <span class="mono">{{ credential.masked }}</span>
+          </p>
 
           <form class="stack--tight" @submit.prevent="save($event, credential.kind, 'set')">
             <template v-if="credential.kind === 'ssh'">
               <div class="field">
-                <label class="label" :for="`git-ssh-private-key`">SSH private key</label>
+                <label class="label" :for="`git-ssh-private-key`">
+                  {{ t("settings.gitSection.privateKeyLabel") }}
+                </label>
                 <textarea
                   id="git-ssh-private-key"
                   class="textarea"
@@ -261,7 +288,9 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
                 ></textarea>
               </div>
               <div class="field">
-                <label class="label" for="git-ssh-known-hosts">known_hosts (optional)</label>
+                <label class="label" for="git-ssh-known-hosts">
+                  {{ t("settings.gitSection.knownHostsLabel") }}
+                </label>
                 <textarea
                   id="git-ssh-known-hosts"
                   class="textarea"
@@ -275,7 +304,9 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
             </template>
             <template v-else>
               <div class="field">
-                <label class="label" for="git-https-hosts">Allowed hosts</label>
+                <label class="label" for="git-https-hosts">
+                  {{ settings.labels.git.key.allowedHosts }}
+                </label>
                 <textarea
                   id="git-https-hosts"
                   class="textarea"
@@ -287,7 +318,9 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
                 ></textarea>
               </div>
               <div class="field">
-                <label class="label" for="git-https-username">Username</label>
+                <label class="label" for="git-https-username">
+                  {{ settings.labels.git.key.username }}
+                </label>
                 <input
                   id="git-https-username"
                   class="input"
@@ -298,7 +331,9 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
                 >
               </div>
               <div class="field">
-                <label class="label" for="git-https-token">Token</label>
+                <label class="label" for="git-https-token">
+                  {{ t("settings.gitSection.tokenLabel") }}
+                </label>
                 <input
                   id="git-https-token"
                   class="input"
@@ -311,7 +346,7 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
             </template>
             <div v-if="credential.allowTest" class="field">
               <label class="label" :for="`git-${credential.kind}-test-remote`">
-                Remote (optional)
+                {{ t("settings.gitSection.remoteLabel") }}
               </label>
               <input
                 :id="`git-${credential.kind}-test-remote`"
@@ -320,7 +355,7 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
                 type="text"
                 autocomplete="off"
                 spellcheck="false"
-                placeholder="Defaults to origin"
+                :placeholder="t('settings.gitSection.remotePlaceholder')"
               >
             </div>
 
@@ -370,13 +405,25 @@ async function test(event: Event, credential: SettingsGitCredentialProps): Promi
             aria-live="polite"
           >
             <p class="small">
-              Connected:
-              {{ testResults[credential.kind]?.refs ?? 0 }} refs
+              {{ t("settings.gitSection.testConnected") }}
+              {{
+                t(
+                  "settings.gitSection.testRefs",
+                  { count: testResults[credential.kind]?.refs ?? 0 },
+                  testResults[credential.kind]?.refs ?? 0,
+                )
+              }}
               <span v-if="testResults[credential.kind]?.remote">
-                from {{ testResults[credential.kind]?.remote }}
+                {{
+                  t("settings.gitSection.testFrom", {
+                    remote: testResults[credential.kind]?.remote,
+                  })
+                }}
               </span>
               <span v-if="testResults[credential.kind]?.head">
-                HEAD {{ testResults[credential.kind]?.head }}
+                {{
+                  t("settings.gitSection.testHead", { head: testResults[credential.kind]?.head })
+                }}
               </span>
             </p>
             <ul v-if="(testResults[credential.kind]?.warnings ?? []).length > 0" class="small">

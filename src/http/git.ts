@@ -4,6 +4,7 @@ import { validateGitTestRequest } from "../git/request.js";
 import { GitError, type GitErrorCode } from "../git/service.js";
 import { appDir, findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
+import { httpLocale, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 type GitAction = "status" | "fetch" | "update" | "push" | "commit" | "switch" | "test";
@@ -154,33 +155,34 @@ function errorResponse(error: GitError, action: GitAction): HttpResponse {
   return json(errorStatus(error.code, action), { error: error.message, code: error.code });
 }
 
-function failed(action: GitAction, error: unknown): HttpResponse {
+function failed(action: GitAction, error: unknown, tr: ServerTranslator): HttpResponse {
   if (error instanceof GitError) {
     return errorResponse(error, action);
   }
-  return json(500, { error: "git operation failed", code: "git_failed" });
+  return json(500, { error: tr("errors.git.operationFailed"), code: "git_failed" });
 }
 
-function methodNotAllowed(): HttpResponse {
-  return json(405, { error: "method not allowed", code: "method_not_allowed" });
+function methodNotAllowed(tr: ServerTranslator): HttpResponse {
+  return json(405, { error: tr("errors.api.methodNotAllowed"), code: "method_not_allowed" });
 }
 
 /** Human-only JSON API for one application repository. */
 export async function handleGit(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const { tr } = httpLocale(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required", code: "unauthorized" });
+    return json(401, { error: tr("errors.api.signInRequired"), code: "unauthorized" });
   }
   if (principal.kind !== "human") {
     return json(403, {
-      error: "only a human operator may use git actions",
+      error: tr("errors.git.humanOnly"),
       code: "forbidden",
     });
   }
 
   const match = GIT_PATH.exec(request.path);
   if (match === null) {
-    return json(404, { error: "not found", code: "not_found" });
+    return json(404, { error: tr("errors.api.notFound"), code: "not_found" });
   }
   const projectId = safeDecode(match[1] ?? "");
   const appKey = safeDecode(match[2] ?? "");
@@ -188,7 +190,7 @@ export async function handleGit(deps: HttpDeps, request: HttpRequest): Promise<H
 
   const found = findApp(deps, projectId, appKey);
   if (found === undefined) {
-    return json(404, { error: "not found", code: "not_found" });
+    return json(404, { error: tr("errors.api.notFound"), code: "not_found" });
   }
   let folder: string;
   try {
@@ -202,17 +204,17 @@ export async function handleGit(deps: HttpDeps, request: HttpRequest): Promise<H
 
   if (subpath === "test") {
     if (request.method !== "POST") {
-      return methodNotAllowed();
+      return methodNotAllowed(tr);
     }
     if (!isJsonContentType(request.headers["content-type"])) {
       return json(400, {
-        error: "content-type must be application/json",
+        error: tr("errors.git.contentTypeJson"),
         code: "invalid_input",
       });
     }
     const body = parseJsonBody(request.body);
     if (body === undefined) {
-      return json(400, { error: "invalid JSON body", code: "invalid_input" });
+      return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_input" });
     }
     try {
       const testRequest = await validateGitTestRequest(
@@ -238,45 +240,42 @@ export async function handleGit(deps: HttpDeps, request: HttpRequest): Promise<H
         found.app.id,
       );
       if (deps.runner === undefined) {
-        throw new GitError(
-          "runner_required",
-          "Test connection requires the runner; configure HANSE_RUNNER_URL.",
-        );
+        throw new GitError("runner_required", tr("errors.git.runnerRequired"));
       }
       return json(200, await deps.git.testConnection(resolved, testRequest));
     } catch (error) {
-      return failed("test", error);
+      return failed("test", error, tr);
     }
   }
 
   if (subpath === "status") {
     if (request.method !== "GET") {
-      return methodNotAllowed();
+      return methodNotAllowed(tr);
     }
     try {
       const status = await deps.git.statusFor(found.project.rootPath, folder, found.app.id);
       return json(200, { status });
     } catch (error) {
-      return failed("status", error);
+      return failed("status", error, tr);
     }
   }
 
   const action = mutationFor(subpath);
   if (action === undefined) {
-    return json(404, { error: "not found", code: "not_found" });
+    return json(404, { error: tr("errors.api.notFound"), code: "not_found" });
   }
   if (request.method !== "POST") {
-    return methodNotAllowed();
+    return methodNotAllowed(tr);
   }
   if (!isJsonContentType(request.headers["content-type"])) {
     return json(400, {
-      error: "content-type must be application/json",
+      error: tr("errors.git.contentTypeJson"),
       code: "invalid_input",
     });
   }
   const body = parseJsonBody(request.body);
   if (body === undefined) {
-    return json(400, { error: "invalid JSON body", code: "invalid_input" });
+    return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_input" });
   }
 
   try {
@@ -292,15 +291,15 @@ export async function handleGit(deps: HttpDeps, request: HttpRequest): Promise<H
     }
     if (action === "commit") {
       if (typeof body.message !== "string") {
-        return json(400, { error: "message is required", code: "invalid_input" });
+        return json(400, { error: tr("errors.git.messageRequired"), code: "invalid_input" });
       }
       return json(200, await deps.git.commitAll(resolved, body.message));
     }
     if (typeof body.branch !== "string") {
-      return json(400, { error: "branch is required", code: "invalid_input" });
+      return json(400, { error: tr("errors.git.branchRequired"), code: "invalid_input" });
     }
     return json(200, await deps.git.switchBranch(resolved, body.branch));
   } catch (error) {
-    return failed(action, error);
+    return failed(action, error, tr);
   }
 }

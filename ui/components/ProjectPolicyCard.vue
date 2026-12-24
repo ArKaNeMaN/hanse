@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import type { HandoffDispatchMode, HandoffReplyMode, ProjectPolicy } from "../project-types.js";
 import type { SelectorOption } from "../selector-types.js";
@@ -13,6 +14,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ changed: [] }>();
 
+const { t } = useI18n({ useScope: "global" });
 const toasts = useToastStore();
 const fromKey = ref("*");
 const toKey = ref("*");
@@ -21,14 +23,18 @@ const replyMode = ref<HandoffReplyMode>("auto");
 const busy = ref(false);
 
 const base = computed(() => `/api/projects/${encodeURIComponent(props.projectId)}/handoff-policy`);
-const label = (value: string): string => (value === "*" ? "Any application" : value);
+const label = (value: string): string =>
+  value === "*" ? t("project.common.anyApplication") : value;
 
 function modeLabel(mode: string): string {
-  return mode.charAt(0).toUpperCase() + mode.slice(1);
+  if (mode === "auto") return t("project.common.modes.auto");
+  if (mode === "approve") return t("project.common.modes.approve");
+  if (mode === "deny") return t("project.common.modes.deny");
+  return mode;
 }
 
 const appSelectOptions = computed<readonly SelectorOption[]>(() => [
-  { value: "*", label: "Any application", icon: "layers" },
+  { value: "*", label: t("project.common.anyApplication"), icon: "layers" },
   ...props.policy.appOptions.map((appKey) => ({
     value: appKey,
     label: appKey,
@@ -82,10 +88,10 @@ async function saveRule(): Promise<void> {
         return_to: props.returnTo,
       },
     });
-    toasts.push("Handoff policy saved.", "success");
+    toasts.push(t("project.policy.toasts.saved"), "success");
     emit("changed");
   } catch (error) {
-    failure(error, "Could not save the handoff policy.");
+    failure(error, t("project.policy.errors.save"));
   } finally {
     busy.value = false;
   }
@@ -98,10 +104,10 @@ async function deleteRule(from: string, to: string): Promise<void> {
     await apiMutation(`${base.value}/delete`, {
       form: { from, to, return_to: props.returnTo },
     });
-    toasts.push("Handoff policy rule deleted.", "success");
+    toasts.push(t("project.policy.toasts.deleted"), "success");
     emit("changed");
   } catch (error) {
-    failure(error, "Could not delete the handoff policy rule.");
+    failure(error, t("project.policy.errors.delete"));
   } finally {
     busy.value = false;
   }
@@ -111,39 +117,45 @@ async function deleteRule(from: string, to: string): Promise<void> {
 <template>
   <section class="card" aria-labelledby="handoff-policy-title">
     <div class="card__head">
-      <h2 class="card__title" id="handoff-policy-title">Handoff policy</h2>
-      <span class="badge">{{ policy.rules.length }} rules</span>
+      <h2 class="card__title" id="handoff-policy-title">{{ t("project.policy.title") }}</h2>
+      <span class="badge">{{
+        t("project.policy.ruleCount", { count: policy.rules.length }, policy.rules.length)
+      }}</span>
     </div>
     <div class="card__body stack--tight">
-      <p class="small">
-        The most specific rule wins: exact pair, then one wildcard (a from-specific rule wins a
-        tie), then the project default. No matching rule means
-        <span class="mono">auto</span>
-        dispatch and
-        <span class="mono">auto</span>
-        reply.
-      </p>
+      <i18n-t keypath="project.policy.description" tag="p" class="small">
+        <template #dispatch><span class="mono">{{ t("project.policy.autoValue") }}</span></template>
+        <template #reply><span class="mono">{{ t("project.policy.autoValue") }}</span></template>
+      </i18n-t>
 
       <p v-if="policy.rules.length === 0" class="small">
-        No rules. Dispatch and replies are autonomous for every directed pair.
+        {{ t("project.policy.empty") }}
       </p>
       <div v-else class="table-wrap">
         <table class="table table--stack">
           <thead>
             <tr>
-              <th scope="col">From</th>
-              <th scope="col">To</th>
-              <th scope="col">Dispatch</th>
-              <th scope="col">Reply</th>
+              <th scope="col">{{ t("project.common.colFrom") }}</th>
+              <th scope="col">{{ t("project.common.colTo") }}</th>
+              <th scope="col">{{ t("project.common.colDispatch") }}</th>
+              <th scope="col">{{ t("project.common.colReply") }}</th>
               <th scope="col"></th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="rule in policy.rules" :key="rule.id">
-              <td data-label="From"><span class="mono">{{ label(rule.fromAppKey) }}</span></td>
-              <td data-label="To"><span class="mono">{{ label(rule.toAppKey) }}</span></td>
-              <td data-label="Dispatch"><span class="mono">{{ rule.dispatchMode }}</span></td>
-              <td data-label="Reply"><span class="mono">{{ rule.replyMode }}</span></td>
+              <td :data-label="t('project.common.colFrom')">
+                <span class="mono">{{ label(rule.fromAppKey) }}</span>
+              </td>
+              <td :data-label="t('project.common.colTo')">
+                <span class="mono">{{ label(rule.toAppKey) }}</span>
+              </td>
+              <td :data-label="t('project.common.colDispatch')">
+                <span class="mono">{{ rule.dispatchMode }}</span>
+              </td>
+              <td :data-label="t('project.common.colReply')">
+                <span class="mono">{{ rule.replyMode }}</span>
+              </td>
               <td data-label="" class="table__actions">
                 <button
                   class="btn btn-ghost btn-sm"
@@ -151,7 +163,7 @@ async function deleteRule(from: string, to: string): Promise<void> {
                   :disabled="busy"
                   @click="deleteRule(rule.fromAppKey, rule.toAppKey)"
                 >
-                  Delete
+                  {{ t("project.policy.delete") }}
                 </button>
               </td>
             </tr>
@@ -162,7 +174,7 @@ async function deleteRule(from: string, to: string): Promise<void> {
       <form class="stack--tight" method="post" :action="base" @submit.prevent="saveRule">
         <div class="cluster">
           <div class="field">
-            <label class="label" for="handoff-policy-from">From</label>
+            <label class="label" for="handoff-policy-from">{{ t("project.common.colFrom") }}</label>
             <TargetSelector
               id="handoff-policy-from"
               :options="appSelectOptions"
@@ -173,7 +185,7 @@ async function deleteRule(from: string, to: string): Promise<void> {
             />
           </div>
           <div class="field">
-            <label class="label" for="handoff-policy-to">To</label>
+            <label class="label" for="handoff-policy-to">{{ t("project.common.colTo") }}</label>
             <TargetSelector
               id="handoff-policy-to"
               :options="appSelectOptions"
@@ -184,7 +196,9 @@ async function deleteRule(from: string, to: string): Promise<void> {
             />
           </div>
           <div class="field">
-            <label class="label" for="handoff-policy-dispatch">Dispatch</label>
+            <label class="label" for="handoff-policy-dispatch">{{
+              t("project.common.colDispatch")
+            }}</label>
             <TargetSelector
               id="handoff-policy-dispatch"
               :options="dispatchSelectOptions"
@@ -195,7 +209,9 @@ async function deleteRule(from: string, to: string): Promise<void> {
             />
           </div>
           <div class="field">
-            <label class="label" for="handoff-policy-reply">Reply</label>
+            <label class="label" for="handoff-policy-reply">{{
+              t("project.common.colReply")
+            }}</label>
             <TargetSelector
               id="handoff-policy-reply"
               :options="replySelectOptions"
@@ -208,7 +224,9 @@ async function deleteRule(from: string, to: string): Promise<void> {
         </div>
         <input type="hidden" name="return_to" :value="returnTo">
         <div class="cluster">
-          <button class="btn btn-secondary btn-sm" type="submit" :disabled="busy">Save rule</button>
+          <button class="btn btn-secondary btn-sm" type="submit" :disabled="busy">
+            {{ t("project.policy.save") }}
+          </button>
         </div>
       </form>
     </div>

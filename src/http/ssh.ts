@@ -3,6 +3,7 @@ import { verifyAgentToken } from "../mcp/agent-tokens.js";
 import { SshError, type SshHostView } from "../ssh/types.js";
 import { findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
+import { httpLocale, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const JSON_HEADERS = { "cache-control": "no-store" };
@@ -57,6 +58,7 @@ function wantsHtml(request: HttpRequest): boolean {
 function auth(
   deps: HttpDeps,
   request: HttpRequest,
+  tr: ServerTranslator,
 ): { principal: Principal } | { response: HttpResponse } {
   const principal = principalFrom(deps, request);
   if (principal?.kind === "human") {
@@ -68,12 +70,14 @@ function auth(
     bearer.length > 0 &&
     verifyAgentToken(deps.db, bearer) !== undefined
   ) {
-    return { response: json(403, { error: "agent tokens may not use the SSH API" }) };
+    return { response: json(403, { error: tr("errors.ssh.agentTokenForbidden") }) };
   }
   if (wantsHtml(request) || request.path === "/ssh") {
     return { response: redirect(`/login?next=${encodeURIComponent(requestPath(request))}`) };
   }
-  return { response: json(principal === undefined ? 401 : 403, { error: "unauthorized" }) };
+  return {
+    response: json(principal === undefined ? 401 : 403, { error: tr("errors.ssh.unauthorized") }),
+  };
 }
 
 function apiHostView(host: SshHostView): unknown {
@@ -135,9 +139,10 @@ function resolveApp(
 }
 
 export async function handleSsh(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const { tr } = httpLocale(deps.settings);
   const ssh = deps.ssh;
   if (ssh === undefined) return json(503, { error: "ssh_unavailable" });
-  const authorization = auth(deps, request);
+  const authorization = auth(deps, request, tr);
   if ("response" in authorization) return authorization.response;
   const principal = authorization.principal;
 

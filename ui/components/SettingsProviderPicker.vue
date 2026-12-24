@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiQuery } from "../api.js";
 import {
   type CatalogPickerProvider,
@@ -27,6 +28,8 @@ const emit = defineEmits<{
   select: [providerId: string];
   close: [];
 }>();
+
+const { t } = useI18n({ useScope: "global" });
 
 const uid = nextPickerId("provider-picker");
 const dialogId = `${uid}-dialog`;
@@ -63,7 +66,7 @@ const loading = computed(
 );
 const failed = computed(() => catalogQuery.isError.value);
 const failure = computed(() =>
-  failureMessage(catalogQuery.error.value, "Could not load providers."),
+  failureMessage(catalogQuery.error.value, t("settings.providerPicker.loadProvidersError")),
 );
 const fetching = computed(() => catalogQuery.isFetching.value);
 

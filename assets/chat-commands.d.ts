@@ -38,7 +38,10 @@ export const MASTER_EDITOR_REASON: string;
 export const MASTER_DIFF_REASON: string;
 export const HANSE_ACTIONS: readonly HanseActionSpec[];
 
-export function hanseFallbackEntries(master: boolean): CommandEntry[];
+export function hanseFallbackEntries(
+  master: boolean,
+  t?: (key: string) => string,
+): CommandEntry[];
 export function parseComposerCommand(text: string): ParsedComposerText | ParsedComposerCommand;
 export function matchCommand(
   commands: readonly CommandEntry[],
@@ -50,6 +53,7 @@ export function filterCommands(
 ): CommandEntry[];
 export function groupCommands(
   commands: readonly CommandEntry[],
+  t?: (key: string) => string,
 ): Array<{ label: string; entries: CommandEntry[] }>;
 export function commandLine(name: string, args?: string): string;
 export function shellRequiresConfirmation(shell: ShellPresence | string | undefined): boolean;
@@ -57,5 +61,9 @@ export function commandBlockedByPending(entry: CommandEntry | undefined, pending
 export function resolveComposerCommand(
   commands: readonly CommandEntry[] | null | undefined,
   token: string,
-  options?: { listAvailable?: boolean; master?: boolean },
+  options?: {
+    listAvailable?: boolean;
+    master?: boolean;
+    t?: (key: string) => string;
+  },
 ): ResolvedComposerCommand;

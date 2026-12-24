@@ -8,6 +8,7 @@
  */
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiQuery } from "../api.js";
 import { absoluteTime, timeAgo } from "../format.js";
 import type { SkillDetailResponse, SkillsInventoryRowProps } from "../skills-types.js";
@@ -22,6 +23,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ close: [] }>();
+const { t } = useI18n({ useScope: "global" });
 
 interface PreviewFile {
   readonly path: string;
@@ -54,12 +56,16 @@ const failure = computed(() => {
   const error = detail.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load the skill.";
+    : t("skills.ui.loadSkillError");
 });
 
-const name = computed(() => view.value?.values.name ?? props.row?.name ?? "Skill");
+const name = computed(
+  () => view.value?.values.name ?? props.row?.name ?? t("skills.labels.detailTitle"),
+);
 const description = computed(() => view.value?.values.description ?? props.row?.description ?? "");
-const stateLabel = computed(() => view.value?.state.label ?? props.row?.stateLabel ?? "Skill");
+const stateLabel = computed(
+  () => view.value?.state.label ?? props.row?.stateLabel ?? t("skills.labels.detailTitle"),
+);
 const stateTone = computed(() => {
   const row = props.row;
   if (row !== null) {
@@ -88,10 +94,10 @@ const originLabel = computed(() => {
   }
   const scope =
     row.originScope === "app"
-      ? "Application"
+      ? t("skills.scope.app")
       : row.originScope === "project"
-        ? "Project"
-        : "Global";
+        ? t("skills.scope.project")
+        : t("skills.scope.global");
   return `${scope} · ${row.originText}`;
 });
 const resolutionLabel = computed(() => {
@@ -128,16 +134,16 @@ const createdAt = computed(() => view.value?.row.createdAt ?? null);
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${bytes} ${t("settings.units.byte")}`;
   }
   if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024).toFixed(1)} ${t("settings.units.kb")}`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} ${t("settings.units.mb")}`;
 }
 
 function when(iso: string | null): string {
-  return iso === null ? "Unknown" : timeAgo(iso);
+  return iso === null ? t("skills.ui.unknown") : timeAgo(iso);
 }
 
 function whenTitle(iso: string | null): string | undefined {
@@ -212,7 +218,7 @@ onMounted(() => {
     <div class="dialog__frame source-drawer__frame">
       <header class="source-drawer__head">
         <div class="source-drawer__identity">
-          <p class="source-drawer__overline">Skill preview</p>
+          <p class="source-drawer__overline">{{ t("skills.ui.skillPreview") }}</p>
           <h2 class="dialog__title" id="skill-preview-drawer-title">{{ name }}</h2>
           <p class="dialog__meta skill-preview-drawer__meta">
             <span class="badge" :class="stateTone">{{ stateLabel }}</span>
@@ -222,7 +228,7 @@ onMounted(() => {
         <button
           class="btn btn-ghost btn-icon"
           type="button"
-          aria-label="Close skill preview"
+          :aria-label="t('skills.ui.previewDrawer.closeAria')"
           @click="close"
         >
           <AppIcon name="x" />
@@ -236,42 +242,48 @@ onMounted(() => {
 
         <p class="source-drawer__banner">
           <AppIcon name="lock" />
-          Read-only preview. Changes stay on the skill workspace.
+          {{ t("skills.ui.previewDrawer.banner") }}
         </p>
 
-        <p v-if="loading" class="hint" role="status" aria-live="polite">Loading skill…</p>
+        <p v-if="loading" class="hint" role="status" aria-live="polite">
+          {{ t("skills.ui.loadingSkill") }}
+        </p>
 
         <div v-else-if="failed" class="error-state" role="alert">
           <div class="stack--tight">
             <p class="body">{{ failure }}</p>
             <button class="btn btn-secondary btn-sm" type="button" @click="detail.refetch()">
-              <AppIcon name="refresh" />Retry
+              <AppIcon name="refresh" />{{ t("common.retry") }}
             </button>
           </div>
         </div>
 
         <template v-else-if="view !== null">
           <section class="source-drawer__section" aria-labelledby="skill-preview-content-title">
-            <h3 class="source-drawer__subtitle" id="skill-preview-content-title">Content</h3>
+            <h3 class="source-drawer__subtitle" id="skill-preview-content-title">
+              {{ t("skills.ui.content") }}
+            </h3>
             <SafeMarkdown
               class="prose skill-prose skill-preview-drawer__content"
               :text="view.values.content"
             />
             <details class="skill-source-disclosure">
-              <summary>Source</summary>
+              <summary>{{ t("skills.ui.source") }}</summary>
               <pre class="skill-source-preview__text mono">{{ view.values.content }}</pre>
             </details>
           </section>
 
           <section class="source-drawer__section" aria-labelledby="skill-preview-meta-title">
-            <h3 class="source-drawer__subtitle" id="skill-preview-meta-title">Metadata</h3>
+            <h3 class="source-drawer__subtitle" id="skill-preview-meta-title">
+              {{ t("skills.ui.metadata") }}
+            </h3>
             <dl class="skill-source-summary skill-preview-drawer__meta-grid">
               <div class="skill-source-summary__row">
-                <dt>License</dt>
+                <dt>{{ t("skills.ui.license") }}</dt>
                 <dd class="mono">{{ view.values.bundle.license ?? "—" }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Compatibility</dt>
+                <dt>{{ t("skills.ui.compatibility") }}</dt>
                 <dd class="mono">{{ view.values.bundle.compatibility ?? "—" }}</dd>
               </div>
               <div
@@ -283,7 +295,7 @@ onMounted(() => {
                 <dd>{{ value }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Created</dt>
+                <dt>{{ t("skills.ui.created") }}</dt>
                 <dd>
                   <time :datetime="createdAt ?? undefined" :title="whenTitle(createdAt)">
                     {{ when(createdAt) }}
@@ -291,7 +303,7 @@ onMounted(() => {
                 </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Updated</dt>
+                <dt>{{ t("skills.ui.updated") }}</dt>
                 <dd>
                   <time :datetime="updatedAt ?? undefined" :title="whenTitle(updatedAt)">
                     {{ when(updatedAt)
@@ -300,22 +312,26 @@ onMounted(() => {
                 </dd>
               </div>
               <div v-if="resolutionLabel.length > 0" class="skill-source-summary__row">
-                <dt>Resolution</dt>
+                <dt>{{ t("skills.ui.resolution") }}</dt>
                 <dd>{{ resolutionLabel }}</dd>
               </div>
             </dl>
           </section>
 
           <section class="source-drawer__section" aria-labelledby="skill-preview-files-title">
-            <h3 class="source-drawer__subtitle" id="skill-preview-files-title">Files</h3>
+            <h3 class="source-drawer__subtitle" id="skill-preview-files-title">
+              {{ t("skills.ui.files") }}
+            </h3>
             <ul v-if="files.length > 0" class="skill-source-file-list">
               <li v-for="file in files" :key="file.path">
                 <span class="mono">{{ file.path }}</span>
                 <span class="hint mono">{{ formatBytes(file.size) }}</span>
-                <span v-if="file.executable === true" class="badge badge-sm">executable</span>
+                <span v-if="file.executable === true" class="badge badge-sm">
+                  {{ t("skills.ui.executable") }}
+                </span>
               </li>
             </ul>
-            <p v-else class="hint">This skill has no files beyond the generated SKILL.md.</p>
+            <p v-else class="hint">{{ t("skills.ui.previewDrawer.noFiles") }}</p>
           </section>
 
           <div class="cluster skill-preview-drawer__actions">
@@ -324,7 +340,7 @@ onMounted(() => {
               class="btn btn-secondary btn-sm"
               :to="row.href"
             >
-              Open full skill
+              {{ t("skills.ui.previewDrawer.openFull") }}
             </SmartLink>
             <SmartLink
               v-if="row !== null && row.effectiveHref !== null"
@@ -332,9 +348,11 @@ onMounted(() => {
               :to="row.effectiveHref"
               data-skill-effective-link
             >
-              Open effective source
+              {{ t("skills.labels.openEffective") }}
             </SmartLink>
-            <button class="btn btn-ghost btn-sm" type="button" @click="close">Close</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click="close">
+              {{ t("common.close") }}
+            </button>
           </div>
         </template>
       </div>

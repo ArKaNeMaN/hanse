@@ -1,0 +1,61 @@
+{
+  "workbench": "Рабочая область",
+  "overview": {
+    "title": "Обзор",
+    "label": "Обзор"
+  },
+  "projects": {
+    "title": "Проекты",
+    "label": "Проекты"
+  },
+  "project": {
+    "title": "Проект",
+    "label": "Проект"
+  },
+  "handoffs": {
+    "title": "Передачи",
+    "label": "Передачи"
+  },
+  "ssh": {
+    "title": "SSH",
+    "label": "SSH"
+  },
+  "settings": {
+    "title": "Настройки",
+    "label": "Настройки"
+  },
+  "skills": {
+    "title": "Скиллы",
+    "label": "Скиллы"
+  },
+  "newSkill": {
+    "title": "Новый скилл",
+    "label": "Новый скилл"
+  },
+  "skill": {
+    "title": "Скилл",
+    "label": "Скилл"
+  },
+  "app": {
+    "title": "Приложение",
+    "label": "Приложение"
+  },
+  "chat": {
+    "title": "Чат",
+    "label": "Чат",
+    "appTitle": "Чат {app}"
+  },
+  "terminal": {
+    "title": "Терминал",
+    "label": "Терминал",
+    "appTitle": "Терминал {app}"
+  },
+  "login": {
+    "title": "Вход",
+    "label": "Вход"
+  },
+  "notFound": {
+    "title": "Страница не найдена",
+    "label": "Не найдено"
+  }
+}

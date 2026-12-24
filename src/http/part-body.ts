@@ -12,6 +12,7 @@ import {
 import { boundPart, type PartType, truncationFor } from "../opencode/events.js";
 import { findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
+import { httpTranslator, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest } from "./handler.js";
 
 const ROUTE = /^\/api\/apps\/([^/]+)\/sessions\/([^/]+)\/messages\/([^/]+)\/parts\/([^/]+)$/;
@@ -51,8 +52,8 @@ function json(
   response.end(JSON.stringify(body));
 }
 
-function notFound(response: ServerResponse): void {
-  json(response, 404, { error: "part not found", code: "part_not_found" });
+function notFound(response: ServerResponse, tr: ServerTranslator): void {
+  json(response, 404, { error: tr("errors.media.partNotFound"), code: "part_not_found" });
 }
 
 function projectParam(request: HttpRequest): string | undefined {
@@ -78,20 +79,24 @@ interface Failure {
 }
 
 /** Map a message-read failure without ever exposing the upstream body. */
-function messageReadFailure(error: unknown): Failure {
+function messageReadFailure(error: unknown, tr: ServerTranslator): Failure {
   if (error instanceof OpencodeHttpError) {
     if (error.code === "messages_too_large") {
       return {
         status: 413,
         code: "message_too_large",
-        message: "part body message exceeds the read cap",
+        message: tr("errors.media.partReadCap"),
       };
     }
     if (error.status === 404 || error.status === 410) {
-      return { status: 404, code: "part_not_found", message: "part not found" };
+      return {
+        status: 404,
+        code: "part_not_found",
+        message: tr("errors.media.partNotFound"),
+      };
     }
   }
-  return { status: 502, code: "agent_unavailable", message: "agent is unavailable" };
+  return { status: 502, code: "agent_unavailable", message: tr("errors.api.agentUnavailable") };
 }
 
 /**
@@ -104,9 +109,10 @@ export async function handlePartBody(
   response: ServerResponse,
   url: URL,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const match = ROUTE.exec(url.pathname);
   if (match === null) {
-    json(response, 404, { error: "not found" });
+    json(response, 404, { error: tr("errors.api.notFound") });
     return;
   }
   const httpRequest: HttpRequest = {
@@ -121,36 +127,39 @@ export async function handlePartBody(
   };
   const project = projectParam(httpRequest);
   if (project === undefined) {
-    json(response, 400, { error: "project is required", code: "project_required" });
+    json(response, 400, { error: tr("errors.api.projectRequired"), code: "project_required" });
     return;
   }
   const principal = principalFrom(deps, httpRequest);
   if (principal === undefined) {
-    json(response, 401, { error: "sign in required", code: "sign_in_required" });
+    json(response, 401, {
+      error: tr("errors.api.signInRequired"),
+      code: "sign_in_required",
+    });
     return;
   }
   if (principal.kind !== "human") {
     json(response, 403, {
-      error: "only a human principal may read a part body",
+      error: tr("errors.media.humanOnlyPart"),
       code: "human_only",
     });
     return;
   }
   const found = findApp(deps, project, decode(match[1] ?? ""));
   if (found === undefined) {
-    notFound(response);
+    notFound(response, tr);
     return;
   }
   if (found.app.deleting === true || found.project.deleting === true) {
     json(response, 409, {
-      error: "application is pending deletion",
+      error: tr("errors.api.applicationDeletionPending"),
       code: "deletion_pending",
     });
     return;
   }
   const endpoint = deps.manager?.endpointFor?.(found.app.id);
   if (endpoint === undefined) {
-    json(response, 503, { error: "agent is stopped", code: "agent_stopped" });
+    json(response, 503, { error: tr("errors.api.agentStopped"), code: "agent_stopped" });
     return;
   }
   const sessionID = decode(match[2] ?? "");
@@ -164,7 +173,7 @@ export async function handlePartBody(
     json(
       response,
       503,
-      { error: "part body is busy", code: "part_body_busy" },
+      { error: tr("errors.media.partBusy"), code: "part_body_busy" },
       { "retry-after": "1" },
     );
     return;
@@ -178,7 +187,7 @@ export async function handlePartBody(
         overflowCode: "messages_too_large",
       });
     } catch (error) {
-      const failure = messageReadFailure(error);
+      const failure = messageReadFailure(error, tr);
       json(response, failure.status, { error: failure.message, code: failure.code });
       return;
     }
@@ -192,18 +201,18 @@ export async function handlePartBody(
     })(projected);
     const part = findPart(projected[0]?.parts, partID);
     if (part === undefined) {
-      notFound(response);
+      notFound(response, tr);
       return;
     }
     const partType = part.type;
     if (typeof partType !== "string" || !ALLOWED_PART_TYPES.has(partType as PartType)) {
-      notFound(response);
+      notFound(response, tr);
       return;
     }
     if (httpRequest.query?.full === "1") {
       const payload = { part };
       if (projectedResponseBytes(payload) > PROJECTED_RESPONSE_MAX_BYTES) {
-        json(response, 502, { error: "part too large", code: "part_too_large" });
+        json(response, 502, { error: tr("errors.media.partTooLarge"), code: "part_too_large" });
         return;
       }
       json(response, 200, payload);

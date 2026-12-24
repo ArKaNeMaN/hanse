@@ -6,6 +6,7 @@ import {
 } from "../store/memory-samples.js";
 import { findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
+import { httpTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const MEMORY_PATH = /^\/api\/apps\/([^/]+)\/memory$/;
@@ -78,47 +79,51 @@ function readOomEvents(
  * `lastSampleAt` is the latest overall at or before `to`.
  */
 export function handleMemory(deps: HttpDeps, request: HttpRequest): HttpResponse {
+  const tr = httpTranslator(deps.settings);
   const match = MEMORY_PATH.exec(request.path);
   if (match === null || request.method !== "GET") {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may read memory metrics" });
+    return json(403, { error: tr("errors.memory.humanOnly") });
   }
   const projectId = request.query?.project;
   if (projectId === undefined || projectId.length === 0) {
-    return json(400, { error: "project query is required" });
+    return json(400, { error: tr("errors.api.projectQueryRequired") });
   }
   const project = deps.getProjects().find((candidate) => candidate.id === projectId);
   if (project === undefined) {
-    return json(404, { error: "project not found" });
+    return json(404, { error: tr("errors.api.projectNotFound") });
   }
   const found = findApp(deps, project.id, safeDecode(match[1] ?? ""));
   if (found === undefined) {
-    return json(404, { error: "application not found" });
+    return json(404, { error: tr("errors.api.applicationNotFound") });
   }
   if (found.app.deleting || found.project.deleting) {
-    return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+    return json(409, {
+      error: tr("errors.api.applicationDeletionPending"),
+      code: "deletion_pending",
+    });
   }
 
   const rawWindow = request.query?.window;
   const window = rawWindow === undefined ? DEFAULT_WINDOW : rawWindow;
   const windowSeconds = WINDOW_SECONDS[window];
   if (windowSeconds === undefined) {
-    return json(400, { error: "window must be one of 6h, 24h, 72h" });
+    return json(400, { error: tr("errors.memory.invalidWindow") });
   }
   const rawBucket = request.query?.bucket;
   const bucket = rawBucket === undefined ? DEFAULT_BUCKET : rawBucket;
   const bucketSeconds = BUCKET_SECONDS[bucket];
   if (bucketSeconds === undefined) {
-    return json(400, { error: "bucket must be one of 10m, 30m" });
+    return json(400, { error: tr("errors.memory.invalidBucket") });
   }
   if (window === "72h" && bucket === "10m") {
-    return json(400, { error: "bucket 10m is not allowed for a 72h window" });
+    return json(400, { error: tr("errors.memory.bucketNotAllowed") });
   }
 
   const bucketMs = bucketSeconds * 1_000;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** The prompt dock shows the oldest uncorrelated request for the active session. */
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import type { PromptEntry } from "../../stores/chat-prompts.js";
 import ChatPermissionCard from "./ChatPermissionCard.vue";
 import ChatQuestionCard from "./ChatQuestionCard.vue";
@@ -13,6 +14,7 @@ const props = defineProps<{
   disabled?: boolean;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
   "question-submit": [entry: PromptEntry, answers: string[][]];
   "question-reject": [entry: PromptEntry];
@@ -32,7 +34,7 @@ const questionView = computed(() => {
     correlationKey: "",
     questions: entry.request.questions,
     state: entry.request.tooLarge ? ("tooLarge" as const) : ("pending" as const),
-    stateLabel: entry.request.tooLarge ? "Too large" : "",
+    stateLabel: entry.request.tooLarge ? t("chat.page.tooLargeState") : "",
     ...(entry.request.tooLarge && entry.request.tooLargeReason !== undefined
       ? { tooLargeReason: entry.request.tooLargeReason }
       : {}),
@@ -52,7 +54,7 @@ const questionView = computed(() => {
     v-if="current !== undefined"
     class="prompt-dock"
     data-chat-prompt-dock
-    aria-label="Agent requests"
+    :aria-label="t('chat.prompt.dockLabel')"
     :data-prompt-kind="current.kind"
     :data-prompt-key="current.request.key"
   >

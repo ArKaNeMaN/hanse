@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { useAppMemory } from "../composables/useAppMemory.js";
 import { timeAgo } from "../format.js";
@@ -18,6 +19,7 @@ import {
   type MemoryOomEvent,
   type MemorySampleBucket,
   type MemoryWindow,
+  memoryWindowLabel,
   scaleY,
 } from "../memory-chart.js";
 import type { SelectorOption } from "../selector-types.js";
@@ -37,6 +39,7 @@ const props = defineProps<{
   runtimeState: RuntimeState;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const route = useRoute();
 const router = useRouter();
 
@@ -85,17 +88,17 @@ const chartVisible = computed(() => !isNarrow.value || chartOpen.value);
 
 const disable10m = computed(() => selectedWindow.value === "72h" || isNarrow.value);
 const bucketSelectOptions = computed<readonly SelectorOption[]>(() => [
-  { value: "auto", label: "Auto", icon: "clock" },
-  { value: "10m", label: "10 min", icon: "clock", disabled: disable10m.value },
-  { value: "30m", label: "30 min", icon: "clock" },
+  { value: "auto", label: t("app.memory.bucket.auto"), icon: "clock" },
+  { value: "10m", label: t("app.memory.bucket.10m"), icon: "clock", disabled: disable10m.value },
+  { value: "30m", label: t("app.memory.bucket.30m"), icon: "clock" },
 ]);
 
 const bucketReason = computed(() => {
-  const reasons: string[] = [];
-  if (selectedWindow.value === "72h") reasons.push("the 72-hour range");
-  if (isNarrow.value) reasons.push("screens narrower than 768 px");
-  if (reasons.length === 0) return "";
-  return `10-minute buckets are unavailable for ${reasons.join(" or ")}.`;
+  const windowBlocked = selectedWindow.value === "72h";
+  if (windowBlocked && isNarrow.value) return t("app.memory.bucketReason.both");
+  if (windowBlocked) return t("app.memory.bucketReason.window");
+  if (isNarrow.value) return t("app.memory.bucketReason.narrow");
+  return "";
 });
 
 function applySelection(nextWindow: MemoryWindow, nextBucket: MemoryBucket): void {
@@ -109,6 +112,12 @@ function applySelection(nextWindow: MemoryWindow, nextBucket: MemoryBucket): voi
 
 function selectWindow(next: MemoryWindow): void {
   applySelection(next, selectedBucket.value);
+}
+
+function rangeLabel(option: MemoryWindow): string {
+  if (option === "6h") return t("app.memory.range.6h");
+  if (option === "24h") return t("app.memory.range.24h");
+  return t("app.memory.range.72h");
 }
 
 function onBucketChange(value: string): void {
@@ -157,7 +166,7 @@ const failed = computed(() => query.isError.value);
 const errorText = computed(() => {
   const error = query.error.value;
   if (error instanceof Error && error.message.length > 0) return error.message;
-  return "Could not load memory samples.";
+  return t("app.memory.errors.load");
 });
 const fatalError = computed(() => failed.value && payload.value === null);
 const staleError = computed(() => failed.value && payload.value !== null);
@@ -190,11 +199,7 @@ const noDataInRange = computed(
   () => payload.value !== null && !hasData.value && summary.value?.lastSampleAt !== null,
 );
 
-const windowLabel = computed(() => {
-  if (selectedWindow.value === "6h") return "6 hours";
-  if (selectedWindow.value === "24h") return "24 hours";
-  return "72 hours";
-});
+const windowLabel = computed(() => memoryWindowLabel(selectedWindow.value));
 
 const chartDomainMax = computed(() => {
   const data = payload.value;
@@ -360,8 +365,8 @@ const readout = ref("");
 
 function markerLabel(marker: OomMarker): string {
   return marker.count > 1
-    ? `${marker.count} OOM events near ${marker.time}`
-    : `OOM at ${marker.time}`;
+    ? t("app.memory.oom.markerNear", { count: marker.count, time: marker.time }, marker.count)
+    : t("app.memory.oom.markerAt", { time: marker.time });
 }
 
 function announceOom(marker: OomMarker): void {
@@ -373,29 +378,36 @@ function announceOom(marker: OomMarker): void {
 function announceCurrent(): void {
   const data = payload.value;
   if (data === null) return;
-  const at =
-    data.summary.lastSampleAt === null ? "" : ` at ${formatClock(data.summary.lastSampleAt)}`;
-  readout.value = `Current working set ${formatBytes(data.summary.currentBytes)}${at}`;
+  const value = formatBytes(data.summary.currentBytes);
+  readout.value =
+    data.summary.lastSampleAt === null
+      ? t("app.memory.readout.current", { value })
+      : t("app.memory.readout.currentWithTime", {
+          value,
+          time: formatClock(data.summary.lastSampleAt),
+        });
 }
 
 const description = computed(() => {
   const data = payload.value;
-  if (data === null) return "No memory samples loaded.";
+  if (data === null) return t("app.memory.noDataLoaded");
   return chartDescription(selectedWindow.value, data.buckets, data.events, data.summary);
 });
 
 const lastSampleLabel = computed(() => {
   const at = summary.value?.lastSampleAt ?? null;
-  if (at === null) return "No samples yet";
-  if (stopped.value) return `Agent stopped · last sample ${formatClock(at)}`;
-  return `Last sample ${timeAgo(at)}`;
+  if (at === null) return t("app.memory.lastSample.none");
+  if (stopped.value) {
+    return t("app.memory.lastSample.stopped", { time: formatClock(at) });
+  }
+  return t("app.memory.lastSample.last", { time: timeAgo(at) });
 });
 
 const staleNotice = computed(() => {
   const data = payload.value;
   if (data === null) return "";
   const at = data.summary.lastSampleAt ?? data.window.to;
-  return `Showing data from ${formatClock(at)} · refresh failed`;
+  return t("app.memory.errors.stale", { time: formatClock(at) });
 });
 
 interface TableRow {
@@ -445,12 +457,12 @@ const editHref = computed(
   >
     <header class="card__head memory-panel__head">
       <div class="memory-panel__identity">
-        <p class="overline">Memory</p>
-        <h2 class="card__title" id="memory-title">Memory</h2>
+        <p class="overline">{{ t("app.memory.overline") }}</p>
+        <h2 class="card__title" id="memory-title">{{ t("app.memory.title") }}</h2>
       </div>
       <div class="memory-toolbar">
         <!-- biome-ignore lint/a11y/useSemanticElements: keep the legacy segmented control markup -->
-        <div class="segmented" role="group" aria-label="Memory range">
+        <div class="segmented" role="group" :aria-label="t('app.memory.rangeAria')">
           <button
             v-for="option in MEMORY_WINDOWS"
             :key="option"
@@ -459,11 +471,11 @@ const editHref = computed(
             :aria-pressed="selectedWindow === option ? 'true' : 'false'"
             @click="selectWindow(option)"
           >
-            {{ option === "6h" ? "6 h" : option === "24h" ? "24 h" : "72 h" }}
+            {{ rangeLabel(option) }}
           </button>
         </div>
         <div class="memory-bucket">
-          <label class="label" for="memory-bucket">Bucket</label>
+          <label class="label" for="memory-bucket">{{ t("app.memory.bucketLabel") }}</label>
           <TargetSelector
             id="memory-bucket"
             :options="bucketSelectOptions"
@@ -473,10 +485,9 @@ const editHref = computed(
             @select="onBucketChange"
           />
         </div>
-        <span v-if="oomCount > 0" class="badge badge-error memory-oom-badge"
-          >{{ oomCount }}
-          OOM</span
-        >
+        <span v-if="oomCount > 0" class="badge badge-error memory-oom-badge">{{
+          t("app.memory.oom.badge", { count: oomCount })
+        }}</span>
       </div>
     </header>
     <p v-if="disable10m" id="memory-bucket-reason" class="hint memory-bucket-reason">
@@ -499,21 +510,22 @@ const editHref = computed(
     <div v-else class="watch-strip watch-strip--4 memory-summary">
       <div class="watch">
         <p class="watch__value">{{ currentValue }}</p>
-        <p class="watch__label">Current</p>
+        <p class="watch__label">{{ t("app.memory.summary.current") }}</p>
       </div>
       <div class="watch">
         <p class="watch__value">{{ peakValue }}</p>
         <p class="watch__label">
-          Peak<template v-if="peakLabel !== ''"> · {{ peakLabel }}</template>
+          {{ t("app.memory.summary.peak")
+          }}<template v-if="peakLabel !== ''"> · {{ peakLabel }}</template>
         </p>
       </div>
       <div class="watch">
         <p class="watch__value">{{ averageValue }}</p>
-        <p class="watch__label">Average</p>
+        <p class="watch__label">{{ t("app.memory.summary.average") }}</p>
       </div>
       <div class="watch">
         <p class="watch__value">{{ limitValue }}</p>
-        <p class="watch__label">Limit</p>
+        <p class="watch__label">{{ t("app.memory.summary.limit") }}</p>
       </div>
     </div>
 
@@ -521,26 +533,35 @@ const editHref = computed(
       <p v-if="fatalError" class="field-error memory-error" role="alert">
         <AppIcon name="alert-triangle" />
         <span>{{ errorText }}</span>
-        <button class="btn btn-secondary btn-sm" type="button" @click="retry">Retry</button>
+        <button class="btn btn-secondary btn-sm" type="button" @click="retry">
+          {{ t("common.retry") }}
+        </button>
       </p>
       <template v-else>
         <p v-if="staleError" class="field-error memory-error" role="alert">
           <AppIcon name="alert-triangle" />
           <span>{{ staleNotice }}</span>
-          <button class="btn btn-ghost btn-sm" type="button" @click="retry">Retry</button>
+          <button class="btn btn-ghost btn-sm" type="button" @click="retry">
+            {{ t("common.retry") }}
+          </button>
         </p>
         <p v-if="neverSampled" class="hint memory-empty">
-          No memory samples yet. Samples appear after this agent starts.
+          {{ t("app.memory.empty.none") }}
         </p>
         <div v-else-if="noDataInRange" class="memory-empty">
-          <p class="hint">No samples in the last {{ windowLabel }}.</p>
+          <p class="hint">{{ t("app.memory.empty.range", { window: windowLabel }) }}</p>
           <button
             v-if="widerWindow !== null"
             class="btn btn-secondary btn-sm"
             type="button"
             @click="widenRange"
           >
-            Show {{ widerWindow === "24h" ? "24 hours" : "72 hours" }}
+            {{
+              t("app.memory.showRange", {
+                window:
+                  widerWindow === "24h" ? t("app.memory.windows.24h") : t("app.memory.windows.72h"),
+              })
+            }}
           </button>
         </div>
         <template v-else-if="payload !== null">
@@ -552,7 +573,7 @@ const editHref = computed(
             aria-controls="memory-chart-body"
             @click="chartOpen = !chartOpen"
           >
-            {{ chartOpen ? "Hide chart" : "Show chart" }}
+            {{ chartOpen ? t("app.memory.chart.hide") : t("app.memory.chart.show") }}
           </button>
           <div v-if="chartVisible" id="memory-chart-body" class="memory-chart">
             <div class="memory-chart__plot">
@@ -564,7 +585,7 @@ const editHref = computed(
                 role="img"
                 aria-labelledby="memory-chart-title memory-chart-desc"
               >
-                <title id="memory-chart-title">Memory working set</title>
+                <title id="memory-chart-title">{{ t("app.memory.chart.title") }}</title>
                 <desc id="memory-chart-desc">{{ description }}</desc>
                 <path
                   v-if="band !== ''"
@@ -593,7 +614,7 @@ const editHref = computed(
                 class="memory-chart__limit-label"
                 :style="{ top: `${limitPct}%` }"
               >
-                Limit {{ limitValue }}
+                {{ t("app.memory.chart.limitLabel", { value: limitValue }) }}
               </span>
               <button
                 v-for="marker in oomMarkers"
@@ -616,12 +637,19 @@ const editHref = computed(
                 :class="{ 'is-right': currentPoint.atRight }"
                 type="button"
                 :style="{ left: `${currentPoint.xPct}%`, top: `${currentPoint.yPct}%` }"
-                :aria-label="`Current working set ${currentValue} at ${formatClock(currentPoint.at)}`"
+                :aria-label="
+                  t('app.memory.readout.currentAria', {
+                    value: currentValue,
+                    time: formatClock(currentPoint.at),
+                  })
+                "
                 @click="announceCurrent"
                 @focus="announceCurrent"
               >
                 <span class="memory-chart__dot" aria-hidden="true"></span>
-                <span class="memory-chart__now-label" aria-hidden="true">now</span>
+                <span class="memory-chart__now-label" aria-hidden="true">{{
+                  t("app.memory.chart.now")
+                }}</span>
               </button>
               <span class="memory-chart__floor" aria-hidden="true">0</span>
             </div>
@@ -639,40 +667,43 @@ const editHref = computed(
             </div>
             <div class="memory-legend">
               <span class="memory-legend__item"
-                ><span class="memory-legend__band" aria-hidden="true"></span>min–max band</span
+                ><span class="memory-legend__band" aria-hidden="true"></span>
+                {{ t("app.memory.legend.band") }}</span
               >
               <span class="memory-legend__item"
-                ><span class="memory-legend__line" aria-hidden="true"></span>working-set
-                average</span
+                ><span class="memory-legend__line" aria-hidden="true"></span>
+                {{ t("app.memory.legend.average") }}</span
               >
               <span class="memory-legend__item"
-                ><span class="memory-legend__limit" aria-hidden="true"></span>limit</span
+                ><span class="memory-legend__limit" aria-hidden="true"></span>
+                {{ t("app.memory.legend.limit") }}</span
               >
               <span class="memory-legend__item"
-                ><span class="memory-legend__oom" aria-hidden="true"></span>OOM</span
+                ><span class="memory-legend__oom" aria-hidden="true"></span>
+                {{ t("app.memory.legend.oom") }}</span
               >
             </div>
             <p class="memory-readout" role="status" aria-live="polite">{{ readout }}</p>
             <p v-if="oomCount > 0" class="caption memory-chart__note">
-              OOM markers are coalesced to at most one per minute per app; a crash loop may show one
-              marker per minute rather than every kill.
+              {{ t("app.memory.oom.note") }}
             </p>
             <details class="disclosure memory-table">
               <summary>
-                Data table<AppIcon name="chevron-down" class-name="disclosure__chevron" />
+                {{ t("app.memory.table.title")
+                }}<AppIcon name="chevron-down" class-name="disclosure__chevron" />
               </summary>
               <div class="table-wrap">
                 <table class="table">
                   <caption class="caption">
-                    Buckets with no samples are omitted; a gap in the chart means no data.
+                    {{ t("app.memory.table.caption") }}
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col">Bucket start</th>
-                      <th scope="col">Min</th>
-                      <th scope="col">Average</th>
-                      <th scope="col">Max</th>
-                      <th scope="col">OOM</th>
+                      <th scope="col">{{ t("app.memory.table.colBucketStart") }}</th>
+                      <th scope="col">{{ t("app.memory.table.colMin") }}</th>
+                      <th scope="col">{{ t("app.memory.table.colAverage") }}</th>
+                      <th scope="col">{{ t("app.memory.table.colMax") }}</th>
+                      <th scope="col">{{ t("app.memory.table.colOom") }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -694,11 +725,11 @@ const editHref = computed(
 
     <footer class="card__foot memory-foot">
       <p class="caption memory-foot__meta">
-        {{ loading ? "Loading memory samples…" : lastSampleLabel }}
+        {{ loading ? t("app.memory.footer.loading") : lastSampleLabel }}
       </p>
       <div class="memory-foot__actions">
         <a class="btn btn-ghost btn-sm" :href="editHref"
-          >Edit memory limit<AppIcon name="arrow-right" /></a
+          >{{ t("app.memory.editLimit") }}<AppIcon name="arrow-right" /></a
         >
       </div>
     </footer>

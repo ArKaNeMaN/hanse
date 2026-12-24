@@ -1,0 +1,61 @@
+{
+  "workbench": "Workbench",
+  "overview": {
+    "title": "Fleet overview",
+    "label": "Overview"
+  },
+  "projects": {
+    "title": "Projects",
+    "label": "Projects"
+  },
+  "project": {
+    "title": "Project",
+    "label": "Project"
+  },
+  "handoffs": {
+    "title": "Handoffs",
+    "label": "Handoffs"
+  },
+  "ssh": {
+    "title": "SSH",
+    "label": "SSH"
+  },
+  "settings": {
+    "title": "Settings",
+    "label": "Settings"
+  },
+  "skills": {
+    "title": "Skills",
+    "label": "Skills"
+  },
+  "newSkill": {
+    "title": "New skill",
+    "label": "New skill"
+  },
+  "skill": {
+    "title": "Skill",
+    "label": "Skill"
+  },
+  "app": {
+    "title": "Application",
+    "label": "Application"
+  },
+  "chat": {
+    "title": "Chat",
+    "label": "Chat",
+    "appTitle": "{app} chat"
+  },
+  "terminal": {
+    "title": "Terminal",
+    "label": "Terminal",
+    "appTitle": "{app} terminal"
+  },
+  "login": {
+    "title": "Sign in",
+    "label": "Sign in"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "label": "Not found"
+  }
+}

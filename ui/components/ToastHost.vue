@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted } from "vue";
+import { useI18n } from "vue-i18n";
 import type { BootNotice } from "../boot.js";
 import { useToastStore } from "../stores/toasts.js";
 
 const props = defineProps<{ notice?: BootNotice }>();
 const store = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 onMounted(() => {
   if (props.notice !== undefined) {
@@ -43,7 +45,7 @@ onMounted(() => {
       <button
         class="btn btn-ghost btn-icon btn-sm"
         type="button"
-        aria-label="Dismiss"
+        :aria-label="t('common.dismiss')"
         @click="store.dismiss(toast.id)"
       >
         <svg

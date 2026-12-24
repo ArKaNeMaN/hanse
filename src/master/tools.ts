@@ -77,12 +77,13 @@ export class MasterToolError extends Error {
   }
 }
 
-const HUMAN_ONLY_SETTING_PREFIXES = ["notifications.", "runtime."] as const;
+const HUMAN_ONLY_SETTING_PREFIXES = ["notifications.", "runtime.", "ui."] as const;
 
 /**
- * Notification routing and container-resource settings are human-only: the first chooses where the
- * human-only bot token and notification content are sent, and the second is a containment control
- * the master agent must not raise for itself.
+ * Notification routing, container-resource settings, and interface preferences are human-only:
+ * the first chooses where the human-only bot token and notification content are sent, the second
+ * is a containment control the master agent must not raise for itself, and the third controls the
+ * operator's interface language/fonts.
  */
 function requireAgentWritableSetting(key: string): void {
   const prefix = HUMAN_ONLY_SETTING_PREFIXES.find((candidate) => key.startsWith(candidate));
@@ -90,7 +91,11 @@ function requireAgentWritableSetting(key: string): void {
     return;
   }
   const because =
-    prefix === "runtime." ? "it controls container resources" : "it controls notification routing";
+    prefix === "runtime."
+      ? "it controls container resources"
+      : prefix === "ui."
+        ? "it controls the operator interface"
+        : "it controls notification routing";
   throw new MasterToolError(
     "permission_denied",
     `settings key ${key} is human-only because ${because}`,
@@ -497,9 +502,15 @@ function effectiveValue(effective: EffectiveSettings, key: string): EffectiveVal
     "notifications.mode": effective.notifications.mode,
     "notifications.telegram.enabled": effective.notifications.telegram.enabled,
     "notifications.telegram.chat_id": effective.notifications.telegram.chatId,
+    "notifications.telegram.locale": effective.notifications.telegram.locale,
     "notifications.public_base_url": effective.notifications.publicBaseUrl,
     "notifications.telegram.api_base_url": effective.notifications.telegram.apiBaseUrl,
     "notifications.include_answer": effective.notifications.includeAnswer,
+    "ui.locale": effective.ui.locale,
+    "ui.fallback_locale": effective.ui.fallbackLocale,
+    "ui.font_interface": effective.ui.fontInterface,
+    "ui.font_code": effective.ui.fontCode,
+    "ui.code_ligatures": effective.ui.codeLigatures,
   };
   const value = groups[key];
   if (value === undefined) {

@@ -6,6 +6,7 @@
  */
 
 import { ApiError, type ApiRequestOptions, apiMutation } from "../api.js";
+import { translate } from "../i18n/index.js";
 
 export type SendDelivery = "idle" | "sending" | "accepted" | "queued" | "unknown" | "failed";
 
@@ -172,12 +173,17 @@ export function classifySendError(error: unknown): SendFailure {
       ? parseAcceptedMessageID(error.payload)
       : null;
   if (isAuthExpired(error)) {
-    return { kind: "auth", message: "sign in required", messageID, asyncUnavailable: false };
+    return {
+      kind: "auth",
+      message: translate("common.errors.signInRequired"),
+      messageID,
+      asyncUnavailable: false,
+    };
   }
   if (isSessionGone(error)) {
     return {
       kind: "session_gone",
-      message: "This session no longer exists.",
+      message: translate("chat.send.sessionGone"),
       messageID,
       asyncUnavailable: false,
     };
@@ -204,26 +210,26 @@ export function sendFailureMessage(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
       case "deletion_pending":
-        return "This application is pending deletion.";
+        return translate("chat.send.deletionPending");
       case "agent_stopped":
       case "agent_not_running":
       case "agent_unavailable":
-        return "The agent is not running.";
+        return translate("chat.send.agentNotRunning");
       case "session_not_found":
       case "session_gone":
-        return "This session no longer exists.";
+        return translate("chat.send.sessionGone");
       case "empty_message":
-        return "Write a message before sending.";
+        return translate("chat.send.emptyMessage");
       case "message_too_large":
-        return "This message is too large.";
+        return translate("chat.send.messageTooLarge");
       default:
-        return error.message.trim().length > 0 ? error.message : "Could not send the message.";
+        return error.message.trim().length > 0 ? error.message : translate("chat.send.failed");
     }
   }
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }
-  return "Could not send the message.";
+  return translate("chat.send.failed");
 }
 
 const ABORT_NETWORK_MARKERS = [

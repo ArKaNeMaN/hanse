@@ -384,6 +384,7 @@ export interface SettingsNotificationsProps {
   readonly enabled: boolean;
   readonly configured: boolean;
   readonly warning: string | null;
+  readonly locale?: { readonly value: string };
   readonly rows: {
     readonly mode: SettingsRowProps;
     readonly telegramEnabled: SettingsRowProps;
@@ -438,6 +439,7 @@ export interface SettingsLabelsProps {
       readonly git: string;
       readonly restart: string;
       readonly sources?: string;
+      readonly interface?: string;
     };
   };
   readonly sections: {
@@ -448,6 +450,7 @@ export interface SettingsLabelsProps {
     readonly git: string;
     readonly restart: string;
     readonly sources?: string;
+    readonly interface?: string;
   };
   readonly actions: {
     readonly save: string;
@@ -600,9 +603,18 @@ export interface SettingsDialogsProps {
   };
 }
 
+export interface SettingsInterfaceProps {
+  readonly locale: string;
+  readonly fallbackLocale: string;
+  readonly fontInterface: string;
+  readonly fontCode: string;
+  readonly codeLigatures: boolean;
+}
+
 export interface SettingsProps {
   readonly scope: SettingsScopeProps;
   readonly effective: unknown;
+  readonly interface?: SettingsInterfaceProps;
   readonly scoped: Record<string, ScopedValue>;
   readonly providerKeys: Record<string, ProviderKeyStatus>;
   readonly gitAuth: { readonly ssh: GitAuthStatus; readonly https: GitAuthStatus };

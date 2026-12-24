@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick } from "vue";
+import { useI18n } from "vue-i18n";
 import type { BootTopbar } from "../boot.js";
 import { useChatLayoutStore } from "../stores/chat-layout.js";
 import { useChatUiStore } from "../stores/chat-ui.js";
@@ -17,6 +18,7 @@ const props = defineProps<{
 
 const chatUi = useChatUiStore();
 const layout = useChatLayoutStore();
+const { t } = useI18n({ useScope: "global" });
 
 const chat = computed(() => props.workspace === "chat" || chatUi.active);
 const policyVisible = computed(() =>
@@ -52,15 +54,15 @@ function expandContext(): void {
         @click="openPolicy"
       >
         <AppIcon name="alert-triangle" />
-        <span id="chat-policy-chip-label">Policy warning</span>
+        <span id="chat-policy-chip-label">{{ t("common.topbar.policyWarning") }}</span>
       </button>
       <button
         v-if="layout.contextCollapsed"
         class="btn btn-ghost btn-icon chat-context-expand"
         type="button"
         data-chat-context-expand
-        aria-label="Show context"
-        title="Show context"
+        :aria-label="t('common.topbar.showContext')"
+        :title="t('common.topbar.showContext')"
         aria-controls="chat-context"
         aria-expanded="false"
         @click="expandContext"
@@ -73,8 +75,8 @@ function expandContext(): void {
         data-chat-context-toggle
         aria-controls="chat-context"
         :aria-expanded="chatUi.contextOpen ? 'true' : 'false'"
-        aria-label="Open context panel"
-        title="Context panel"
+        :aria-label="t('common.topbar.openContextPanel')"
+        :title="t('common.topbar.contextPanel')"
         @click="toggleContext"
       >
         <AppIcon name="panel-right" />

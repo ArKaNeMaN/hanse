@@ -1,5 +1,12 @@
 # Design docs
 
+- [Multilingual WebUI and global language setting](./0058-multilingual-webui.md) - a global
+  Interface language/fallback/font preference section (English default, Russian shipped immediately,
+  explicit selected -> fallback -> raw chain), full WebUI + server props/static/error-page
+  localization from shared `src/shared/i18n/locales/{en,ru}/*.json` slices, server/Telegram
+  translations with a separate hierarchical Telegram locale, and self-hosted opt-in Fira Code code
+  surfaces with optional ligatures; no DB migration or agent restart. Status: implemented and
+  verified (journal 0077); design `oracle` PASS WITH FIXES; plan `momus` OKAY WITH FIXES.
 - [Model catalog and credential-aware provider/model pickers](./model-catalog-and-pickers.md) - a
   coordinator cache of `models.dev` merged with global custom model providers, plus searchable
   settings pickers for `llm.model` (only providers with a configured credential at the target scope)

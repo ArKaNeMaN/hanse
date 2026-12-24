@@ -27,7 +27,11 @@ import {
   projectedResponseBytes,
   readProjectedPage,
 } from "../attachments/history.js";
-import { dedupeWarnings, planInlineDelivery } from "../attachments/inline.js";
+import {
+  dedupeWarnings,
+  INLINE_MAX_ATTACHMENTS,
+  planInlineDelivery,
+} from "../attachments/inline.js";
 import { isInlineSafeMime } from "../attachments/mime.js";
 import {
   encodeContentDisposition,
@@ -140,7 +144,7 @@ import { agentMediaServiceFor } from "./agent-media.js";
 import { type FoundApp, findApp, toManagedApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
 import { registerSseDrain } from "./deploy.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpTranslator, lifecycleErrorResponse, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 import { requireUiVersion } from "./ui-version.js";
 
@@ -214,6 +218,7 @@ export async function streamSessionEvents(
   request: HttpRequest,
   response: ServerResponse,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
     response.writeHead(401);
@@ -222,7 +227,7 @@ export async function streamSessionEvents(
   }
   if (principal.kind !== "human") {
     response.writeHead(403, { "content-type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: "only a human principal may read session events" }));
+    response.end(JSON.stringify({ error: tr("errors.chat.humanOnlyReadSessionEvents") }));
     return;
   }
   const match = /^\/api\/apps\/([^/]+)\/sessions\/([^/]+)\/events$/.exec(request.path);
@@ -235,14 +240,17 @@ export async function streamSessionEvents(
   if (found.app.deleting || found.project.deleting) {
     response.writeHead(409, { "content-type": "application/json; charset=utf-8" });
     response.end(
-      JSON.stringify({ error: "application is pending deletion", code: "deletion_pending" }),
+      JSON.stringify({
+        error: tr("errors.api.applicationDeletionPending"),
+        code: "deletion_pending",
+      }),
     );
     return;
   }
   const endpoint = deps.manager.endpointFor?.(found.app.id);
   if (endpoint === undefined) {
     response.writeHead(503, { "content-type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify({ error: "agent is stopped", code: "agent_stopped" }));
+    response.end(JSON.stringify({ error: tr("errors.api.agentStopped"), code: "agent_stopped" }));
     return;
   }
   const releaseSlot = appStreams.acquireBrowser(found.app.id);
@@ -250,7 +258,7 @@ export async function streamSessionEvents(
     response.writeHead(429, { "content-type": "application/json; charset=utf-8" });
     response.end(
       JSON.stringify({
-        error: "too many event streams for this application",
+        error: tr("errors.api.tooManyEventStreams"),
         code: "stream_limit",
       }),
     );
@@ -316,16 +324,19 @@ export async function streamSessionEvents(
 
 type UpstreamSessionCheck = "reachable" | "missing" | "gone" | "unavailable";
 
-function appNotFound(appKey: string): HttpResponse {
-  return json(404, { error: `unknown application: ${appKey}`, code: "app_not_found" });
+function appNotFound(appKey: string, tr: ServerTranslator): HttpResponse {
+  return json(404, {
+    error: tr("errors.api.unknownApplication", { appKey }),
+    code: "app_not_found",
+  });
 }
 
-function invalidSession(): HttpResponse {
-  return json(400, { error: "invalid session id", code: "invalid_session" });
+function invalidSession(tr: ServerTranslator): HttpResponse {
+  return json(400, { error: tr("errors.api.invalidSessionId"), code: "invalid_session" });
 }
 
-function agentUnavailable(): HttpResponse {
-  return json(503, { error: "agent is not running", code: "agent_unavailable" });
+function agentUnavailable(tr: ServerTranslator): HttpResponse {
+  return json(503, { error: tr("errors.api.agentNotRunning"), code: "agent_unavailable" });
 }
 
 async function checkUpstreamSession(
@@ -436,39 +447,46 @@ export function isStopRoute(pathname: string): boolean {
 
 /** Human-only, project-scoped cold start. A running app is reconnected, never restarted. */
 export async function handleStart(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const match = START_PATH.exec(request.path);
   if (match === null) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may start an agent" });
+    return json(403, { error: tr("errors.chat.humanOnlyStart") });
   }
   if (request.method !== "POST") {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   if (crossSiteMutation(request)) {
-    return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+    return json(403, {
+      error: tr("errors.api.crossSiteRejected"),
+      code: "cross_site_request",
+    });
   }
   const found = findApp(deps, projectParam(request), safeDecode(match[1] ?? ""));
   if (found === undefined) {
     return json(404, {
-      error: `unknown application: ${safeDecode(match[1] ?? "")}`,
+      error: tr("errors.api.unknownApplication", { appKey: safeDecode(match[1] ?? "") }),
       code: "unknown_app",
     });
   }
   if (found.app.deleting || found.project.deleting) {
     return json(409, {
-      error: "application is pending deletion",
+      error: tr("errors.api.applicationDeletionPending"),
       code: "deletion_pending",
     });
   }
   const manager = deps.manager;
   if (manager === undefined) {
-    return json(503, { error: "agent runtime is not configured", code: "agent_unavailable" });
+    return json(503, {
+      error: tr("errors.settings.agentRuntimeNotConfigured"),
+      code: "agent_unavailable",
+    });
   }
   try {
     await manager.ensure(toManagedApp(found), { origin: "operator" });
@@ -476,50 +494,60 @@ export async function handleStart(deps: HttpDeps, request: HttpRequest): Promise
     if (error instanceof DeletionPendingError) {
       return json(409, { error: error.message, code: error.code });
     }
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       return mapped;
     }
-    return json(502, { error: "agent failed to start", code: "agent_unavailable" });
+    return json(502, {
+      error: tr("errors.chat.agentFailedToStart"),
+      code: "agent_unavailable",
+    });
   }
   return json(200, { appId: found.app.id, state: "running" });
 }
 
 /** Human-only stop through the shared `stopApp()` path; a stopped app is a no-op. */
 export async function handleStop(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const match = STOP_PATH.exec(request.path);
   if (match === null) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may stop an agent" });
+    return json(403, { error: tr("errors.chat.humanOnlyStop") });
   }
   if (request.method !== "POST") {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   if (crossSiteMutation(request)) {
-    return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+    return json(403, {
+      error: tr("errors.api.crossSiteRejected"),
+      code: "cross_site_request",
+    });
   }
   const found = findApp(deps, projectParam(request), safeDecode(match[1] ?? ""));
   if (found === undefined) {
     return json(404, {
-      error: `unknown application: ${safeDecode(match[1] ?? "")}`,
+      error: tr("errors.api.unknownApplication", { appKey: safeDecode(match[1] ?? "") }),
       code: "unknown_app",
     });
   }
   if (found.app.deleting || found.project.deleting) {
     return json(409, {
-      error: "application is pending deletion",
+      error: tr("errors.api.applicationDeletionPending"),
       code: "deletion_pending",
     });
   }
   const manager = deps.manager;
   if (manager === undefined) {
-    return json(503, { error: "agent runtime is not configured", code: "agent_unavailable" });
+    return json(503, {
+      error: tr("errors.settings.agentRuntimeNotConfigured"),
+      code: "agent_unavailable",
+    });
   }
   let stopped: boolean;
   try {
@@ -531,13 +559,19 @@ export async function handleStop(deps: HttpDeps, request: HttpRequest): Promise<
     });
   } catch (error) {
     if (error instanceof DeletionPendingError) {
-      return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+      return json(409, {
+        error: tr("errors.api.applicationDeletionPending"),
+        code: "deletion_pending",
+      });
     }
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       return mapped;
     }
-    return json(502, { error: "agent failed to stop", code: "agent_unavailable" });
+    return json(502, {
+      error: tr("errors.chat.agentFailedToStop"),
+      code: "agent_unavailable",
+    });
   }
   return stopped
     ? json(200, { appId: found.app.id, state: "stopped", stopped: true })
@@ -628,6 +662,7 @@ async function handleDraft(
   request: HttpRequest,
   sessionId: string,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   if (request.method === "GET") {
     const now = nowIso();
     return sessionLocks.run(sessionLockKey(found.app.id, sessionId), () => {
@@ -647,34 +682,34 @@ async function handleDraft(
     });
   }
   if (request.method !== "PUT") {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(request.body ?? "");
   } catch {
-    return json(400, { error: "invalid JSON body", code: "invalid_json" });
+    return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return json(400, { error: "invalid JSON body", code: "invalid_json" });
+    return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
   }
   const value = (parsed as Record<string, unknown>).text;
   if (typeof value !== "string") {
-    return json(400, { error: "invalid JSON body", code: "invalid_json" });
+    return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
   }
   const text = value;
   if (Buffer.byteLength(text, "utf8") > MAX_DRAFT_BYTES) {
-    return json(400, { error: "draft too large", code: "draft_too_large" });
+    return json(400, { error: tr("errors.chat.draftTooLarge"), code: "draft_too_large" });
   }
   const endpoint = deps.manager?.endpointFor?.(found.app.id);
   const now = nowIso();
   return sessionLocks.run(sessionLockKey(found.app.id, sessionId), async () => {
     const check = await checkUpstreamSession(endpoint, sessionId);
     if (check === "missing") {
-      return json(404, { error: "session not found", code: "session_not_found" });
+      return json(404, { error: tr("errors.api.sessionNotFound"), code: "session_not_found" });
     }
     if (check === "gone") {
-      return json(410, { error: "session is gone", code: "session_gone" });
+      return json(410, { error: tr("errors.chat.sessionGone"), code: "session_gone" });
     }
     writeDraft(deps.db, found.app.id, sessionId, text, now);
     if (check === "reachable") {
@@ -691,16 +726,17 @@ async function handleTouch(
   found: FoundApp,
   sessionId: string,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const endpoint = deps.manager?.endpointFor?.(found.app.id);
   const now = nowIso();
   return sessionLocks.run(sessionLockKey(found.app.id, sessionId), async () => {
     if (endpoint !== undefined) {
       const check = await checkUpstreamSession(endpoint, sessionId);
       if (check === "missing") {
-        return json(404, { error: "session not found", code: "session_not_found" });
+        return json(404, { error: tr("errors.api.sessionNotFound"), code: "session_not_found" });
       }
       if (check === "gone") {
-        return json(410, { error: "session is gone", code: "session_gone" });
+        return json(410, { error: tr("errors.chat.sessionGone"), code: "session_gone" });
       }
       if (check === "reachable") {
         ensureSessionState(deps.db, found.app.id, sessionId, now);
@@ -717,18 +753,22 @@ async function handleDeleteIfEmpty(
   found: FoundApp,
   sessionId: string,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   if (found.app.deleting || found.project.deleting) {
-    return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+    return json(409, {
+      error: tr("errors.api.applicationDeletionPending"),
+      code: "deletion_pending",
+    });
   }
   const manager = deps.manager;
-  if (manager === undefined) return agentUnavailable();
+  if (manager === undefined) return agentUnavailable(tr);
   return sessionLocks.run(sessionLockKey(found.app.id, sessionId), async () => {
     const blocked = localSessionBlockReason(deps.db, found.app.id, sessionId);
     if (blocked !== undefined) {
       return json(200, { deleted: false, reason: blocked });
     }
     const endpoint = manager.endpointFor?.(found.app.id);
-    if (endpoint === undefined) return agentUnavailable();
+    if (endpoint === undefined) return agentUnavailable(tr);
     let upstreamGone = false;
     try {
       const page = await listMessagePage(endpoint, sessionId, {
@@ -746,7 +786,7 @@ async function handleDeleteIfEmpty(
         return json(200, { deleted: false, reason: "has_messages" });
       } else {
         return json(503, {
-          error: "could not verify the session is empty",
+          error: tr("errors.chat.emptyCheckFailed"),
           code: "empty_check_failed",
         });
       }
@@ -757,7 +797,7 @@ async function handleDeleteIfEmpty(
       } catch (error) {
         if (!isSessionGone(error)) {
           return json(503, {
-            error: "could not delete the session",
+            error: tr("errors.chat.deleteFailed"),
             code: "delete_failed",
           });
         }
@@ -776,26 +816,27 @@ async function handlePendingRetry(
   sessionId: string,
   pendingId: string,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const manager = deps.manager;
-  if (manager === undefined) return agentUnavailable();
+  if (manager === undefined) return agentUnavailable(tr);
   const forceParsed = parseForce(request.body);
   if (forceParsed.invalid) {
-    return json(400, { error: "invalid JSON body", code: "invalid_json" });
+    return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
   }
   const force = forceParsed.force;
   const recovery = manager.pendingRecovery;
-  if (recovery === undefined) return agentUnavailable();
+  if (recovery === undefined) return agentUnavailable(tr);
   const endpoint = manager.endpointFor?.(found.app.id);
-  if (endpoint === undefined) return agentUnavailable();
+  if (endpoint === undefined) return agentUnavailable(tr);
   const key = sessionLockKey(found.app.id, sessionId);
   const snapshot = await sessionLocks.run(key, () =>
     readPendingSend(deps.db, found.app.id, sessionId, pendingId),
   );
   if (snapshot === undefined) {
-    return json(404, { error: "pending send not found", code: "pending_not_found" });
+    return json(404, { error: tr("errors.chat.pendingNotFound"), code: "pending_not_found" });
   }
   if (snapshot.state === "sending") {
-    return json(409, { error: "send is still in flight", code: "pending_in_flight" });
+    return json(409, { error: tr("errors.chat.pendingInFlight"), code: "pending_in_flight" });
   }
   const outcome =
     snapshot.state === "failed"
@@ -809,13 +850,13 @@ async function handlePendingRetry(
   }
   if (outcome === "unknown" && (!force || snapshot.state !== "unknown")) {
     return json(409, {
-      error: "send outcome is still unknown",
+      error: tr("errors.chat.stillUnknown"),
       code: "still_unknown",
     });
   }
   if (outcome === "absent" && (await recovery.sessionMissing(found.app.id, sessionId))) {
     removeLocalSessionRows(deps, found, sessionId);
-    return json(404, { error: "session not found", code: "session_not_found" });
+    return json(404, { error: tr("errors.api.sessionNotFound"), code: "session_not_found" });
   }
   const refs = parseAttachmentRefs(snapshot.attachmentsJson);
   const requested: RequestedAttachmentInput[] = refs.map((ref) => ({
@@ -871,14 +912,14 @@ async function handlePendingRetry(
     return json(200, { retried: false, confirmed: true });
   }
   if ("inflight" in prepared) {
-    return json(409, { error: "send is still in flight", code: "pending_in_flight" });
+    return json(409, { error: tr("errors.chat.pendingInFlight"), code: "pending_in_flight" });
   }
   if ("missingAttachment" in prepared) {
-    return json(409, { error: "attachment file is missing", code: "attachment_missing" });
+    return json(409, { error: tr("errors.chat.attachmentMissing"), code: "attachment_missing" });
   }
   if ("failedPlan" in prepared && prepared.failedPlan !== undefined) {
     return json(prepared.failedPlan.status, {
-      error: prepared.failedPlan.message,
+      error: localizedFailureMessage(prepared.failedPlan.code, prepared.failedPlan.message, tr),
       code: prepared.failedPlan.code,
     });
   }
@@ -946,27 +987,28 @@ async function handlePendingDismiss(
   sessionId: string,
   pendingId: string,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const manager = deps.manager;
-  if (manager === undefined) return agentUnavailable();
+  if (manager === undefined) return agentUnavailable(tr);
   const forceParsed = parseForce(request.body);
   if (forceParsed.invalid) {
-    return json(400, { error: "invalid JSON body", code: "invalid_json" });
+    return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
   }
   const force = forceParsed.force;
   const recovery = manager.pendingRecovery;
-  if (recovery === undefined) return agentUnavailable();
+  if (recovery === undefined) return agentUnavailable(tr);
   const key = sessionLockKey(found.app.id, sessionId);
   const snapshot = await sessionLocks.run(key, () =>
     readPendingSend(deps.db, found.app.id, sessionId, pendingId),
   );
   if (snapshot === undefined) {
-    return json(404, { error: "pending send not found", code: "pending_not_found" });
+    return json(404, { error: tr("errors.chat.pendingNotFound"), code: "pending_not_found" });
   }
   if (snapshot.state === "sending") {
-    return json(409, { error: "send is still in flight", code: "pending_in_flight" });
+    return json(409, { error: tr("errors.chat.pendingInFlight"), code: "pending_in_flight" });
   }
   if (manager.endpointFor?.(found.app.id) === undefined) {
-    if (!force) return agentUnavailable();
+    if (!force) return agentUnavailable(tr);
     await sessionLocks.run(key, () => {
       const now = nowIso();
       deps.db.transaction(() => {
@@ -996,7 +1038,7 @@ async function handlePendingDismiss(
   }
   if (outcome === "unknown" && (!force || snapshot.state !== "unknown")) {
     return json(409, {
-      error: "send outcome is still unknown",
+      error: tr("errors.chat.stillUnknown"),
       code: "still_unknown",
     });
   }
@@ -1031,9 +1073,10 @@ async function handleSessionCreate(
   endpoint: string,
   request: HttpRequest,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const parsed = parseSessionTitle(request.body);
   if ("invalid" in parsed) {
-    return json(400, { error: "invalid session title", code: "invalid_title" });
+    return json(400, { error: tr("errors.chat.invalidTitle"), code: "invalid_title" });
   }
   const created = await createSession(
     endpoint,
@@ -1114,9 +1157,10 @@ async function dispatchTextSend(
   requested?: RequestedAttachmentInput[],
   streamID?: string,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const appRoot = appAttachmentRoot(deps, found);
   if (requested !== undefined && appRoot === undefined) {
-    return agentUnavailable();
+    return agentUnavailable(tr);
   }
   if (requested !== undefined && requested.length > 0) {
     let currentTitle: string | undefined;
@@ -1125,10 +1169,10 @@ async function dispatchTextSend(
       currentTitle = typeof session.title === "string" ? session.title : undefined;
     } catch (error) {
       if (error instanceof OpencodeHttpError && (error.status === 404 || error.status === 410)) {
-        return json(404, { error: "session not found", code: "session_not_found" });
+        return json(404, { error: tr("errors.api.sessionNotFound"), code: "session_not_found" });
       }
       return json(409, {
-        error: "the session title must be set before sending attachments",
+        error: tr("errors.chat.titleRequired"),
         code: "title_required",
       });
     }
@@ -1137,7 +1181,7 @@ async function dispatchTextSend(
         await patchSessionTitle(endpoint, sessionId, attachmentTitleForSend(text));
       } catch {
         return json(409, {
-          error: "the session title must be set before sending attachments",
+          error: tr("errors.chat.titleRequired"),
           code: "title_required",
         });
       }
@@ -1191,7 +1235,10 @@ async function dispatchTextSend(
     return { ok: true as const };
   });
   if (!prepared.ok) {
-    return json(prepared.status, { error: prepared.message, code: prepared.code });
+    return json(prepared.status, {
+      error: localizedFailureMessage(prepared.code, prepared.message, tr),
+      code: prepared.code,
+    });
   }
   deps.manager?.noteActivity?.(found.app.id, "prompt");
   const parts = attachParts({ deps, found, sessionId, text, attachments });
@@ -1237,14 +1284,14 @@ async function dispatchTextSend(
       if (error instanceof OpencodeHttpError) {
         if (error.status === 404) {
           return json(404, {
-            error: "session not found",
+            error: tr("errors.api.sessionNotFound"),
             code: "session_not_found",
             outcome: "not_sent",
           });
         }
         if (error.status === 405) {
           return json(502, {
-            error: "async prompt route unavailable",
+            error: tr("errors.chat.asyncUnavailable"),
             code: "async_unavailable",
             outcome: "not_sent",
           });
@@ -1289,7 +1336,7 @@ async function dispatchTextSend(
       ["sending"],
     );
     return json(503, {
-      error: "another blocking send is in flight",
+      error: tr("errors.chat.blockingBusy"),
       code: "blocking_busy",
       outcome: "not_sent",
       userMessageID: messageID,
@@ -1437,13 +1484,61 @@ function headerValue(headers: IncomingMessage["headers"], name: string): string 
   return Array.isArray(value) ? value[0] : value;
 }
 
+function localizedFailureMessage(code: string, fallback: string, tr: ServerTranslator): string {
+  switch (code) {
+    case "too_many_attachments":
+      return tr("errors.chat.tooManyAttachments");
+    case "invalid_attachment_item":
+      return tr("errors.chat.duplicateAttachmentId");
+    case "attachment_not_found":
+      return tr("errors.chat.attachmentNotFound");
+    case "attachment_uploading":
+      return tr("errors.chat.attachmentUploading");
+    case "attachment_missing":
+      return tr("errors.chat.attachmentMissing");
+    case "attachment_in_flight":
+      return tr("errors.chat.attachmentInFlight");
+    case "attachment_unknown":
+      return tr("errors.chat.attachmentDeliveryUnknown");
+    case "attachment_sent":
+      return tr("errors.chat.attachmentSentRedeliver");
+    case "message_attachments_too_large":
+      return tr("errors.chat.messageAttachmentsTooLarge");
+    case "too_many_inline_attachments":
+      return tr("errors.chat.tooManyInlineAttachments", { max: INLINE_MAX_ATTACHMENTS });
+    case "inline_budget_exceeded":
+      return tr("errors.chat.inlineBudgetExceeded");
+    default:
+      return fallback;
+  }
+}
+
+function uploadFailureMessage(error: UploadStreamError, tr: ServerTranslator): string {
+  if (error.code === "file_too_large") {
+    return error.message === "image exceeds the upload cap"
+      ? tr("errors.chat.imageTooLarge")
+      : tr("errors.chat.fileTooLarge");
+  }
+  if (error.code === "empty_file") {
+    return tr("errors.chat.uploadedFileEmpty");
+  }
+  if (error.code === "attachment_storage_full") {
+    return tr("errors.chat.attachmentsVolumeFull");
+  }
+  if (error.code === "upload_aborted") {
+    return tr("errors.chat.uploadInterrupted");
+  }
+  return error.message;
+}
+
 function uploadLifecycleError(
   error: unknown,
+  tr: ServerTranslator,
 ): { status: number; body: unknown; headers?: Record<string, string> } | undefined {
   if (error instanceof DeletionPendingError) {
     return { status: 409, body: { error: error.message, code: error.code } };
   }
-  const mapped = lifecycleErrorResponse(error);
+  const mapped = lifecycleErrorResponse(error, tr);
   if (mapped !== undefined) {
     return {
       status: mapped.status,
@@ -1464,9 +1559,10 @@ export async function handleAttachmentUpload(
   response: ServerResponse,
   url: URL,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const match = /^\/api\/apps\/([^/]+)\/attachments$/.exec(url.pathname);
   if (match === null) {
-    respondJson(response, 404, { error: "not found" });
+    respondJson(response, 404, { error: tr("errors.api.notFound") });
     return;
   }
   const httpRequest: HttpRequest = {
@@ -1485,18 +1581,18 @@ export async function handleAttachmentUpload(
   const principal = principalFrom(deps, httpRequest);
   if (principal === undefined) {
     request.resume();
-    respondJson(response, 401, { error: "sign in required" });
+    respondJson(response, 401, { error: tr("errors.api.signInRequired") });
     return;
   }
   if (principal.kind !== "human") {
     request.resume();
-    respondJson(response, 403, { error: "only a human principal may upload attachments" });
+    respondJson(response, 403, { error: tr("errors.chat.humanOnlyUpload") });
     return;
   }
   if (crossSiteMutation(httpRequest)) {
     request.resume();
     respondJson(response, 403, {
-      error: "cross-site request rejected",
+      error: tr("errors.api.crossSiteRejected"),
       code: "cross_site_request",
     });
     return;
@@ -1505,7 +1601,7 @@ export async function handleAttachmentUpload(
   if (found === undefined) {
     request.resume();
     respondJson(response, 404, {
-      error: `unknown application: ${match[1] ?? ""}`,
+      error: tr("errors.api.unknownApplication", { appKey: match[1] ?? "" }),
       code: "app_not_found",
     });
     return;
@@ -1513,7 +1609,7 @@ export async function handleAttachmentUpload(
   if (found.app.deleting || found.project.deleting) {
     request.resume();
     respondJson(response, 409, {
-      error: "application is pending deletion",
+      error: tr("errors.api.applicationDeletionPending"),
       code: "deletion_pending",
     });
     return;
@@ -1521,7 +1617,10 @@ export async function handleAttachmentUpload(
   const sessionId = url.searchParams.get("session") ?? "";
   if (!isSessionId(sessionId)) {
     request.resume();
-    respondJson(response, 400, { error: "invalid session id", code: "invalid_session" });
+    respondJson(response, 400, {
+      error: tr("errors.api.invalidSessionId"),
+      code: "invalid_session",
+    });
     return;
   }
   const filename = safeOriginalName(
@@ -1529,7 +1628,10 @@ export async function handleAttachmentUpload(
   );
   if (filename.length === 0) {
     request.resume();
-    respondJson(response, 400, { error: "invalid filename", code: "invalid_filename" });
+    respondJson(response, 400, {
+      error: tr("errors.chat.invalidFilename"),
+      code: "invalid_filename",
+    });
     return;
   }
   const rawLength = headerValue(request.headers, "content-length");
@@ -1539,13 +1641,19 @@ export async function handleAttachmentUpload(
     (!Number.isFinite(contentLength) || contentLength < 0 || contentLength > MAX_FILE_BYTES)
   ) {
     request.resume();
-    respondJson(response, 413, { error: "file exceeds the upload cap", code: "file_too_large" });
+    respondJson(response, 413, {
+      error: tr("errors.chat.fileTooLarge"),
+      code: "file_too_large",
+    });
     return;
   }
   const manager = deps.manager;
   if (manager === undefined) {
     request.resume();
-    respondJson(response, 503, { error: "agent is not running", code: "agent_unavailable" });
+    respondJson(response, 503, {
+      error: tr("errors.api.agentNotRunning"),
+      code: "agent_unavailable",
+    });
     return;
   }
   let endpoint: string;
@@ -1556,21 +1664,30 @@ export async function handleAttachmentUpload(
     });
   } catch (error) {
     request.resume();
-    const mapped = uploadLifecycleError(error);
+    const mapped = uploadLifecycleError(error, tr);
     if (mapped !== undefined) {
       respondJson(response, mapped.status, mapped.body, mapped.headers);
       return;
     }
-    respondJson(response, 503, { error: "agent is not running", code: "agent_unavailable" });
+    respondJson(response, 503, {
+      error: tr("errors.api.agentNotRunning"),
+      code: "agent_unavailable",
+    });
     return;
   }
   const check = await checkUpstreamSession(endpoint, sessionId);
   if (check !== "reachable") {
     request.resume();
     if (check === "missing" || check === "gone") {
-      respondJson(response, 404, { error: "session not found", code: "session_not_found" });
+      respondJson(response, 404, {
+        error: tr("errors.api.sessionNotFound"),
+        code: "session_not_found",
+      });
     } else {
-      respondJson(response, 503, { error: "agent is not running", code: "agent_unavailable" });
+      respondJson(response, 503, {
+        error: tr("errors.api.agentNotRunning"),
+        code: "agent_unavailable",
+      });
     }
     return;
   }
@@ -1578,7 +1695,7 @@ export async function handleAttachmentUpload(
   if (appRoot === undefined) {
     request.resume();
     respondJson(response, 503, {
-      error: "attachment storage is unavailable",
+      error: tr("errors.chat.attachmentStorageUnavailable"),
       code: "agent_unavailable",
     });
     return;
@@ -1596,7 +1713,7 @@ export async function handleAttachmentUpload(
     respondJson(
       response,
       429,
-      { error: "too many concurrent uploads", code: "upload_busy" },
+      { error: tr("errors.chat.uploadBusy"), code: "upload_busy" },
       { "retry-after": "2" },
     );
     return;
@@ -1635,7 +1752,9 @@ export async function handleAttachmentUpload(
     }
     if (tempPath === undefined) {
       request.resume();
-      respondJson(response, 500, { error: "attachment storage is unavailable" });
+      respondJson(response, 500, {
+        error: tr("errors.chat.attachmentStorageUnavailable"),
+      });
       return;
     }
     activeUploadIds.add(id);
@@ -1724,7 +1843,7 @@ export async function handleAttachmentUpload(
     committed = true;
     const row = readAttachment(deps.db, found.app.id, id);
     if (row === undefined) {
-      respondJson(response, 500, { error: "upload failed" });
+      respondJson(response, 500, { error: tr("errors.chat.uploadFailed") });
       return;
     }
     respondJson(response, 201, {
@@ -1751,10 +1870,13 @@ export async function handleAttachmentUpload(
       }
       const status =
         error.code === "file_too_large" ? 413 : error.code === "empty_file" ? 400 : 507;
-      respondJson(response, status, { error: error.message, code: error.code });
+      respondJson(response, status, {
+        error: uploadFailureMessage(error, tr),
+        code: error.code,
+      });
       return;
     }
-    respondJson(response, 500, { error: "upload failed" });
+    respondJson(response, 500, { error: tr("errors.chat.uploadFailed") });
   } finally {
     uploadCoordinator.release(found.app.id, declaredSize);
     activeUploadIds.delete(id);
@@ -1768,9 +1890,10 @@ export async function handleAttachmentDownload(
   response: ServerResponse,
   url: URL,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const match = /^\/api\/apps\/([^/]+)\/attachments\/([^/]+)$/.exec(url.pathname);
   if (match === null) {
-    respondJson(response, 404, { error: "not found" });
+    respondJson(response, 404, { error: tr("errors.api.notFound") });
     return;
   }
   const httpRequest: HttpRequest = {
@@ -1785,28 +1908,37 @@ export async function handleAttachmentDownload(
   };
   const principal = principalFrom(deps, httpRequest);
   if (principal === undefined) {
-    respondJson(response, 401, { error: "sign in required" });
+    respondJson(response, 401, { error: tr("errors.api.signInRequired") });
     return;
   }
   if (principal.kind !== "human") {
-    respondJson(response, 403, { error: "only a human principal may download attachments" });
+    respondJson(response, 403, { error: tr("errors.chat.humanOnlyDownload") });
     return;
   }
   const found = findApp(deps, projectParam(httpRequest), safeDecode(match[1] ?? ""));
   if (found === undefined) {
-    respondJson(response, 404, { error: "attachment not found", code: "attachment_not_found" });
+    respondJson(response, 404, {
+      error: tr("errors.chat.attachmentNotFound"),
+      code: "attachment_not_found",
+    });
     return;
   }
   const appRoot = appAttachmentRoot(deps, found);
   const row = readAttachment(deps.db, found.app.id, safeDecode(match[2] ?? ""));
   if (appRoot === undefined || row === undefined || row.state !== "available") {
-    respondJson(response, 404, { error: "attachment not found", code: "attachment_not_found" });
+    respondJson(response, 404, {
+      error: tr("errors.chat.attachmentNotFound"),
+      code: "attachment_not_found",
+    });
     return;
   }
   const opened = openAttachmentFile(appRoot, row);
   if (opened === undefined) {
     markAttachmentMissing(deps.db, row.id, nowIso());
-    respondJson(response, 404, { error: "attachment not found", code: "attachment_not_found" });
+    respondJson(response, 404, {
+      error: tr("errors.chat.attachmentNotFound"),
+      code: "attachment_not_found",
+    });
     return;
   }
   const mime = row.mime ?? "application/octet-stream";
@@ -1836,58 +1968,77 @@ async function handleAttachmentMutation(
   request: HttpRequest,
   attachmentId: string,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   if (crossSiteMutation(request)) {
-    return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+    return json(403, {
+      error: tr("errors.api.crossSiteRejected"),
+      code: "cross_site_request",
+    });
   }
   if (request.method !== "PATCH" && request.method !== "DELETE") {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   const row = readAttachment(deps.db, found.app.id, attachmentId);
   if (row === undefined) {
     if (request.method === "DELETE") {
       return json(200, { deleted: false });
     }
-    return json(404, { error: "attachment not found", code: "attachment_not_found" });
+    return json(404, {
+      error: tr("errors.chat.attachmentNotFound"),
+      code: "attachment_not_found",
+    });
   }
   const key = sessionLockKey(found.app.id, row.sessionId);
   if (request.method === "PATCH") {
     return sessionLocks.run(key, () => {
       const current = readAttachment(deps.db, found.app.id, attachmentId);
       if (current === undefined || current.state === "missing") {
-        return json(404, { error: "attachment not found", code: "attachment_not_found" });
+        return json(404, {
+          error: tr("errors.chat.attachmentNotFound"),
+          code: "attachment_not_found",
+        });
       }
       if (current.state === "uploading") {
         return json(409, {
-          error: "attachment is still uploading",
+          error: tr("errors.chat.attachmentUploading"),
           code: "attachment_uploading",
         });
       }
       const states = deliveryStatesForAttachment(deps.db, found.app.id, current.id);
       if (states.some((state) => state === "sending")) {
-        return json(409, { error: "delivery is in flight", code: "delivery_in_flight" });
+        return json(409, {
+          error: tr("errors.chat.deliveryInFlight"),
+          code: "delivery_in_flight",
+        });
       }
       if (states.some((state) => state === "unknown")) {
-        return json(409, { error: "delivery outcome is unknown", code: "attachment_unknown" });
+        return json(409, {
+          error: tr("errors.chat.attachmentUnknown"),
+          code: "attachment_unknown",
+        });
       }
       if (states.some((state) => state === "sent")) {
-        return json(409, { error: "attachment was already sent", code: "attachment_sent" });
+        return json(409, {
+          error: tr("errors.chat.attachmentSent"),
+          code: "attachment_sent",
+        });
       }
       let parsed: unknown;
       try {
         parsed = JSON.parse(request.body ?? "");
       } catch {
-        return json(400, { error: "invalid JSON body", code: "invalid_json" });
+        return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
       }
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        return json(400, { error: "invalid JSON body", code: "invalid_json" });
+        return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
       }
       const mode = (parsed as Record<string, unknown>).mode;
       if (mode !== "auto" && mode !== "inline" && mode !== "file") {
-        return json(400, { error: "invalid attachment mode", code: "invalid_mode" });
+        return json(400, { error: tr("errors.chat.invalidMode"), code: "invalid_mode" });
       }
       if (mode === "inline" && !isInlineKind(current.kind)) {
         return json(400, {
-          error: "this attachment kind cannot be sent inline",
+          error: tr("errors.chat.modeNotSupported"),
           code: "mode_not_supported",
         });
       }
@@ -1906,17 +2057,29 @@ async function handleAttachmentMutation(
       return json(200, { deleted: false });
     }
     if (current.state === "uploading") {
-      return json(409, { error: "attachment is still uploading", code: "attachment_uploading" });
+      return json(409, {
+        error: tr("errors.chat.attachmentUploading"),
+        code: "attachment_uploading",
+      });
     }
     const states = deliveryStatesForAttachment(deps.db, found.app.id, current.id);
     if (states.some((state) => state === "sending")) {
-      return json(409, { error: "delivery is in flight", code: "delivery_in_flight" });
+      return json(409, {
+        error: tr("errors.chat.deliveryInFlight"),
+        code: "delivery_in_flight",
+      });
     }
     if (states.some((state) => state === "unknown")) {
-      return json(409, { error: "delivery outcome is unknown", code: "attachment_unknown" });
+      return json(409, {
+        error: tr("errors.chat.attachmentUnknown"),
+        code: "attachment_unknown",
+      });
     }
     if (states.some((state) => state === "sent")) {
-      return json(409, { error: "attachment was already sent", code: "attachment_sent" });
+      return json(409, {
+        error: tr("errors.chat.attachmentSent"),
+        code: "attachment_sent",
+      });
     }
     if (appRoot !== undefined && current.relPath !== null) {
       removeFileQuiet(finalPathFor(appRoot, current));
@@ -1942,15 +2105,18 @@ export class AgentStoppedError extends Error {
 }
 
 /** The single response shape for a read attempt against a stopped app. */
-export function agentStoppedResponse(): HttpResponse {
-  return json(503, { error: "agent is stopped", code: "agent_stopped" });
+export function agentStoppedResponse(tr: ServerTranslator = httpTranslator()): HttpResponse {
+  return json(503, { error: tr("errors.api.agentStopped"), code: "agent_stopped" });
 }
 
 /** Map read-path failures that have a stable HTTP response; `undefined` means "keep throwing". */
-function readFailureResponse(error: unknown): HttpResponse | undefined {
-  if (error instanceof AgentStoppedError) return agentStoppedResponse();
+function readFailureResponse(error: unknown, tr: ServerTranslator): HttpResponse | undefined {
+  if (error instanceof AgentStoppedError) return agentStoppedResponse(tr);
   if (isTransportFailure(error)) {
-    return json(502, { error: "agent is unavailable", code: "agent_unavailable" });
+    return json(502, {
+      error: tr("errors.api.agentUnavailable"),
+      code: "agent_unavailable",
+    });
   }
   return undefined;
 }
@@ -1974,6 +2140,7 @@ async function withReadEndpoint<T>(
 }
 
 async function readSessionsResponse(deps: HttpDeps, found: FoundApp): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   try {
     return await withReadEndpoint(deps, found, async (endpoint) => {
       const statusesPromise = listSessionStatusesForList(endpoint).catch(() => undefined);
@@ -2015,7 +2182,7 @@ async function readSessionsResponse(deps: HttpDeps, found: FoundApp): Promise<Ht
       });
     });
   } catch (error) {
-    const mapped = readFailureResponse(error);
+    const mapped = readFailureResponse(error, tr);
     if (mapped !== undefined) return mapped;
     throw error;
   }
@@ -2028,6 +2195,7 @@ async function readMessagesResponse(
   limit: number | undefined,
   before: string | undefined,
 ): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   try {
     return await withReadEndpoint(deps, found, async (endpoint) => {
       const project = createMessageProjector({
@@ -2050,7 +2218,7 @@ async function readMessagesResponse(
         const payload = { messages };
         if (projectedResponseBytes(payload) > PROJECTED_RESPONSE_MAX_BYTES) {
           return json(502, {
-            error: "session too large to refresh",
+            error: tr("errors.chat.messagesTooLarge"),
             code: "messages_too_large",
           });
         }
@@ -2083,27 +2251,33 @@ async function readMessagesResponse(
         }
         if (payloadBytes > PROJECTED_RESPONSE_MAX_BYTES) {
           return json(502, {
-            error: "session too large to refresh",
+            error: tr("errors.chat.messagesTooLarge"),
             code: "messages_too_large",
           });
         }
         return json(200, payload);
       } catch (error) {
         if (error instanceof OpencodeHttpError && error.status === 400 && before !== undefined) {
-          return json(400, { error: "invalid message cursor", code: "invalid_cursor" });
+          return json(400, {
+            error: tr("errors.chat.invalidCursor"),
+            code: "invalid_cursor",
+          });
         }
         if (error instanceof OpencodeHttpError && error.status === 404) {
-          return json(404, { error: "session not found", code: "session_not_found" });
+          return json(404, {
+            error: tr("errors.api.sessionNotFound"),
+            code: "session_not_found",
+          });
         }
         if (error instanceof OpencodeHttpError && error.code === "messages_too_large") {
           return json(502, {
-            error: "session too large to refresh",
+            error: tr("errors.chat.messagesTooLarge"),
             code: "messages_too_large",
           });
         }
         if (error instanceof OpencodeHttpError && error.code === "history_busy") {
           return json(503, {
-            error: "history is busy; retry shortly",
+            error: tr("errors.chat.historyBusy"),
             code: "history_busy",
           });
         }
@@ -2111,7 +2285,7 @@ async function readMessagesResponse(
       }
     });
   } catch (error) {
-    const mapped = readFailureResponse(error);
+    const mapped = readFailureResponse(error, tr);
     if (mapped !== undefined) return mapped;
     throw error;
   }
@@ -2234,29 +2408,43 @@ async function readTurnResponse(
   found: FoundApp,
   sessionId: string,
 ): Promise<HttpResponse> {
-  if (deps.manager === undefined) return agentStoppedResponse();
+  const tr = httpTranslator(deps.settings);
+  if (deps.manager === undefined) return agentStoppedResponse(tr);
   try {
     return await withReadEndpoint(deps, found, async (endpoint) =>
       json(200, await turnSnapshotFor(deps, found, endpoint, sessionId)),
     );
   } catch (error) {
-    if (error instanceof AgentStoppedError) return agentStoppedResponse();
+    if (error instanceof AgentStoppedError) return agentStoppedResponse(tr);
     if (error instanceof OpencodeHttpError) {
       if (error.status === 404 || error.status === 410) {
-        return json(404, { error: "session not found", code: "session_not_found" });
+        return json(404, {
+          error: tr("errors.api.sessionNotFound"),
+          code: "session_not_found",
+        });
       }
       if (error.code === "messages_too_large") {
-        return json(502, { error: "turn history is too large", code: "messages_too_large" });
+        return json(502, {
+          error: tr("errors.chat.turnHistoryTooLarge"),
+          code: "messages_too_large",
+        });
       }
       if (error.code === "history_busy") {
-        return json(503, { error: "history is busy; retry shortly", code: "history_busy" });
+        return json(503, {
+          error: tr("errors.chat.historyBusy"),
+          code: "history_busy",
+        });
       }
     }
-    return json(502, { error: "turn state is unavailable", code: "turn_unavailable" });
+    return json(502, {
+      error: tr("errors.chat.turnUnavailable"),
+      code: "turn_unavailable",
+    });
   }
 }
 
 export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const projectId = projectParam(request);
 
   if (START_PATH.test(request.path)) {
@@ -2294,35 +2482,38 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
     pendingMatch === null &&
     attachmentMatch === null
   ) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (request.method !== "GET" && crossSiteMutation(request)) {
-    return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+    return json(403, {
+      error: tr("errors.api.crossSiteRejected"),
+      code: "cross_site_request",
+    });
   }
   if (abortMatch !== null && principal.kind !== "human") {
-    return json(403, { error: "only a human principal may abort a session" });
+    return json(403, { error: tr("errors.chat.humanOnlyAbort") });
   }
   if (abortMatch !== null && request.method !== "POST") {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   if (sessionMatch !== null && request.method === "DELETE" && principal.kind !== "human") {
-    return json(403, { error: "only a human principal may delete a session" });
+    return json(403, { error: tr("errors.chat.humanOnlyDelete") });
   }
   if (noticesMatch !== null && principal.kind !== "human") {
-    return json(403, { error: "only a human principal may read session notices" });
+    return json(403, { error: tr("errors.chat.humanOnlyNotices") });
   }
   if (noticesMatch !== null && request.method !== "GET") {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   if (turnMatch !== null && principal.kind !== "human") {
-    return json(403, { error: "only a human principal may read the turn state" });
+    return json(403, { error: tr("errors.chat.humanOnlyTurn") });
   }
   if (turnMatch !== null && request.method !== "GET") {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   const humanOnly =
     draftMatch !== null ||
@@ -2332,13 +2523,13 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
     pendingMatch !== null ||
     attachmentMatch !== null;
   if (humanOnly && principal.kind !== "human") {
-    return json(403, { error: "only a human principal may manage drafts" });
+    return json(403, { error: tr("errors.chat.humanOnlyDrafts") });
   }
   if (
     (draftMatch !== null && request.method === "PUT") ||
     (deleteIfEmptyMatch !== null && request.method === "POST")
   ) {
-    const versionFailure = requireUiVersion(request);
+    const versionFailure = requireUiVersion(request, tr);
     if (versionFailure !== undefined) {
       return versionFailure;
     }
@@ -2369,8 +2560,11 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
       attachmentMatch !== null ||
       noticesMatch !== null;
     return newRoutes
-      ? appNotFound(appKey)
-      : json(404, { error: `unknown application: ${appKey}`, code: "unknown_app" });
+      ? appNotFound(appKey, tr)
+      : json(404, {
+          error: tr("errors.api.unknownApplication", { appKey }),
+          code: "unknown_app",
+        });
   }
   const sessionId = safeDecode(
     (sessionMatch ??
@@ -2393,32 +2587,32 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
       pendingMatch !== null) &&
     !isSessionId(sessionId)
   ) {
-    return invalidSession();
+    return invalidSession(tr);
   }
   if (attachmentMatch !== null) {
     return handleAttachmentMutation(deps, found, request, safeDecode(attachmentMatch[2] ?? ""));
   }
   if (draftMatch !== null) {
     if (request.method !== "GET" && request.method !== "PUT") {
-      return json(405, { error: "method not allowed" });
+      return json(405, { error: tr("errors.api.methodNotAllowed") });
     }
     return handleDraft(deps, found, request, sessionId);
   }
   if (touchMatch !== null) {
     if (request.method !== "POST") {
-      return json(405, { error: "method not allowed" });
+      return json(405, { error: tr("errors.api.methodNotAllowed") });
     }
     return handleTouch(deps, found, sessionId);
   }
   if (deleteIfEmptyMatch !== null) {
     if (request.method !== "POST") {
-      return json(405, { error: "method not allowed" });
+      return json(405, { error: tr("errors.api.methodNotAllowed") });
     }
     return handleDeleteIfEmpty(deps, found, sessionId);
   }
   if (pendingRetryMatch !== null) {
     if (request.method !== "POST") {
-      return json(405, { error: "method not allowed" });
+      return json(405, { error: tr("errors.api.methodNotAllowed") });
     }
     return handlePendingRetry(
       deps,
@@ -2430,29 +2624,35 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
   }
   if (pendingMatch !== null) {
     if (request.method !== "DELETE") {
-      return json(405, { error: "method not allowed" });
+      return json(405, { error: tr("errors.api.methodNotAllowed") });
     }
     return handlePendingDismiss(deps, found, request, sessionId, safeDecode(pendingMatch[3] ?? ""));
   }
   if (sessionMatch !== null && request.method === "DELETE" && !isSessionId(sessionId)) {
-    return invalidSession();
+    return invalidSession(tr);
   }
   if (noticesMatch !== null) {
     if (found.app.deleting || found.project.deleting) {
-      return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+      return json(409, {
+        error: tr("errors.api.applicationDeletionPending"),
+        code: "deletion_pending",
+      });
     }
     let limit: number | undefined;
     if (request.query?.limit !== undefined) {
       limit = noticePageLimit(request.query.limit);
       if (limit === undefined) {
-        return json(400, { error: "invalid limit", code: "invalid_limit" });
+        return json(400, { error: tr("errors.chat.invalidLimit"), code: "invalid_limit" });
       }
     }
     let before: string | undefined;
     if (request.query?.before !== undefined) {
       before = noticeCursor(request.query.before.trim());
       if (before === undefined) {
-        return json(400, { error: "invalid notice cursor", code: "invalid_cursor" });
+        return json(400, {
+          error: tr("errors.chat.invalidNoticeCursor"),
+          code: "invalid_cursor",
+        });
       }
     }
     const page = new SessionNoticeStore(deps.db).list(found.app.id, sessionId, {
@@ -2463,29 +2663,38 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
   }
   if (turnMatch !== null) {
     if (found.app.deleting || found.project.deleting) {
-      return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+      return json(409, {
+        error: tr("errors.api.applicationDeletionPending"),
+        code: "deletion_pending",
+      });
     }
     return readTurnResponse(deps, found, sessionId);
   }
   if (deps.manager === undefined) {
-    return json(503, { error: "agent runtime is not configured" });
+    return json(503, { error: tr("errors.settings.agentRuntimeNotConfigured") });
   }
   if (abortMatch !== null) {
     if (found.app.deleting || found.project.deleting) {
-      return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+      return json(409, {
+        error: tr("errors.api.applicationDeletionPending"),
+        code: "deletion_pending",
+      });
     }
     const endpoint = deps.manager.endpointFor?.(found.app.id);
     if (endpoint === undefined) {
-      return json(503, { error: "agent is not running", code: "agent_not_running" });
+      return json(503, { error: tr("errors.api.agentNotRunning"), code: "agent_not_running" });
     }
     try {
       deps.manager.recordOperatorAbort?.(found.app.id, sessionId);
       return json(200, { aborted: await abortSession(endpoint, sessionId) });
     } catch (error) {
       if (error instanceof OpencodeHttpError && error.status === 404) {
-        return json(404, { error: "session not found", code: "session_not_found" });
+        return json(404, {
+          error: tr("errors.api.sessionNotFound"),
+          code: "session_not_found",
+        });
       }
-      return json(502, { error: "could not stop the turn", code: "abort_failed" });
+      return json(502, { error: tr("errors.chat.abortFailed"), code: "abort_failed" });
     }
   }
   const asyncSend =
@@ -2498,29 +2707,41 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
     if (rawLimit !== undefined) {
       limit = pageLimit(rawLimit);
       if (limit === undefined) {
-        return json(400, { error: "invalid limit", code: "invalid_limit" });
+        return json(400, { error: tr("errors.chat.invalidLimit"), code: "invalid_limit" });
       }
     }
     const rawBefore = request.query?.before;
     if (rawBefore !== undefined) {
       if (limit === undefined) {
-        return json(400, { error: "before requires limit", code: "cursor_requires_limit" });
+        return json(400, {
+          error: tr("errors.chat.cursorRequiresLimit"),
+          code: "cursor_requires_limit",
+        });
       }
       before = rawBefore.trim();
       if (before.length === 0) {
-        return json(400, { error: "invalid message cursor", code: "invalid_cursor" });
+        return json(400, {
+          error: tr("errors.chat.invalidCursor"),
+          code: "invalid_cursor",
+        });
       }
     }
   }
   if (sessionsMatch !== null && request.method === "GET") {
     if (found.app.deleting || found.project.deleting) {
-      return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+      return json(409, {
+        error: tr("errors.api.applicationDeletionPending"),
+        code: "deletion_pending",
+      });
     }
     return readSessionsResponse(deps, found);
   }
   if (messagesMatch !== null && request.method === "GET") {
     if (found.app.deleting || found.project.deleting) {
-      return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+      return json(409, {
+        error: tr("errors.api.applicationDeletionPending"),
+        code: "deletion_pending",
+      });
     }
     return readMessagesResponse(deps, found, sessionId, limit, before);
   }
@@ -2537,11 +2758,13 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
     if (error instanceof DeletionPendingError) {
       return json(409, { error: error.message, code: error.code });
     }
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       return mapped;
     }
-    const message = `agent failed to start: ${error instanceof Error ? error.message : String(error)}`;
+    const message = tr("errors.api.agentFailedToStartDetail", {
+      message: error instanceof Error ? error.message : String(error),
+    });
     return asyncSend
       ? json(502, { error: message, code: "agent_unavailable", outcome: "not_sent" })
       : json(502, { error: message });
@@ -2591,27 +2814,27 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
       try {
         body = JSON.parse(request.body ?? "{}") as { text?: unknown; attachments?: unknown };
       } catch {
-        return json(400, { error: "invalid JSON body", code: "invalid_json" });
+        return json(400, { error: tr("errors.api.invalidJsonBody"), code: "invalid_json" });
       }
       const text = typeof body.text === "string" ? body.text : "";
       const requested = parseRequestedAttachments(body.attachments);
       if (body.attachments !== undefined && requested === undefined) {
         return json(400, {
-          error: "invalid attachment item",
+          error: tr("errors.chat.invalidAttachmentItem"),
           code: "invalid_attachment_item",
         });
       }
       if (requested !== undefined && requested.length > MAX_ATTACHMENTS_PER_MESSAGE) {
         return json(400, {
-          error: "too many attachments",
+          error: tr("errors.chat.tooManyAttachments"),
           code: "too_many_attachments",
         });
       }
       if (text.trim().length === 0 && (requested === undefined || requested.length === 0)) {
-        return json(400, { error: "empty message", code: "empty_message" });
+        return json(400, { error: tr("errors.chat.emptyMessage"), code: "empty_message" });
       }
       if (Buffer.byteLength(text, "utf8") > MAX_DRAFT_BYTES) {
-        return json(400, { error: "message too large", code: "message_too_large" });
+        return json(400, { error: tr("errors.chat.messageTooLarge"), code: "message_too_large" });
       }
       const streamID =
         typeof body.streamID === "string"
@@ -2636,17 +2859,23 @@ export async function handleChat(deps: HttpDeps, request: HttpRequest): Promise<
     if (error instanceof DeletionPendingError) {
       return json(409, { error: error.message, code: error.code });
     }
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       return mapped;
     }
     if (error instanceof OpencodeHttpError && error.code === "messages_too_large") {
-      return json(502, { error: "session too large to refresh", code: "messages_too_large" });
+      return json(502, {
+        error: tr("errors.chat.messagesTooLarge"),
+        code: "messages_too_large",
+      });
     }
     if (error instanceof OpencodeHttpError && error.code === "history_busy") {
-      return json(503, { error: "history is busy; retry shortly", code: "history_busy" });
+      return json(503, {
+        error: tr("errors.chat.historyBusy"),
+        code: "history_busy",
+      });
     }
     return json(502, { error: error instanceof Error ? error.message : String(error) });
   }
-  return json(405, { error: "method not allowed" });
+  return json(405, { error: tr("errors.api.methodNotAllowed") });
 }

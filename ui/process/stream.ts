@@ -6,6 +6,8 @@
  * close path. It owns no DOM listeners or Pinia state; the page lifecycle drives it.
  */
 
+import { translate } from "../i18n/index.js";
+
 export type ProcessState = "starting" | "running" | "stopped" | "error";
 
 export type ProcessPhase =
@@ -246,7 +248,7 @@ export function createProcessStream(options: ProcessStreamOptions): ProcessStrea
     if (failures >= MAX_FAILURES) {
       terminal = true;
       setStatus("paused");
-      options.onLimit?.("The live process stream is unavailable. Polling will continue.");
+      options.onLimit?.(translate("chat.process.streamUnavailable"));
       return;
     }
     const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** Math.max(0, failures - 1));
@@ -276,9 +278,7 @@ export function createProcessStream(options: ProcessStreamOptions): ProcessStrea
       if (response.status === 429) {
         terminal = true;
         setStatus("paused");
-        options.onLimit?.(
-          "Too many live process streams for this application. Polling will continue.",
-        );
+        options.onLimit?.(translate("chat.process.streamTooMany"));
         return;
       }
       if (response.status === 401 || response.status === 403) {

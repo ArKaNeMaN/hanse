@@ -10,6 +10,8 @@ export interface RenderMarkdownOptions {
   diagrams?: boolean;
   /** Delay before asking the diagram renderer (typing coalescing). Defaults to 0. */
   diagramDelayMs?: number;
+  /** Optional injected translator for product labels, notes, and accessibility text. */
+  t?: (key: string) => string;
 }
 
 export type DiagramRenderer = (source: string, isCancelled?: () => boolean) => Promise<string> | null;

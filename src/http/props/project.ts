@@ -20,6 +20,7 @@ import type {
   HandoffState,
 } from "../../coordinator/handoff.js";
 import { masterChatHref } from "../../master/constants.js";
+import type { UiLocale } from "../../shared/i18n/locale.js";
 import { appDir } from "../apps.js";
 import type { ProjectView, SiteModel } from "../dashboard.js";
 import { ideFolderUrl, type RuntimeState } from "../ui.js";
@@ -33,6 +34,11 @@ import {
   reviewHref,
   sortedHandoffs,
 } from "./shared.js";
+
+export interface BuildProjectPropsOptions {
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
+}
 
 export interface ProjectSummaryProps {
   readonly id: string;
@@ -252,6 +258,7 @@ export function buildProjectHandoffProps(
   site: SiteModel,
   handoff: Handoff,
   returnTo: string,
+  _options: BuildProjectPropsOptions = {},
 ): ProjectHandoffProps {
   const approvalKind =
     handoff.replyState === "awaiting_approval"
@@ -325,7 +332,11 @@ export function buildProjectHandoffProps(
   };
 }
 
-export function buildProjectProps(site: SiteModel, projectId: string): ProjectProps | undefined {
+export function buildProjectProps(
+  site: SiteModel,
+  projectId: string,
+  _options: BuildProjectPropsOptions = {},
+): ProjectProps | undefined {
   const project = site.projects.find((candidate) => candidate.id === projectId);
   if (project === undefined) {
     return undefined;

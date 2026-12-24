@@ -33,6 +33,7 @@ import {
   isDeployRoute,
   isLongLivedStreamPath,
 } from "./deploy.js";
+import { httpLocale, type ServerTranslator } from "./errors.js";
 import { handleGit } from "./git.js";
 import { type HttpDeps, type HttpRequest, type HttpResponse, handleRequest } from "./handler.js";
 import { handleHandoffHttp } from "./handoff.js";
@@ -89,9 +90,15 @@ function decodePreviewSegment(value: string | undefined): string | undefined {
   }
 }
 
-function writePreviewNotFound(response: ServerResponse): void {
-  response.writeHead(404, { "content-type": "text/html; charset=utf-8" });
-  response.end(previewNotFoundPage());
+function writePreviewNotFound(
+  response: ServerResponse,
+  locale: ReturnType<typeof httpLocale>,
+): void {
+  response.writeHead(404, {
+    "content-type": "text/html; charset=utf-8",
+    "content-language": locale.locale,
+  });
+  response.end(previewNotFoundPage(locale.preferences));
 }
 
 function bodyLimitFor(url: string): number {
@@ -156,11 +163,11 @@ function isManagedAgentToken(deps: HttpDeps, request: IncomingMessage): boolean 
   return token !== undefined && verifyAgentToken(deps.db, token) !== undefined;
 }
 
-function rejectAgentToken(response: ServerResponse): void {
+function rejectAgentToken(response: ServerResponse, tr: ServerTranslator): void {
   response.writeHead(403, { "content-type": "application/json; charset=utf-8" });
   response.end(
     JSON.stringify({
-      error: "agent tokens may only call the MCP endpoint",
+      error: tr("errors.api.agentTokenForbidden"),
       code: "agent_token_forbidden",
     }),
   );
@@ -230,8 +237,9 @@ function writeHttpResponse(
     "content-type": result.contentType,
     ...(result.headers ?? {}),
   };
-  let body: string | Buffer = result.body;
+  let body: string | Buffer = result.bodyBytes ?? result.body;
   if (
+    result.bodyBytes === undefined &&
     result.body.length > 1024 &&
     result.headers?.["content-encoding"] === undefined &&
     isCompressible(result.contentType) &&
@@ -295,9 +303,12 @@ export function createHttpServer(deps: HttpDeps): Server {
   });
   const server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? "/", "http://localhost");
+    let localeCache: ReturnType<typeof httpLocale> | undefined;
+    const locale = () => (localeCache ??= httpLocale(deps.settings));
+    const tr: ServerTranslator = (key, params, count) => locale().tr(key, params, count);
 
     if (url.pathname !== "/internal/mcp" && isManagedAgentToken(deps, request)) {
-      rejectAgentToken(response);
+      rejectAgentToken(response, tr);
       return;
     }
 
@@ -325,7 +336,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           "cache-control": "no-store",
           allow: "GET",
         });
-        response.end(JSON.stringify({ error: "method not allowed" }));
+        response.end(JSON.stringify({ error: tr("errors.api.methodNotAllowed") }));
         return;
       }
       if (!isHumanCookie(deps, request.headers.cookie)) {
@@ -333,7 +344,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           "content-type": "application/json; charset=utf-8",
           "cache-control": "no-store",
         });
-        response.end(JSON.stringify({ error: "sign in required" }));
+        response.end(JSON.stringify({ error: tr("errors.api.signInRequired") }));
         return;
       }
       if (deps.ide === undefined) {
@@ -343,7 +354,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         });
         response.end(
           JSON.stringify({
-            error: "IDE lifecycle control is unavailable",
+            error: tr("errors.ide.unavailable"),
             code: "ide_unavailable",
           }),
         );
@@ -372,7 +383,7 @@ export function createHttpServer(deps: HttpDeps): Server {
             (url.pathname === "/ide" || url.pathname === "/ide/") &&
             (request.headers.accept ?? "").includes("text/html");
           if (documentRequest) {
-            writeHttpResponse(request, response, ideStartupResponse(status));
+            writeHttpResponse(request, response, ideStartupResponse(status, locale().preferences));
             return;
           }
           response.writeHead(503, {
@@ -382,7 +393,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           });
           response.end(
             JSON.stringify({
-              error: "IDE is starting",
+              error: tr("errors.ide.starting"),
               code: "ide_starting",
               state: status.state,
               phase: status.phase,
@@ -399,7 +410,7 @@ export function createHttpServer(deps: HttpDeps): Server {
     if (url.pathname === "/preview" || url.pathname.startsWith("/preview/")) {
       const match = PREVIEW_PATH.exec(url.pathname);
       if (match === null) {
-        writePreviewNotFound(response);
+        writePreviewNotFound(response, locale());
         return;
       }
       if (!isHumanCookie(deps, request.headers.cookie)) {
@@ -411,7 +422,9 @@ export function createHttpServer(deps: HttpDeps): Server {
           return;
         }
         response.writeHead(401, { "content-type": "application/json; charset=utf-8" });
-        response.end(JSON.stringify({ error: "sign in required", code: "preview_auth_required" }));
+        response.end(
+          JSON.stringify({ error: tr("errors.api.signInRequired"), code: "preview_auth_required" }),
+        );
         return;
       }
       const previews = deps.previews;
@@ -424,7 +437,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         appKey === undefined ||
         key === undefined
       ) {
-        writePreviewNotFound(response);
+        writePreviewNotFound(response, locale());
         return;
       }
       const found = findApp(deps, projectId, appKey);
@@ -436,7 +449,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         preview.projectId !== found.project.id ||
         preview.appKey !== found.app.appKey
       ) {
-        writePreviewNotFound(response);
+        writePreviewNotFound(response, locale());
         return;
       }
       if (match[4] === undefined) {
@@ -444,7 +457,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         response.end();
         return;
       }
-      proxyPreviewHttp(deps, request, response, preview);
+      proxyPreviewHttp(deps, request, response, preview, undefined, locale().preferences);
       return;
     }
 
@@ -458,7 +471,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       void handler(deps, request, response, url).catch(() => {
         if (!response.headersSent) {
           response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-          response.end(JSON.stringify({ error: "attachment request failed" }));
+          response.end(JSON.stringify({ error: tr("errors.server.attachmentRequestFailed") }));
         } else {
           response.end();
         }
@@ -472,7 +485,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       void handleAgentMediaDownload(deps, request, response, url).catch(() => {
         if (!response.headersSent) {
           response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-          response.end(JSON.stringify({ error: "agent media request failed" }));
+          response.end(JSON.stringify({ error: tr("errors.server.agentMediaRequestFailed") }));
         } else {
           response.end();
         }
@@ -488,7 +501,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         "content-type": "application/json; charset=utf-8",
         "cache-control": "no-store",
       });
-      response.end(JSON.stringify({ error: "method not allowed" }));
+      response.end(JSON.stringify({ error: tr("errors.api.methodNotAllowed") }));
       return;
     }
     if (isInlineMediaPath) {
@@ -498,7 +511,7 @@ export function createHttpServer(deps: HttpDeps): Server {
             "content-type": "application/json; charset=utf-8",
             "cache-control": "no-store",
           });
-          response.end(JSON.stringify({ error: "inline media request failed" }));
+          response.end(JSON.stringify({ error: tr("errors.server.inlineMediaRequestFailed") }));
         } else {
           response.end();
         }
@@ -512,7 +525,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         "content-type": "application/json; charset=utf-8",
         "cache-control": "no-store",
       });
-      response.end(JSON.stringify({ error: "method not allowed" }));
+      response.end(JSON.stringify({ error: tr("errors.api.methodNotAllowed") }));
       return;
     }
     if (isPartBodyPath) {
@@ -522,7 +535,7 @@ export function createHttpServer(deps: HttpDeps): Server {
             "content-type": "application/json; charset=utf-8",
             "cache-control": "no-store",
           });
-          response.end(JSON.stringify({ error: "part body request failed" }));
+          response.end(JSON.stringify({ error: tr("errors.server.partBodyRequestFailed") }));
         } else {
           response.end();
         }
@@ -555,14 +568,15 @@ export function createHttpServer(deps: HttpDeps): Server {
             response,
             staticErrorResponse({
               status: 500,
-              title: "Coordinator error",
-              message: "The coordinator hit an unexpected error while building this page.",
-              action: { href: "/", label: "Open overview" },
+              titleKey: "static.coordinatorError",
+              messageKey: "static.coordinatorErrorMessage",
+              action: { href: "/", labelKey: "static.openOverview" },
+              preferences: locale().preferences,
             }),
           );
         } else {
           response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-          response.end(JSON.stringify({ error: "request failed" }));
+          response.end(JSON.stringify({ error: tr("errors.server.requestFailed") }));
         }
       } else {
         response.end();
@@ -580,7 +594,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           .then((uiResponse) => {
             if (uiResponse === undefined) {
               response.writeHead(404, { "content-type": "application/json; charset=utf-8" });
-              response.end(JSON.stringify({ error: "not found" }));
+              response.end(JSON.stringify({ error: tr("errors.api.notFound") }));
               return;
             }
             writeHttpResponse(request, response, uiResponse);
@@ -588,7 +602,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           .catch(() => {
             if (!response.headersSent) {
               response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-              response.end(JSON.stringify({ error: "request failed" }));
+              response.end(JSON.stringify({ error: tr("errors.server.requestFailed") }));
             } else {
               response.end();
             }
@@ -601,7 +615,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           .then((uiResponse) => {
             if (uiResponse === undefined) {
               response.writeHead(404, { "content-type": "application/json; charset=utf-8" });
-              response.end(JSON.stringify({ error: "not found" }));
+              response.end(JSON.stringify({ error: tr("errors.api.notFound") }));
               return;
             }
             writeHttpResponse(request, response, uiResponse);
@@ -609,7 +623,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           .catch(() => {
             if (!response.headersSent) {
               response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-              response.end(JSON.stringify({ error: "request failed" }));
+              response.end(JSON.stringify({ error: tr("errors.server.requestFailed") }));
             } else {
               response.end();
             }
@@ -735,7 +749,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           response.writeHead(413, { "content-type": "application/json; charset=utf-8" });
           response.end(
             JSON.stringify({
-              error: "request body too large",
+              error: tr("errors.api.payloadTooLarge"),
               code: "payload_too_large",
             }),
           );
@@ -747,9 +761,10 @@ export function createHttpServer(deps: HttpDeps): Server {
             response,
             staticErrorResponse({
               status: 500,
-              title: "Coordinator error",
-              message: "The coordinator hit an unexpected error while building this page.",
-              action: { href: "/", label: "Open overview" },
+              titleKey: "static.coordinatorError",
+              messageKey: "static.coordinatorErrorMessage",
+              action: { href: "/", labelKey: "static.openOverview" },
+              preferences: locale().preferences,
             }),
           );
           return;

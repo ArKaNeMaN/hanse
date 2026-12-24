@@ -1,6 +1,6 @@
 # Hanse - Current State (read this first)
 
-> Last updated: 2026-12-23. This is the canonical description of what is **implemented right now**.
+> Last updated: 2026-12-24. This is the canonical description of what is **implemented right now**.
 > If this document and the code disagree, the code wins - update this document.
 > History and rationale: `docs/design/overview.md`, `docs/plans/0001-core.md`,
 > `docs/journal/0001-core.md`. Deployment: `docs/deployment.md`.
@@ -435,6 +435,22 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   status/icon/dialog primitives. Chrome is data-only: boot JSON carries the initial `ChromeData` and
   each `/api/ui/*` page response carries `{...props, chrome}`. There is no server-rendered chrome
   fragment and no `GET /api/ui/chrome`.
+- Interface language and fonts are global settings (`ui.locale` default `en`, `ui.fallback_locale`
+  default `en`, `ui.font_interface` `current|system-ui`, `ui.font_code` `current|fira-code`,
+  `ui.code_ligatures` default `false`), global-only and human-only; they are excluded from the
+  launch settings hash and never restart agents. The global **Interface** settings section saves
+  them through `/api/settings` and performs a full document reload so boot, server props/chrome,
+  `<html lang dir>`, and client messages share one locale. Resolution is `selected -> configured
+  fallback (deduped) -> raw key/placeholder`; browser `Accept-Language` never overrides the stored
+  setting. Server and client share `src/shared/i18n/locales/{en,ru}/*.json` slices (assembled in
+  `src/shared/i18n/messages/{en,ru}.ts`): the Node translator `src/i18n/server.ts` renders server
+  props, route chrome, static/error/IDE/preview pages, notices/errors, and Telegram wrappers, while
+  Vue I18n renders the SPA and lazy-loads the `ru` messages before mount. Every HTML document sets
+  `lang`/`dir` and `Content-Language`; SPA/login documents carry `data-ui-font`, `data-code-font`,
+  and `data-code-ligatures` before first paint, while standalone static/IDE/preview error pages
+  stay self-contained on system stacks. `--font-code` defaults to `--font-mono`; selecting Fira
+  Code swaps code surfaces/tool output/terminal font to the self-hosted variable font with optional
+  ligatures; metadata `.mono` stays on `--font-mono`. `current` UI/code stacks remain the defaults.
 - Authenticated pages: `/` fleet overview, `/projects`, `/projects/:id`,
   `/projects/:id/apps/:appKey`, `/settings`, `/projects/:id/settings`,
   `/projects/:id/apps/:appKey/settings`, `/skills`, `/projects/:id/skills`,
@@ -457,7 +473,10 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `/assets/vendor/xterm/xterm-6.0.0.js`, `/assets/vendor/xterm/xterm-6.0.0.css`,
   `/assets/vendor/xterm/addon-fit-0.11.0.js`,
   `/assets/vendor/xterm/addon-unicode11-0.9.0.js`,
-  `/assets/vendor/xterm/addon-unicode-graphemes-0.4.0.js`, and `/assets/favicon.svg`. There is no
+  `/assets/vendor/xterm/addon-unicode-graphemes-0.4.0.js`,
+  `/assets/vendor/firacode/5.3.1/fira-code-{latin,latin-ext,cyrillic,cyrillic-ext,symbols2}-wght-normal.woff2`,
+  and `/assets/favicon.svg`. Fira Code woff2 files are served as binary `font/woff2` with immutable
+  caching (SIL OFL-1.1, license/version/checksums in `assets/vendor/firacode/5.3.1/`). There is no
   `app.js` or `app-content.js`. The sandboxed Mermaid frame is served under the
   `/assets/ui/` prefix as `mermaid-frame.html` (`text/html`, `no-store`), outside the fixed
   `/assets/*` allowlist; the main client bundle does not import Mermaid.
@@ -1456,8 +1475,10 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   "restart required" once, even at the default, and nothing restarts silently.
   `git.user.name`/`git.user.email` are clearable strings (default `null`).
   The Vue settings page is a two-pane console: a scope ladder, a four-cell summary strip (set here,
-  inherited, needs attention, restart pending), a sticky six-section rail (Agent, Web tools, Context,
-  Notifications, Git, Restart & pending), and one active pane. Rows show the effective value, source,
+  inherited, needs attention, restart pending), a sticky rail (global-only **Interface**, Agent,
+  Web tools, Context, Notifications, Git, Skill sources, Restart & pending), and one active pane.
+  The global Interface pane edits `ui.locale`/`ui.fallback_locale` and font preferences; these keys
+  are global-only, human-only, non-clearable, and excluded from the launch settings hash. Rows show the effective value, source,
   and a G/P/A scope trace at rest; the editor, warnings, and actions are disclosed on demand. Below
   900px the rail becomes a horizontal tab strip and the page scrolls as one document. Saves use the
   JSON settings endpoints and refresh the affected props; there is no fragment contract and no
@@ -1894,7 +1915,12 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
 - Settings resolve global -> project -> application and can be cleared/inherited:
   `notifications.mode` (`off|attention|all`, default `all`), `notifications.telegram.enabled`
   (default `false`), `notifications.telegram.chat_id`, `notifications.public_base_url`,
-  `notifications.telegram.api_base_url`, and `notifications.include_answer` (default `true`).
+  `notifications.telegram.api_base_url`, `notifications.include_answer` (default `true`), and
+  `notifications.telegram.locale` (`en|ru`, default `en`, separate from `ui.locale`, hierarchical
+  and clearable). Telegram bodies/links/headings/expiry/host-memory labels are rendered at enqueue
+  time with the effective Telegram locale and global `ui.fallback_locale`; payload data stays
+  verbatim. Existing queued/sent chunks are not rewritten when the setting changes. The CLI/UI
+  test message uses the resolved global Telegram locale/fallback.
   The bot token and proxy URL are AES-256-GCM encrypted in `setting_secrets`; the settings API and
   UI expose status only and never the value. Notification routing settings are human-only for
   writes; the master agent can read them but cannot change them. `POST /api/settings/telegram`
@@ -1925,8 +1951,8 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `SocksProxyAgent` (HTTP(S) and SOCKS5/SOCKS5H), with a 15 s timeout and a 1 MiB response cap.
   The token and proxy are redacted from errors and never logged. Rich messages cannot disable link
   previews in the Bot API; plain messages disable them.
-- The settings page has a Notifications card for the six keys, write-only bot token/proxy forms, the
-  unconfigured warning, and the Send test action.
+- The settings page has a Notifications card for the notification keys plus a Telegram-language
+  selector, write-only bot token/proxy forms, the unconfigured warning, and the Send test action.
 
 ## Web IDE
 
@@ -2186,7 +2212,19 @@ Settings stage verification:
   `hanse web-mcp`; no paid DeepSeek Search/Fetch call was made (driver tests use a local fake
   server).
 
+Multilingual/interface-font stage verification: `npm run check:i18n`, `npm run lint`,
+`npm run typecheck`, `npm run typecheck:ui`, `npm run typecheck:e2e`, `npm run build`,
+`npm run check:ui`, `npm run check:sensitive`, the full UI suite (1,006 tests), the full server
+suite (3,906 executed + 4 skipped; two load-timeout tests passed isolated), and full
+`npx playwright test` (167 passed, 1 skipped) passed. Details: `docs/journal/0077-multilingual-webui.md`.
+
 ## Known limitations and residual risks
+
+- Interface language/font changes apply through a full document reload; a missing key follows the
+  configured `selected -> fallback` chain and then displays the raw key/placeholder rather than
+  silently selecting another locale. Telegram language changes apply only to newly enqueued
+  notifications (already formatted/sent outbox rows are not rewritten). Fira Code is opt-in with
+  `font-display: optional`; the current system UI/code stacks remain the defaults.
 
 - The per-app memory/CPU/PID limits are hard cgroup limits, not a memory-leak fix. The runtime now
   reaps orphaned children and bounds its own MCP and coordinator caches, but a long-running

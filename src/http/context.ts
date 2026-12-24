@@ -10,7 +10,7 @@ import {
 import { DeletionPendingError } from "../opencode/manager.js";
 import { findApp, toManagedApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpTranslator, lifecycleErrorResponse, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const CONTEXT_PATH = /^\/api\/apps\/([^/]+)\/sessions\/([^/]+)\/context$/;
@@ -33,16 +33,19 @@ function projectParam(request: HttpRequest): string | undefined {
   return project === undefined || project.length === 0 ? undefined : project;
 }
 
-function deletionPending(): HttpResponse {
-  return json(409, { error: "application is pending deletion", code: "deletion_pending" });
+function deletionPending(tr: ServerTranslator): HttpResponse {
+  return json(409, {
+    error: tr("errors.api.applicationDeletionPending"),
+    code: "deletion_pending",
+  });
 }
 
-function agentNotRunning(): HttpResponse {
-  return json(503, { error: "agent is not running", code: "agent_not_running" });
+function agentNotRunning(tr: ServerTranslator): HttpResponse {
+  return json(503, { error: tr("errors.api.agentNotRunning"), code: "agent_not_running" });
 }
 
-function sessionNotFound(): HttpResponse {
-  return json(404, { error: "session not found", code: "session_not_found" });
+function sessionNotFound(tr: ServerTranslator): HttpResponse {
+  return json(404, { error: tr("errors.api.sessionNotFound"), code: "session_not_found" });
 }
 
 function isMissingSession(error: unknown): boolean {
@@ -58,30 +61,29 @@ export function isContextRoute(_method: string, path: string): boolean {
 }
 
 export async function handleContext(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const contextMatch = CONTEXT_PATH.exec(request.path);
   const compactMatch = COMPACT_PATH.exec(request.path);
   if (contextMatch === null && compactMatch === null) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   const read = contextMatch !== null;
 
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
     return json(403, {
-      error: read
-        ? "only a human principal may read context"
-        : "only a human principal may compact a session",
+      error: read ? tr("errors.context.humanOnlyRead") : tr("errors.context.humanOnlyCompact"),
       code: "human_only",
     });
   }
   if ((read && request.method !== "GET") || (!read && request.method !== "POST")) {
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
   if (deps.manager === undefined) {
-    return json(503, { error: "agent runtime is not configured" });
+    return json(503, { error: tr("errors.settings.agentRuntimeNotConfigured") });
   }
 
   const match = contextMatch ?? compactMatch;
@@ -89,7 +91,10 @@ export async function handleContext(deps: HttpDeps, request: HttpRequest): Promi
   const sessionId = safeDecode(match?.[2] ?? "");
   const found = findApp(deps, projectParam(request), appKey);
   if (found === undefined) {
-    return json(404, { error: `unknown application: ${appKey}`, code: "unknown_app" });
+    return json(404, {
+      error: tr("errors.api.unknownApplication", { appKey }),
+      code: "unknown_app",
+    });
   }
 
   if (read) {
@@ -97,15 +102,15 @@ export async function handleContext(deps: HttpDeps, request: HttpRequest): Promi
       return json(200, await deps.manager.contextSnapshot(found.app.id, sessionId));
     } catch (error) {
       if (error instanceof AgentNotRunningError) {
-        return agentNotRunning();
+        return agentNotRunning(tr);
       }
       if (error instanceof DeletionPendingError) {
-        return deletionPending();
+        return deletionPending(tr);
       }
       if (isMissingSession(error)) {
-        return sessionNotFound();
+        return sessionNotFound(tr);
       }
-      return json(502, { error: "context is unavailable", code: "context_unavailable" });
+      return json(502, { error: tr("errors.context.unavailable"), code: "context_unavailable" });
     }
   }
 
@@ -113,13 +118,13 @@ export async function handleContext(deps: HttpDeps, request: HttpRequest): Promi
     await deps.manager.ensure(toManagedApp(found), { origin: "system", reason: "context" });
   } catch (error) {
     if (error instanceof DeletionPendingError) {
-      return deletionPending();
+      return deletionPending(tr);
     }
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       return mapped;
     }
-    return json(502, { error: "agent unavailable", code: "agent_unavailable" });
+    return json(502, { error: tr("errors.context.agentUnavailable"), code: "agent_unavailable" });
   }
 
   try {
@@ -127,32 +132,35 @@ export async function handleContext(deps: HttpDeps, request: HttpRequest): Promi
   } catch (error) {
     if (error instanceof NotTopLevelError) {
       return json(409, {
-        error: "compaction is only available for top-level sessions",
+        error: tr("errors.context.notTopLevel"),
         code: "not_top_level",
       });
     }
     if (error instanceof SessionBusyError) {
-      return json(409, { error: "session is busy", code: "session_busy" });
+      return json(409, { error: tr("errors.context.sessionBusy"), code: "session_busy" });
     }
     if (error instanceof CompactInProgressError) {
       return json(409, {
-        error: "a compaction is already in progress",
+        error: tr("errors.context.compactInProgress"),
         code: "compact_in_progress",
       });
     }
     if (error instanceof ModelUnavailableError) {
       return json(409, {
-        error: "no model is available for compaction",
+        error: tr("errors.context.modelUnavailable"),
         code: "model_unavailable",
       });
     }
     if (isMissingSession(error)) {
-      return sessionNotFound();
+      return sessionNotFound(tr);
     }
     if (error instanceof AgentNotRunningError) {
-      return agentNotRunning();
+      return agentNotRunning(tr);
     }
-    return json(502, { error: "compaction is unavailable", code: "compaction_unavailable" });
+    return json(502, {
+      error: tr("errors.context.compactionUnavailable"),
+      code: "compaction_unavailable",
+    });
   }
 
   deps.manager.noteActivity?.(found.app.id, "compact");

@@ -1,0 +1,211 @@
+{
+  "common": {
+    "anyApplication": "Any application",
+    "modes": {
+      "auto": "Auto",
+      "approve": "Approve",
+      "deny": "Deny"
+    },
+    "colFrom": "From",
+    "colTo": "To",
+    "colDispatch": "Dispatch",
+    "colReply": "Reply",
+    "colActions": "Actions"
+  },
+  "page": {
+    "overline": "Project",
+    "title": "Project",
+    "description": "Applications, handoff routes, and runtime state for this project.",
+    "baseBranchMeta": "base {branch}",
+    "countApplications": "{count} application | {count} applications",
+    "countWaiting": "{count} waiting | {count} waiting",
+    "updating": "Updating project…",
+    "loading": "Loading project…",
+    "settings": "Settings",
+    "openIde": "Open IDE",
+    "errors": {
+      "notFoundTitle": "Project not found",
+      "loadTitle": "Project could not be loaded",
+      "notFound": "This project no longer exists. It may have been deleted or renamed.",
+      "load": "Could not load this project."
+    },
+    "watch": {
+      "applications": "Applications",
+      "running": "Running",
+      "waiting": "Waiting",
+      "lastActivity": "Last activity"
+    },
+    "apps": {
+      "title": "Applications",
+      "count": "{count} app | {count} apps",
+      "add": "Add app",
+      "emptyTitle": "No applications",
+      "emptyBody": "Add the first application to this project, then start a chat with its agent.",
+      "addApplication": "Add application",
+      "colApplication": "Application",
+      "colKind": "Kind",
+      "colPath": "Path",
+      "colRuntime": "Runtime",
+      "deleting": "Deletion incomplete",
+      "restartRequired": "Restart required",
+      "chat": "Chat",
+      "openInIde": "Open {app} in IDE",
+      "openInIdeTitle": "Open in IDE",
+      "openApp": "Open {app} application",
+      "openAppTitle": "Open application"
+    },
+    "handoffs": {
+      "title": "Handoffs",
+      "emptyTitle": "No handoffs yet",
+      "emptyBody": "Route a change to a sibling application. Approval keeps the request in the inbox until an operator decides.",
+      "colRoute": "Route",
+      "colState": "State",
+      "colSummary": "Summary",
+      "colUpdated": "Updated",
+      "review": "Review"
+    },
+    "waiting": {
+      "ariaLabel": "Project attention",
+      "title": "Waiting for approval",
+      "emptyTitle": "Nothing waiting",
+      "emptyBody": "Approval requests from this project appear here.",
+      "openInbox": "Open inbox",
+      "handoffAria": "Handoff from {from} to {to}",
+      "origin": "origin",
+      "target": "target"
+    },
+    "manifest": {
+      "title": "Manifest",
+      "overline": "Manifest",
+      "badge": "project",
+      "manifestPath": ".hanse/project.yaml",
+      "baseBranch": "Base branch",
+      "applications": "Applications",
+      "rootPath": "Root path"
+    },
+    "deletion": {
+      "title": "Danger zone",
+      "incomplete": "Deletion incomplete",
+      "destructive": "Destructive",
+      "incompleteBody": "A previous deletion did not finish. Retry to remove the remaining applications, records, and runtime resources. Chat and start stay disabled until deletion completes.",
+      "body": "Deleting this project removes every application, session, handoff, credential, and managed image. Source files are kept unless you choose to delete them too.",
+      "retry": "Retry deletion",
+      "delete": "Delete project"
+    }
+  },
+  "master": {
+    "overline": "Master",
+    "title": "Hanse master",
+    "description": "Built-in assistant that configures and operates this Hanse instance.",
+    "openChat": "Open chat",
+    "settings": "Settings",
+    "runtimeLabel": "Runtime",
+    "kindLabel": "Kind",
+    "agentTitle": "Master agent",
+    "badge": "system",
+    "paragraph1": "The master runs as an isolated agent. It creates projects and applications, writes their instructions, changes non-secret settings, and starts or restarts application agents through its Hanse tools.",
+    "paragraph2": "Its own directory is coordinator-managed and read-only inside its container. Its instructions are rewritten from the coordinator on every start.",
+    "paragraph3": "Skills can be created, inspected, updated, enabled/disabled, and overridden from the master chat; deleting or renaming them stays operator-only. Provider keys, git credentials, image builds, and project deletion are operator-only UI actions.",
+    "applicationSettings": "Application settings",
+    "skills": "Skills"
+  },
+  "policy": {
+    "title": "Handoff policy",
+    "description": "The most specific rule wins: exact pair, then one wildcard (a from-specific rule wins a tie), then the project default. No matching rule means {dispatch} dispatch and {reply} reply.",
+    "autoValue": "auto",
+    "ruleCount": "{count} rules | {count} rules",
+    "empty": "No rules. Dispatch and replies are autonomous for every directed pair.",
+    "delete": "Delete",
+    "save": "Save rule",
+    "toasts": {
+      "saved": "Handoff policy saved.",
+      "deleted": "Handoff policy rule deleted."
+    },
+    "errors": {
+      "save": "Could not save the handoff policy.",
+      "delete": "Could not delete the handoff policy rule."
+    }
+  },
+  "grants": {
+    "title": "Cross-project grants",
+    "description": "A grant lets an application in this project route work to an application in another project. Grants are owned by the source project; the target project only sees them read-only.",
+    "grantCount": "{count} grants | {count} grants",
+    "outboundEmpty": "No outbound grants. This project can only hand off to its own applications.",
+    "colTargetProject": "Target project",
+    "colSourceProject": "Source project",
+    "revoke": "Revoke",
+    "newTitle": "New outbound grant",
+    "noTargets": "No other projects available",
+    "save": "Save grant",
+    "inboundTitle": "Inbound grants",
+    "inboundDescription": "Read-only. These grants were created by other projects; this is visibility, not consent, and only the source project can revoke them.",
+    "inboundEmpty": "No other project may route work into this project.",
+    "toasts": {
+      "saved": "Cross-project grant saved.",
+      "revoked": "Cross-project grant revoked."
+    },
+    "errors": {
+      "save": "Could not save the cross-project grant.",
+      "revoke": "Could not revoke the cross-project grant."
+    }
+  },
+  "addApp": {
+    "title": "Add application",
+    "toastAdded": "Application added.",
+    "errorAdd": "Could not add application.",
+    "nameLabel": "Application name (required)",
+    "namePlaceholder": "gateway",
+    "nameHint": "Used as the application name. The app key is the last segment of Path; when Path is empty, the name slug supplies it.",
+    "pathLabel": "Path, optional",
+    "pathPlaceholder": "apps/gateway",
+    "pathHint": "Relative to the project root. Defaults to apps/{slug}.",
+    "remoteLabel": "Git remote, optional",
+    "remotePlaceholder": "git{'@'}github.com:org/gateway.git",
+    "remoteHint": "Clones the repository into the path when provided.",
+    "adding": "Adding…",
+    "submit": "Add application"
+  },
+  "delete": {
+    "retryTitle": "Retry project deletion?",
+    "title": "Delete project?",
+    "appCount": "{count} application | {count} applications",
+    "body": "This removes every application in the project, including their sessions, handoffs, credentials, and managed images. Checking {label} also deletes the project and application source files on disk.",
+    "confirmLabel": "Type {name} to confirm (required)",
+    "confirmHint": "The project name must match exactly.",
+    "deleteFilesLabel": "Delete files too",
+    "deleting": "Deleting…",
+    "retryAction": "Retry deletion",
+    "action": "Delete project",
+    "success": "Project deleted.",
+    "successWithWarnings": "Project deleted. Completed with {count} warning. | Project deleted. Completed with {count} warnings.",
+    "errors": {
+      "failed": "Deletion failed; retry or check the coordinator logs."
+    }
+  },
+  "newHandoff": {
+    "title": "New handoff",
+    "noApps": "No applications",
+    "chooseApp": "Choose an application",
+    "appCount": "{count} application | {count} applications",
+    "toasts": {
+      "awaitingApproval": "Handoff created; awaiting operator approval.",
+      "created": "Handoff created.",
+      "exists": "Handoff already exists."
+    },
+    "errors": {
+      "create": "Could not create handoff."
+    },
+    "summaryLabel": "Summary (required)",
+    "summaryPlaceholder": "Add an idempotency key to invoice sync",
+    "summaryHint": "The receiving agent sees this first.",
+    "fromLabel": "From application",
+    "toLabel": "To application",
+    "specLabel": "Specification",
+    "specPlaceholder": "Describe the change, constraints, and expected result",
+    "specHint": "Plain text. The target agent reads this as the task contract.",
+    "requiresApproval": "Require operator approval for this handoff",
+    "disabledHint": "Add an application to this project before creating a handoff.",
+    "creating": "Creating…",
+    "submit": "Create handoff"
+  }
+}

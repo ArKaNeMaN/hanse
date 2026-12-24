@@ -19,10 +19,11 @@ import {
   TelegramSecretValidationError,
 } from "../settings/index.js";
 import type { SettingsScope, SettingsTarget } from "../settings/types.js";
+import type { UiLocale } from "../shared/i18n/locale.js";
 import { findApp, toManagedApp } from "./apps.js";
 import { humanFrom, principalFrom } from "./auth.js";
 import { crossSiteMutation } from "./chat.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpLocale, lifecycleErrorResponse, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 import { parseSettingsTarget, settingsPagePath } from "./props/settings.js";
 import { safeLocalPath } from "./ui.js";
@@ -144,7 +145,7 @@ function redirectNotice(
 
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-function parseForm(body: string | undefined): Record<string, string> {
+function parseForm(body: string | undefined, tr: ServerTranslator): Record<string, string> {
   const fields: Record<string, string> = Object.create(null) as Record<string, string>;
   if (body === undefined) {
     return fields;
@@ -156,7 +157,7 @@ function parseForm(body: string | undefined): Record<string, string> {
     }
     const key = safeDecode(pair.slice(0, index));
     if (DANGEROUS_KEYS.has(key)) {
-      throw new BodyValidationError("request contains a forbidden field name");
+      throw new BodyValidationError(tr("errors.api.forbiddenField"));
     }
     fields[key] = safeDecode(pair.slice(index + 1));
   }
@@ -171,22 +172,22 @@ function isJsonRequest(request: HttpRequest): boolean {
   return request.body?.trim().startsWith("{") ?? false;
 }
 
-function parseObjectBody(request: HttpRequest): Record<string, unknown> {
+function parseObjectBody(request: HttpRequest, tr: ServerTranslator): Record<string, unknown> {
   if (!isJsonRequest(request)) {
-    return parseForm(request.body);
+    return parseForm(request.body, tr);
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(request.body ?? "");
   } catch {
-    throw new BodyValidationError("invalid JSON body");
+    throw new BodyValidationError(tr("errors.api.invalidJsonBody"));
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new BodyValidationError("request body must be a JSON object");
+    throw new BodyValidationError(tr("errors.api.bodyMustBeObject"));
   }
   for (const key of Object.keys(parsed as Record<string, unknown>)) {
     if (DANGEROUS_KEYS.has(key)) {
-      throw new BodyValidationError("request contains a forbidden field name");
+      throw new BodyValidationError(tr("errors.api.forbiddenField"));
     }
   }
   return parsed as Record<string, unknown>;
@@ -259,11 +260,15 @@ function modelsFromPayload(payload: Record<string, unknown>): unknown {
     });
 }
 
-function parseTarget(source: Record<string, unknown>): {
+function parseTarget(
+  source: Record<string, unknown>,
+  locale: UiLocale,
+  fallbackLocale: UiLocale,
+): {
   scope: SettingsScope;
   target: SettingsTarget;
 } {
-  return parseSettingsTarget(source);
+  return parseSettingsTarget(source, locale, fallbackLocale);
 }
 
 function pendingFor(
@@ -310,13 +315,13 @@ function settingsResponse(
   };
 }
 
-function buildWebToolValue(payload: Record<string, unknown>): unknown {
+function buildWebToolValue(payload: Record<string, unknown>, tr: ServerTranslator): unknown {
   const driver = stringValue(payload.driver);
   if (driver === "builtin") {
     return { driver: "builtin" };
   }
   if (driver !== "deepseek") {
-    throw new SettingsValidationError("driver must be builtin or deepseek");
+    throw new SettingsValidationError(tr("errors.settings.driverInvalid"));
   }
   const options: Record<string, unknown> = {
     provider: stringValue(payload.provider) ?? "",
@@ -371,6 +376,7 @@ function settingValue(
   action: string,
   payload: Record<string, unknown>,
   json: boolean,
+  tr: ServerTranslator,
 ): unknown {
   if (json) {
     return payload.value;
@@ -386,7 +392,7 @@ function settingValue(
     return payload.value;
   }
   if (action === "set") {
-    return buildWebToolValue(payload);
+    return buildWebToolValue(payload, tr);
   }
   return payload.value;
 }
@@ -418,11 +424,14 @@ function gitAuthMutationError(error: unknown): HttpResponse {
   throw error;
 }
 
-function requireNotificationSecretField(value: unknown): NotificationSecretField {
+function requireNotificationSecretField(
+  value: unknown,
+  tr: ServerTranslator,
+): NotificationSecretField {
   if (value === "bot_token" || value === "proxy_url") {
     return value;
   }
-  throw new SettingsValidationError("field must be bot_token or proxy_url");
+  throw new SettingsValidationError(tr("errors.settings.secretFieldInvalid"));
 }
 
 function telegramMutationError(error: unknown): HttpResponse {
@@ -513,6 +522,7 @@ function authorize(
   deps: HttpDeps,
   request: HttpRequest,
   browser: boolean,
+  tr: ServerTranslator,
 ): HttpResponse | undefined {
   if (browser) {
     if (humanFrom(deps, request) === undefined) {
@@ -522,20 +532,21 @@ function authorize(
   }
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may manage settings" });
+    return json(403, { error: tr("errors.settings.humanOnly") });
   }
   return undefined;
 }
 
 export async function handleSettings(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const { tr, locale, fallbackLocale } = httpLocale(deps.settings);
   if (deps.settings === undefined) {
-    return json(503, { error: "settings are not configured" });
+    return json(503, { error: tr("errors.settings.notConfigured") });
   }
   const browser = wantsHtml(request);
-  const denied = authorize(deps, request, browser);
+  const denied = authorize(deps, request, browser, tr);
   if (denied !== undefined) {
     return denied;
   }
@@ -549,7 +560,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
   if (request.path === "/api/settings" && request.method === "GET") {
     const query = request.query ?? {};
     try {
-      const { scope, target } = parseTarget(query);
+      const { scope, target } = parseTarget(query, locale, fallbackLocale);
       return json(200, settingsResponse(settings, deps, scope, target));
     } catch (error) {
       return mutationError(browser, "/settings", error);
@@ -558,7 +569,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
 
   if (request.path === "/api/settings" && request.method === "POST") {
     if (crossSiteMutation(request)) {
-      return json(403, { error: "cross-site request rejected", code: "cross_site" });
+      return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_site" });
     }
     let payload: Record<string, unknown>;
     let scope: SettingsScope;
@@ -567,48 +578,48 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     let key = "";
     const jsonBody = isJsonRequest(request);
     try {
-      payload = parseObjectBody(request);
-      ({ scope, target } = parseTarget(payload));
+      payload = parseObjectBody(request, tr);
+      ({ scope, target } = parseTarget(payload, locale, fallbackLocale));
       returnTo = safeLocalPath(stringValue(payload.return_to), settingsPagePath(scope, target));
       key = stringValue(payload.key) ?? "";
       const action = stringValue(payload.action) ?? "";
       if (action === "set") {
-        settings.set(scope, target, key, settingValue(key, action, payload, jsonBody), actor);
+        settings.set(scope, target, key, settingValue(key, action, payload, jsonBody, tr), actor);
       } else if (action === "clear") {
         settings.clear(scope, target, key, actor);
       } else if (action === "inherit") {
         settings.inherit(scope, target, key);
       } else {
-        throw new SettingsValidationError("action must be set, clear, or inherit");
+        throw new SettingsValidationError(tr("errors.settings.actionSetClearInherit"));
       }
     } catch (error) {
       return mutationError(browser, returnTo, error);
     }
     return browser
-      ? redirectNotice(returnTo, "Settings saved.", "success")
+      ? redirectNotice(returnTo, tr("notices.settings.saved"), "success")
       : json(200, settingsResponse(settings, deps, scope, target));
   }
 
   if (request.path === "/api/settings/git" && request.method === "POST") {
     try {
       if (!isJsonRequest(request)) {
-        throw new BodyValidationError("Git credential requests must use a JSON body.");
+        throw new BodyValidationError(tr("errors.settings.gitRequiresJson"));
       }
-      const payload = parseObjectBody(request);
-      const { scope, target } = parseTarget(payload);
+      const payload = parseObjectBody(request, tr);
+      const { scope, target } = parseTarget(payload, locale, fallbackLocale);
       const kind = stringValue(payload.kind);
       if (kind !== "ssh" && kind !== "https") {
-        throw new SettingsValidationError("kind must be ssh or https");
+        throw new SettingsValidationError(tr("errors.settings.kindInvalid"));
       }
       const action = stringValue(payload.action) ?? "";
       if (action === "set") {
         if (payload.value === undefined) {
-          throw new SettingsValidationError("value is required for set");
+          throw new SettingsValidationError(tr("errors.settings.valueRequiredForSet"));
         }
         settings.setGitAuth(scope, target, kind, payload.value, actor);
       } else if (action === "clear" || action === "inherit") {
         if (payload.value !== undefined) {
-          throw new SettingsValidationError("value is not allowed for clear or inherit");
+          throw new SettingsValidationError(tr("errors.settings.valueNotAllowed"));
         }
         if (action === "clear") {
           settings.clearGitAuth(scope, target, kind, actor);
@@ -616,7 +627,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
           settings.inheritGitAuth(scope, target, kind);
         }
       } else {
-        throw new SettingsValidationError("action must be set, clear, or inherit");
+        throw new SettingsValidationError(tr("errors.settings.actionSetClearInherit"));
       }
       return json(200, settingsResponse(settings, deps, scope, target));
     } catch (error) {
@@ -626,24 +637,24 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
 
   if (request.path === "/api/settings/telegram" && request.method === "POST") {
     if (crossSiteMutation(request)) {
-      return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+      return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_site_request" });
     }
     try {
       if (!isJsonRequest(request)) {
-        throw new BodyValidationError("Telegram secret requests must use a JSON body.");
+        throw new BodyValidationError(tr("errors.settings.telegramRequiresJson"));
       }
-      const payload = parseObjectBody(request);
-      const { scope, target } = parseTarget(payload);
-      const field = requireNotificationSecretField(stringValue(payload.field));
+      const payload = parseObjectBody(request, tr);
+      const { scope, target } = parseTarget(payload, locale, fallbackLocale);
+      const field = requireNotificationSecretField(stringValue(payload.field), tr);
       const action = stringValue(payload.action) ?? "";
       if (action === "set") {
         if (payload.value === undefined) {
-          throw new SettingsValidationError("value is required for set");
+          throw new SettingsValidationError(tr("errors.settings.valueRequiredForSet"));
         }
         settings.setNotificationSecret(scope, target, field, payload.value, actor);
       } else if (action === "clear" || action === "inherit") {
         if (payload.value !== undefined) {
-          throw new SettingsValidationError("value is not allowed for clear or inherit");
+          throw new SettingsValidationError(tr("errors.settings.valueNotAllowed"));
         }
         if (action === "clear") {
           settings.clearNotificationSecret(scope, target, field, actor);
@@ -651,7 +662,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
           settings.inheritNotificationSecret(scope, target, field);
         }
       } else {
-        throw new SettingsValidationError("action must be set, clear, or inherit");
+        throw new SettingsValidationError(tr("errors.settings.actionSetClearInherit"));
       }
       return json(200, { ok: true, ...settingsResponse(settings, deps, scope, target) });
     } catch (error) {
@@ -661,16 +672,16 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
 
   if (request.path === "/api/settings/telegram/test" && request.method === "POST") {
     if (crossSiteMutation(request)) {
-      return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+      return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_site_request" });
     }
     let scope: SettingsScope;
     let target: SettingsTarget;
     try {
       if (!isJsonRequest(request)) {
-        throw new BodyValidationError("Telegram test requests must use a JSON body.");
+        throw new BodyValidationError(tr("errors.settings.telegramTestRequiresJson"));
       }
-      const payload = parseObjectBody(request);
-      ({ scope, target } = parseTarget(payload));
+      const payload = parseObjectBody(request, tr);
+      ({ scope, target } = parseTarget(payload, locale, fallbackLocale));
     } catch (error) {
       return telegramMutationError(error);
     }
@@ -678,24 +689,27 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     const chatId = resolved.effective.notifications.telegram.chatId.value;
     if (resolved.telegram.botToken.state !== "set" || chatId === null || chatId.length === 0) {
       return json(400, {
-        error: "a bot token and chat id are required",
+        error: tr("errors.settings.telegramTokenAndChatRequired"),
         code: "invalid_request",
       });
     }
     const config = settings.telegramConfig(target);
     if (config.botToken === undefined) {
-      return json(400, { error: "a bot token is required", code: "invalid_request" });
+      return json(400, {
+        error: tr("errors.settings.telegramTokenRequired"),
+        code: "invalid_request",
+      });
     }
     if (!consumeTelegramTest(telegramScopeKey(scope, target), Date.now())) {
       return json(429, {
-        error: "a test message was sent recently; wait 5 seconds",
+        error: tr("errors.settings.telegramRateLimited"),
         code: "rate_limited",
       });
     }
     const transport = telegramTestTransport;
     if (transport === undefined) {
       return json(502, {
-        error: "Telegram transport is not configured.",
+        error: tr("errors.settings.telegramTransportUnavailable"),
         code: "telegram_unavailable",
       });
     }
@@ -710,7 +724,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
       });
     } catch {
       return json(502, {
-        error: "Telegram test failed. Check the bot token, chat id, proxy, and API base URL.",
+        error: tr("errors.settings.telegramTestFailed"),
         code: "telegram_unavailable",
       });
     }
@@ -721,7 +735,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     const modelProviders = deps.modelProviders;
     if (modelProviders === undefined) {
       return json(503, {
-        error: "model providers are not configured",
+        error: tr("errors.settings.modelProvidersNotConfigured"),
         code: "model_providers_not_configured",
       });
     }
@@ -734,12 +748,12 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     }
     if (request.method === "POST") {
       if (crossSiteMutation(request)) {
-        return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+        return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_site_request" });
       }
       let payload: Record<string, unknown> = {};
       let returnTo = "/settings#custom-providers";
       try {
-        payload = parseObjectBody(request);
+        payload = parseObjectBody(request, tr);
         returnTo = safeLocalPath(stringValue(payload.return_to), "/settings#custom-providers");
         const action = stringValue(payload.action) ?? "";
         const id = stringValue(payload.id)?.trim() ?? "";
@@ -755,7 +769,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
             modelProviders.update(id, { id, name, baseUrl, models }, actor);
           }
         } else {
-          throw new SettingsValidationError("action must be create, update, or delete");
+          throw new SettingsValidationError(tr("errors.settings.actionModelProviderInvalid"));
         }
       } catch (error) {
         return modelProviderMutationError(browser, returnTo, error);
@@ -764,7 +778,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
         const deleted = payload.delete === "1" || payload.action === "delete";
         return redirectNotice(
           returnTo,
-          deleted ? "Provider deleted." : "Provider saved.",
+          deleted ? tr("notices.settings.providerDeleted") : tr("notices.settings.providerSaved"),
           "success",
         );
       }
@@ -775,7 +789,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
         warnings: modelProviderWarnings(providers, new Set(settings.allProviderIds())),
       });
     }
-    return json(405, { error: "method not allowed" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") });
   }
 
   if (request.path === "/api/settings/provider" && request.method === "POST") {
@@ -784,8 +798,8 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     let target: SettingsTarget;
     let returnTo = "/settings";
     try {
-      payload = parseObjectBody(request);
-      ({ scope, target } = parseTarget(payload));
+      payload = parseObjectBody(request, tr);
+      ({ scope, target } = parseTarget(payload, locale, fallbackLocale));
       returnTo = safeLocalPath(stringValue(payload.return_to), settingsPagePath(scope, target));
       const provider = stringValue(payload.provider) ?? "";
       const action = stringValue(payload.action) ?? "";
@@ -796,20 +810,20 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
       } else if (action === "inherit") {
         settings.inheritProviderKey(scope, target, provider);
       } else {
-        throw new SettingsValidationError("action must be set, clear, or inherit");
+        throw new SettingsValidationError(tr("errors.settings.actionSetClearInherit"));
       }
     } catch (error) {
       return mutationError(browser, returnTo, error);
     }
     return browser
-      ? redirectNotice(returnTo, "Provider key updated.", "success")
+      ? redirectNotice(returnTo, tr("notices.settings.providerKeyUpdated"), "success")
       : json(200, { ok: true, ...settingsResponse(settings, deps, scope, target) });
   }
 
   const restartMatch = /^\/api\/apps\/([^/]+)\/restart$/.exec(request.path);
   if (restartMatch !== null && request.method === "POST") {
     if (crossSiteMutation(request)) {
-      return json(403, { error: "cross-site request rejected", code: "cross_site_request" });
+      return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_site_request" });
     }
     const appKey = safeDecode(restartMatch[1] ?? "");
     const projectId = request.query?.project?.trim() || undefined;
@@ -827,7 +841,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     }
     if (request.body !== undefined && request.body.length > 0 && !isJsonRequest(request)) {
       try {
-        const fields = parseForm(request.body);
+        const fields = parseForm(request.body, tr);
         returnTo = safeLocalPath(
           fields.return_to,
           found === undefined
@@ -846,19 +860,19 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     }
     if (found === undefined) {
       return browser
-        ? redirectNotice(returnTo, "Application not found.", "error")
-        : json(404, { error: "not found" });
+        ? redirectNotice(returnTo, tr("notices.settings.applicationNotFound"), "error")
+        : json(404, { error: tr("errors.api.notFound") });
     }
     const manager = deps.manager;
     if (manager === undefined) {
       return browser
-        ? redirectNotice(returnTo, "Agent runtime is not configured.", "error")
-        : json(503, { error: "agent runtime is not configured" });
+        ? redirectNotice(returnTo, tr("notices.settings.agentRuntimeNotConfigured"), "error")
+        : json(503, { error: tr("errors.settings.agentRuntimeNotConfigured") });
     }
     try {
       deps.deploymentLock?.assertUnlocked("restart");
     } catch (error) {
-      const mapped = lifecycleErrorResponse(error);
+      const mapped = lifecycleErrorResponse(error, tr);
       if (mapped !== undefined) {
         return mapped;
       }
@@ -869,12 +883,12 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     try {
       running = await manager.preflightRestart(managed);
     } catch (error) {
-      const mapped = lifecycleErrorResponse(error);
+      const mapped = lifecycleErrorResponse(error, tr);
       if (mapped !== undefined) {
         if (browser) {
           return redirectNotice(
             returnTo,
-            error instanceof Error ? error.message : "The application image is not ready.",
+            error instanceof Error ? error.message : tr("errors.images.notReadyFallback"),
             "error",
           );
         }
@@ -884,7 +898,7 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     }
     if (!running) {
       return browser
-        ? redirectNotice(returnTo, "Agent is not running; settings apply on next start.", "success")
+        ? redirectNotice(returnTo, tr("notices.settings.agentNotRunning"), "success")
         : json(200, { restarted: false, reason: "not_running" });
     }
     const asynchronous = request.query?.async === "1" || request.query?.async === "true";
@@ -899,18 +913,18 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
     try {
       restarted = await claim.completion;
     } catch (error) {
-      const mapped = lifecycleErrorResponse(error);
+      const mapped = lifecycleErrorResponse(error, tr);
       if (mapped !== undefined) {
         return mapped;
       }
       return browser
-        ? redirectNotice(returnTo, "Restart failed. Check the runtime log and retry.", "error")
-        : json(502, { error: "restart failed" });
+        ? redirectNotice(returnTo, tr("notices.settings.restartFailed"), "error")
+        : json(502, { error: tr("errors.settings.restartFailed") });
     }
     if (browser) {
       return redirectNotice(
         returnTo,
-        restarted ? "Agent restarted." : "Agent is not running; settings apply on next start.",
+        restarted ? tr("notices.settings.agentRestarted") : tr("notices.settings.agentNotRunning"),
         "success",
       );
     }
@@ -919,5 +933,5 @@ export async function handleSettings(deps: HttpDeps, request: HttpRequest): Prom
       : json(200, { restarted: false, reason: "not_running" });
   }
 
-  return json(404, { error: "not found" });
+  return json(404, { error: tr("errors.api.notFound") });
 }

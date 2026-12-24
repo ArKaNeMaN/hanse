@@ -1,0 +1,41 @@
+{
+  "description": "Every project discovered under the workspace root, with its applications and handoff activity.",
+  "updating": "Updating projects…",
+  "errorTitle": "Projects could not be loaded",
+  "loadError": "Could not load projects.",
+  "loading": "Loading projects…",
+  "emptyTitle": "No projects yet",
+  "emptyBody": "Create a project, or mount a folder with .hanse/project.yaml and restart the coordinator.",
+  "emptyHint": "A project is a folder with a manifest. Applications are repositories inside it, each with an isolated agent state.",
+  "noMatchesTitle": "No matching projects",
+  "noMatchesBody": "Nothing matches “{query}”. Search by project name or root path.",
+  "clearSearch": "Clear search",
+  "search": {
+    "label": "Search projects",
+    "placeholder": "Name or root path",
+    "submit": "Search"
+  },
+  "ledgerTitle": "Project ledger",
+  "count": {
+    "projects": "{count} project | {count} projects",
+    "applications": "{count} application | {count} applications"
+  },
+  "table": {
+    "project": "Project",
+    "rootPath": "Root path",
+    "apps": "Apps",
+    "waiting": "Waiting",
+    "updated": "Updated",
+    "actions": "Actions"
+  },
+  "dialog": {
+    "meta": "Creates a project manifest in the workspace",
+    "nameLabel": "Project name (required)",
+    "namePlaceholder": "northbank",
+    "nameHint": "A slugged folder with .hanse/project.yaml is created under the workspace root.",
+    "create": "Create project",
+    "creating": "Creating…",
+    "createError": "Could not create project."
+  },
+  "created": "Project created."
+}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { SelectorOption } from "../selector-types.js";
 import type { SettingsProps, SettingsRowActionProps, SettingsRowProps } from "../settings-types.js";
 import { rowTrace as buildRowTrace, showsRestartMarker } from "../settings-view.js";
@@ -22,6 +23,8 @@ const emit = defineEmits<{
   clear: [row: SettingsRowProps];
   dirty: [row: SettingsRowProps];
 }>();
+
+const { t } = useI18n({ useScope: "global" });
 
 const textValue = ref("");
 const selectValue = ref("");
@@ -170,7 +173,7 @@ function submitSet(): void {
       return;
     }
     if (driverValue.value !== "deepseek") {
-      error.value = "Choose a driver.";
+      error.value = t("settings.row.chooseDriver");
       return;
     }
     const options: Record<string, unknown> = {};
@@ -184,7 +187,7 @@ function submitSet(): void {
       const raw = String(driverValues[field.name] ?? "").trim();
       if (raw.length === 0) {
         if (field.required) {
-          error.value = `${field.label} is required.`;
+          error.value = t("settings.row.fieldRequired", { label: field.label });
           return;
         }
         continue;
@@ -192,7 +195,7 @@ function submitSet(): void {
       if (field.type === "number") {
         const numeric = Number(raw);
         if (!Number.isFinite(numeric)) {
-          error.value = `${field.label} must be a number.`;
+          error.value = t("settings.row.fieldMustBeNumber", { label: field.label });
           return;
         }
         options[field.name] = numeric;
@@ -205,7 +208,7 @@ function submitSet(): void {
   }
   if (row.select !== null) {
     if (selectValue.value !== "true" && selectValue.value !== "false") {
-      error.value = "Choose a value.";
+      error.value = t("settings.row.chooseValue");
       return;
     }
     emit("set", row, selectValue.value === "true");
@@ -214,12 +217,15 @@ function submitSet(): void {
   if (row.number !== null) {
     const raw = String(numberValue.value ?? "").trim();
     if (raw.length === 0) {
-      error.value = "Enter a value.";
+      error.value = t("settings.row.enterValue");
       return;
     }
     const numeric = Number(raw);
     if (!Number.isFinite(numeric) || numeric < row.number.min || numeric > row.number.max) {
-      error.value = `Enter a number between ${row.number.min} and ${row.number.max}.`;
+      error.value = t("settings.row.numberRange", {
+        min: row.number.min,
+        max: row.number.max,
+      });
       return;
     }
     emit("set", row, numeric);
@@ -228,7 +234,7 @@ function submitSet(): void {
   if (row.text !== null) {
     const value = textValue.value;
     if (row.text.required && value.trim().length === 0) {
-      error.value = "Enter a value.";
+      error.value = t("settings.row.enterValue");
       return;
     }
     emit("set", row, value);
@@ -265,13 +271,9 @@ const showInherit = computed(
               {{ step.letter }}
             </span>
           </span>
-          <span
-            v-if="restartMarker"
-            class="row-pending"
-            title="Restart required to apply this setting."
-          >
+          <span v-if="restartMarker" class="row-pending" :title="t('settings.row.restartRequired')">
             <AppIcon name="refresh" />
-            <span class="sr-only">Restart required to apply this setting.</span>
+            <span class="sr-only">{{ t("settings.row.restartRequired") }}</span>
           </span>
           <span class="sr-only">{{ trace.text }}</span>
         </span>
@@ -348,7 +350,9 @@ const showInherit = computed(
 
         <template v-else-if="row.driver !== null">
           <div class="field">
-            <label class="label" :for="`${row.id}-driver`">Driver</label>
+            <label class="label" :for="`${row.id}-driver`">{{
+              t("settings.row.driverLabel")
+            }}</label>
             <TargetSelector
               :id="`${row.id}-driver`"
               :options="driverSelectOptions"
@@ -431,7 +435,7 @@ const showInherit = computed(
             class="btn btn-secondary btn-sm"
             type="button"
             :disabled="busy || !row.actions.inherit.enabled"
-            :title="row.actions.inherit.reason ?? 'Remove this scope\'s value and resolve from the nearest parent scope.'"
+            :title="row.actions.inherit.reason ?? t('settings.row.inheritTitle')"
             @click="emit('inherit', row)"
           >
             {{ inheritLabel }}
@@ -441,10 +445,7 @@ const showInherit = computed(
             class="btn btn-ghost btn-sm"
             type="button"
             :disabled="busy || !row.actions.clear.enabled"
-            :title="
-              row.actions.clear.reason ??
-              'Suppress wider scopes at this scope; the setting stays unset until you set it again.'
-            "
+            :title="row.actions.clear.reason ?? t('settings.row.clearTitle')"
             @click="emit('clear', row)"
           >
             {{ clearLabel }}

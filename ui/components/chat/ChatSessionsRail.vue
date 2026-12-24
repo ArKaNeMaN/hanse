@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { collectSubtreeIds, type SessionTree } from "../../../assets/chat-core.js";
 import type { HanseSessionStatus } from "../../../src/opencode/events.js";
+import { translate } from "../../i18n/index.js";
 import { type ChatSessionSummary, chatSessionLabel } from "../../stores/chat-session.js";
 import AppIcon from "../AppIcon.vue";
 import ChatSessionNode from "./ChatSessionNode.vue";
@@ -19,6 +21,7 @@ const props = defineProps<{
   statusBySession: ReadonlyMap<string, HanseSessionStatus>;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
   select: [sessionID: string];
   toggle: [sessionID: string];
@@ -110,12 +113,19 @@ function requestDelete(sessionID: string): void {
   const tree = props.tree;
   const session = tree?.nodes.get(sessionID) as ChatSessionSummary | undefined;
   const subtree = tree === null ? [sessionID] : collectSubtreeIds(tree, sessionID);
-  const labelText = session === undefined ? `Session ${sessionID.slice(0, 8)}` : label(session);
+  const labelText =
+    session === undefined
+      ? translate("chat.page.sessionFallbackId", { id: sessionID.slice(0, 8) })
+      : label(session);
   const descendants = Math.max(subtree.length - 1, 0);
   const prompt =
     descendants > 0
-      ? `Delete session "${labelText}" and ${descendants} subagent session(s)? This cannot be undone.`
-      : `Delete session "${labelText}"? This cannot be undone.`;
+      ? translate(
+          "chat.session.deletePromptWithChildren",
+          { name: labelText, count: descendants },
+          descendants,
+        )
+      : translate("chat.session.deletePrompt", { name: labelText });
   const confirmFn = typeof window === "undefined" ? undefined : window.confirm;
   if (typeof confirmFn !== "function" || !confirmFn(prompt)) {
     return;
@@ -125,16 +135,21 @@ function requestDelete(sessionID: string): void {
 </script>
 
 <template>
-  <aside class="chat-sessions" id="chat-sessions" aria-label="Sessions" data-chat-sessions-rail>
+  <aside
+    class="chat-sessions"
+    id="chat-sessions"
+    :aria-label="t('chat.session.label')"
+    data-chat-sessions-rail
+  >
     <div class="chat-pane-head">
-      <p class="overline">Sessions</p>
+      <p class="overline">{{ t("chat.session.label") }}</p>
       <div class="cluster">
         <button
           class="btn btn-ghost btn-icon btn-sm chat-sessions-collapse"
           type="button"
           data-chat-sessions-collapse
-          aria-label="Hide sessions"
-          title="Hide sessions"
+          :aria-label="t('chat.session.hide')"
+          :title="t('chat.session.hide')"
           aria-controls="chat-sessions"
           aria-expanded="true"
           @click="emit('collapse')"
@@ -145,8 +160,8 @@ function requestDelete(sessionID: string): void {
           class="btn btn-ghost btn-icon btn-sm"
           type="button"
           data-chat-new-session
-          aria-label="New session"
-          title="New session"
+          :aria-label="t('chat.session.new')"
+          :title="t('chat.session.new')"
           :disabled="stopped"
           @click="emit('new')"
         >
@@ -155,7 +170,7 @@ function requestDelete(sessionID: string): void {
         <button
           class="btn btn-ghost btn-icon btn-sm chat-sessions-close"
           type="button"
-          aria-label="Close sessions"
+          :aria-label="t('chat.session.close')"
           @click="emit('close')"
         >
           <AppIcon name="x" />
@@ -163,13 +178,13 @@ function requestDelete(sessionID: string): void {
       </div>
     </div>
     <div class="chat-sessions__tools">
-      <label class="sr-only" for="session-search">Search sessions</label>
+      <label class="sr-only" for="session-search">{{ t("chat.session.search") }}</label>
       <input
         id="session-search"
         v-model="search"
         class="input"
         type="search"
-        placeholder="Filter sessions"
+        :placeholder="t('chat.session.filterPlaceholder')"
         autocomplete="off"
         data-chat-session-search
       >
@@ -183,9 +198,9 @@ function requestDelete(sessionID: string): void {
         {{ error }}
       </p>
       <p v-else-if="empty" class="chat-empty">
-        {{ stopped ? "Sessions load when the agent starts." : "No sessions yet." }}
+        {{ stopped ? t("chat.session.stoppedEmpty") : t("chat.session.empty") }}
       </p>
-      <p v-else-if="noMatches" class="chat-empty">No sessions match this filter.</p>
+      <p v-else-if="noMatches" class="chat-empty">{{ t("chat.session.noMatches") }}</p>
       <template v-else-if="tree !== null">
         <ChatSessionNode
           v-for="rootID in tree.roots.filter((id) => visible.has(id))"

@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import type { NavActive } from "../boot.js";
+import { translate } from "../i18n/index.js";
 
 export const SIDEBAR_COMPACT_STORAGE_KEY = "hanse:ui:sidebar-compact";
 
@@ -71,7 +72,10 @@ export const useShellStore = defineStore("shell", () => {
     const toggle = navToggle();
     if (toggle !== null) {
       toggle.setAttribute("aria-expanded", next ? "true" : "false");
-      toggle.setAttribute("aria-label", next ? "Close navigation" : "Open navigation");
+      toggle.setAttribute(
+        "aria-label",
+        next ? translate("common.shell.closeNavigation") : translate("common.shell.openNavigation"),
+      );
     }
     if (next && shell !== null) {
       const first = shell.querySelector(".sidebar .nav-item");

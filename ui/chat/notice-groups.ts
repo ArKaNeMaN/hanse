@@ -7,6 +7,7 @@
 
 import { noticeLabel } from "../../assets/chat-core.js";
 import { absoluteTime } from "../format.js";
+import { currentUiLocale, translate } from "../i18n/index.js";
 import type { NoticeView } from "../stores/chat-feed.js";
 import type { ChatNoticeGroupView, ChatThreadItem } from "./types.js";
 
@@ -80,8 +81,12 @@ function parseDate(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function clock(date: Date): string {
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+function clock(date: Date, locale: string = currentUiLocale()): string {
+  return new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
 }
 
 function sameCalendarDay(a: Date, b: Date): boolean {
@@ -90,10 +95,6 @@ function sameCalendarDay(a: Date, b: Date): boolean {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
-}
-
-function plural(count: number, singular: string): string {
-  return `${count} ${singular}${count === 1 ? "" : "s"}`;
 }
 
 function timeRange(
@@ -117,11 +118,11 @@ function timeRange(
 function buildGroup(first: NoticeView, rest: readonly NoticeView[]): ChatNoticeGroupView {
   const notices = [first, ...rest];
   const reason = noticeGroupKey(first);
-  const mapped = noticeLabel(first);
+  const mapped = noticeLabel(first, translate);
 
   const breakdown = new Map<string, number>();
   for (const notice of notices) {
-    const label = noticeLabel(notice).label;
+    const label = noticeLabel(notice, translate).label;
     breakdown.set(label, (breakdown.get(label) ?? 0) + 1);
   }
   const kindBreakdown = Array.from(breakdown, ([label, count]) => ({ label, count }));
@@ -141,9 +142,17 @@ function buildGroup(first: NoticeView, rest: readonly NoticeView[]): ChatNoticeG
     lastAt = createdAt;
   }
 
-  const metrics = [plural(notices.length, "notice")];
-  if (subagentCount > 0) metrics.push(plural(subagentCount, "subagent"));
-  if (restartCount > 0) metrics.push(plural(restartCount, "restart"));
+  const metrics = [
+    translate("chat.notice.metrics.notices", { count: notices.length }, notices.length),
+  ];
+  if (subagentCount > 0) {
+    metrics.push(
+      translate("chat.notice.metrics.subagents", { count: subagentCount }, subagentCount),
+    );
+  }
+  if (restartCount > 0) {
+    metrics.push(translate("chat.notice.metrics.restarts", { count: restartCount }, restartCount));
+  }
 
   const { timeText, timeTitle } = timeRange(firstAt, lastAt);
 
@@ -159,7 +168,9 @@ function buildGroup(first: NoticeView, rest: readonly NoticeView[]): ChatNoticeG
     firstAt,
     lastAt,
     metricsText: metrics.join(" · "),
-    breakdownText: kindBreakdown.map(({ label, count }) => `${label} ×${count}`).join(" · "),
+    breakdownText: kindBreakdown
+      .map(({ label, count }) => translate("chat.notice.breakdownItem", { label, count }))
+      .join(" · "),
     timeText,
     timeTitle,
   };

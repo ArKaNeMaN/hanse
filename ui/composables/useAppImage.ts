@@ -6,6 +6,7 @@ import type {
   AppImageLive,
   AppImageProps,
 } from "../app-types.js";
+import { translate } from "../i18n/index.js";
 import { useToastStore } from "../stores/toasts.js";
 
 export type AppImageAction = "build" | "rollback" | "check";
@@ -107,7 +108,7 @@ export function useAppImage(
         }
       }
     } catch (error) {
-      liveError.value = errorMessage(error, "Could not refresh image status.");
+      liveError.value = errorMessage(error, translate("app.image.errors.refreshStatus"));
       if (building.value) {
         schedulePoll();
       } else {
@@ -127,7 +128,7 @@ export function useAppImage(
       logs.value = typeof data.logs === "string" ? data.logs : "";
       logsError.value = null;
     } catch (error) {
-      logsError.value = errorMessage(error, "Could not refresh build logs.");
+      logsError.value = errorMessage(error, translate("app.image.errors.refreshLogs"));
     } finally {
       logsBusy = false;
     }
@@ -140,28 +141,31 @@ export function useAppImage(
     try {
       if (action === "build") {
         await apiMutation(current.hrefs.build, { json: {} });
-        toasts.push("Image build started.", "success");
+        toasts.push(translate("app.image.toasts.buildStarted"), "success");
       } else if (action === "rollback") {
         const result = await apiMutation<ImageRollbackResult>(current.hrefs.rollback, { json: {} });
         toasts.push(
           result.restarted === true
-            ? "Image rolled back; the agent restarted."
-            : "Image rolled back.",
+            ? translate("app.image.toasts.rollbackRestarted")
+            : translate("app.image.toasts.rollback"),
           "success",
         );
       } else {
         const result = await apiMutation<ImageCheckResult>(current.hrefs.check, { json: {} });
-        toasts.push(result.notice ?? "Image check complete.", result.tone ?? "success");
+        toasts.push(
+          result.notice ?? translate("app.image.toasts.checkComplete"),
+          result.tone ?? "success",
+        );
       }
       await options.onChanged();
       await refreshStatus();
     } catch (error) {
       const fallback =
         action === "build"
-          ? "Could not start the image build."
+          ? translate("app.image.errors.startBuild")
           : action === "rollback"
-            ? "Could not roll back the image."
-            : "Could not check the image.";
+            ? translate("app.image.errors.rollback")
+            : translate("app.image.errors.check");
       toasts.push(errorMessage(error, fallback), "error");
     } finally {
       busy.value = null;
@@ -180,7 +184,7 @@ export function useAppImage(
       history.value = await apiQuery<AppImageHistoryView>(href);
       historyError.value = null;
     } catch (error) {
-      historyError.value = errorMessage(error, "Could not load build history.");
+      historyError.value = errorMessage(error, translate("app.image.errors.loadHistory"));
     } finally {
       historyLoading.value = false;
     }
@@ -189,7 +193,7 @@ export function useAppImage(
   async function loadHistoryLog(record: AppImageHistoryRecord): Promise<string> {
     const base = image.value?.hrefs.history ?? "";
     if (base.length === 0) {
-      historyLogError.value = "Build history is unavailable.";
+      historyLogError.value = translate("app.image.errors.historyUnavailable");
       return "";
     }
     const queryStart = base.indexOf("?");
@@ -204,7 +208,7 @@ export function useAppImage(
       historyLogText.value = text;
       return text;
     } catch (error) {
-      historyLogError.value = errorMessage(error, "Could not load the build log.");
+      historyLogError.value = errorMessage(error, translate("app.image.errors.loadLog"));
       return "";
     } finally {
       historyLogLoading.value = false;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import { fullDocumentNavigate } from "../navigation.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -10,6 +11,7 @@ interface CreateProjectResponse {
 }
 
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 const nameInput = ref("");
 const creating = ref(false);
 const dialog = ref<HTMLDialogElement | null>(null);
@@ -44,13 +46,13 @@ async function createProject(): Promise<void> {
     const result = await apiMutation<CreateProjectResponse>("/api/projects", {
       form: { name },
     });
-    const params = new URLSearchParams({ notice: "Project created.", tone: "success" });
+    const params = new URLSearchParams({ notice: t("projects.created"), tone: "success" });
     fullDocumentNavigate(`/projects/${encodeURIComponent(result.project.id)}?${params.toString()}`);
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not create project.";
+        : t("projects.dialog.createError");
     toasts.push(message, "error");
   } finally {
     creating.value = false;
@@ -70,8 +72,8 @@ defineExpose({ open });
   >
     <div class="dialog__frame">
       <header class="dialog__head">
-        <h2 class="dialog__title" id="new-project-title">New project</h2>
-        <p class="dialog__meta">Creates a project manifest in the workspace</p>
+        <h2 class="dialog__title" id="new-project-title">{{ t("common.newProject") }}</h2>
+        <p class="dialog__meta">{{ t("projects.dialog.meta") }}</p>
       </header>
       <form
         class="dialog__form"
@@ -81,7 +83,7 @@ defineExpose({ open });
       >
         <div class="dialog__body">
           <div class="field">
-            <label class="label" for="new-project-name">Project name (required)</label>
+            <label class="label" for="new-project-name">{{ t("projects.dialog.nameLabel") }}</label>
             <input
               id="new-project-name"
               v-model="nameInput"
@@ -89,13 +91,11 @@ defineExpose({ open });
               name="name"
               required
               autocomplete="off"
-              placeholder="northbank"
+              :placeholder="t('projects.dialog.namePlaceholder')"
               aria-describedby="new-project-hint"
               :disabled="creating"
             >
-            <p class="hint" id="new-project-hint">
-              A slugged folder with .hanse/project.yaml is created under the workspace root.
-            </p>
+            <p class="hint" id="new-project-hint">{{ t("projects.dialog.nameHint") }}</p>
           </div>
         </div>
         <footer class="dialog__foot">
@@ -106,7 +106,7 @@ defineExpose({ open });
             :disabled="creating"
             @click="close"
           >
-            Cancel
+            {{ t("common.cancel") }}
           </button>
           <button
             class="btn btn-primary"
@@ -114,7 +114,7 @@ defineExpose({ open });
             :disabled="creating"
             :aria-busy="creating ? 'true' : undefined"
           >
-            {{ creating ? "Creating…" : "Create project" }}
+            {{ creating ? t("projects.dialog.creating") : t("projects.dialog.create") }}
           </button>
         </footer>
       </form>

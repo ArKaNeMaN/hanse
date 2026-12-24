@@ -11,7 +11,7 @@ import type { InstanceManager } from "../opencode/manager.js";
 import type { RegisteredApp } from "../registry/index.js";
 import type { SqliteDatabase } from "../store/index.js";
 import { type ProcessCurrent, readProcessSnapshot } from "../store/process.js";
-import { parseHandoffFilter } from "./props/shared.js";
+import { type LocaleOptions, parseHandoffFilter } from "./props/shared.js";
 import type { RuntimeState } from "./ui.js";
 
 export interface ProjectView {
@@ -63,7 +63,7 @@ export interface SiteModel {
   handoffCount: number;
 }
 
-export interface DashboardDeps {
+export interface DashboardDeps extends LocaleOptions {
   db: SqliteDatabase;
   getProjects: () => Array<{
     id: string;

@@ -329,6 +329,31 @@ describe("SSH page props", () => {
     expect(serialized).not.toContain(f.cipher);
     expect(serialized).not.toContain(f.nonce);
   });
+
+  it("localizes server-authored labels in Russian", () => {
+    const f = fixture();
+    const site = buildSite(f.deps);
+    const scope = resolveSshScope(f.deps, { target: "p:a" });
+    const props = buildSshProps({
+      ssh: f.ssh,
+      site,
+      scope,
+      locale: "ru",
+      fallbackLocale: "en",
+    });
+
+    expect(props.labels.title).toBe("SSH-хосты");
+    expect(props.labels.description).toBe(
+      "Ключи на стороне координатора, закрепление ключей хостов, гранты по приложениям, согласования и аудит.",
+    );
+    expect(props.labels.actions.addHost).toBe("Добавить хост");
+    expect(props.labels.nav.allApplications).toBe("Все приложения");
+    expect(props.labels.empty.hosts).toMatchObject({
+      title: "Пока нет SSH-хостов",
+      body: "Добавьте хост, чтобы хранить его ключ в координаторе, закрепить ключ хоста и выдать доступ приложениям.",
+      actionLabel: "Добавить хост",
+    });
+  });
 });
 
 describe("GET /api/ui/ssh", () => {

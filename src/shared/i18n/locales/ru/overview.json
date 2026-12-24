@@ -1,0 +1,82 @@
+{
+  "description": "Вернитесь к недавнему чату или сначала разберитесь с тем, что требует решения.",
+  "stats": {
+    "chatsWorking": "в работе",
+    "waitingApproval": "на подтверждении",
+    "failed7d": "с ошибкой · 7 дней",
+    "agentsRunning": "запущено"
+  },
+  "hostMemory": {
+    "titleLow": "Мало памяти на хосте",
+    "titleCritical": "Критически мало памяти на хосте",
+    "levelLow": "низкий",
+    "levelCritical": "критический",
+    "available": "Доступно {available} из {total}",
+    "availableWithThreshold": "Доступно {available} из {total} · порог {threshold}",
+    "sampled": "Замерено {time}"
+  },
+  "updating": "Обновление обзора…",
+  "errorTitle": "Не удалось загрузить обзор",
+  "loadError": "Не удалось загрузить обзор.",
+  "loading": "Загрузка обзора…",
+  "emptyHint": "Манифест — источник истины: .hanse/project.yaml задаёт идентификатор проекта, имя, базовую ветку и приложения.",
+  "resume": {
+    "aria": "Вернуться к последнему чату",
+    "label": "Продолжите с того места, где остановились"
+  },
+  "recent": {
+    "title": "Недавние чаты",
+    "sessions": "{count} чат | {count} чата | {count} чатов | {count} чата",
+    "apps": "{count} приложение | {count} приложения | {count} приложений | {count} приложения"
+  },
+  "filter": {
+    "aria": "Фильтр недавних чатов",
+    "all": "Все",
+    "working": "Работают",
+    "waiting": "Ждут"
+  },
+  "noFiltered": "В этом фильтре нет чатов.",
+  "noOther": "Других недавних чатов нет.",
+  "day": {
+    "today": "Сегодня",
+    "yesterday": "Вчера",
+    "earlier": "Ранее"
+  },
+  "projectsMeta": {
+    "projects": "{count} проект | {count} проекта | {count} проектов | {count} проекта",
+    "apps": "{count} приложение | {count} приложения | {count} приложений | {count} приложения"
+  },
+  "table": {
+    "project": "Проект",
+    "rootPath": "Корневой путь",
+    "apps": "Приложения",
+    "running": "Запущено",
+    "waiting": "Ждут",
+    "lastActivity": "Последняя активность"
+  },
+  "attention": {
+    "aria": "Внимание",
+    "title": "Требует внимания",
+    "items": "{count} элемент | {count} элемента | {count} элементов | {count} элемента",
+    "noPending": "Ничего не ждёт вашего решения.",
+    "failedGroup": "Ошибки · за 7 дней",
+    "noFailed": "Недавних сбоев нет.",
+    "openInbox": "Открыть входящие передачи"
+  },
+  "approve": {
+    "approve": "Подтвердить",
+    "approving": "Подтверждение…",
+    "replyApproved": "Ответ подтверждён.",
+    "handoffApproved": "Передача подтверждена.",
+    "error": "Не удалось подтвердить передачу."
+  },
+  "chat": {
+    "status": {
+      "working": "Работает",
+      "retrying": "Повторяет"
+    },
+    "openTitle": "Открыть чат {app}: {title}",
+    "waiting": "{count} ожидает ввода | {count} ожидают ввода | {count} ожидают ввода | {count} ожидают ввода",
+    "waitingAria": "{count} запрос требует ввода | {count} запроса требуют ввода | {count} запросов требуют ввода | {count} запроса требуют ввода"
+  }
+}

@@ -5,6 +5,7 @@
  * count button (or the composer when the count disappeared).
  */
 import { nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { QueueRow } from "../../chat/queue.js";
 import AppIcon from "../AppIcon.vue";
 
@@ -15,6 +16,7 @@ const props = defineProps<{
   failed?: boolean;
 }>();
 const emit = defineEmits<{ close: [] }>();
+const { t } = useI18n({ useScope: "global" });
 
 const dialog = ref<HTMLDialogElement | null>(null);
 const closeButton = ref<HTMLButtonElement | null>(null);
@@ -121,12 +123,12 @@ watch(
   >
     <div class="dialog__frame chat-queue__frame">
       <div class="chat-queue__head">
-        <p class="overline" id="chat-queue-title">Queued messages</p>
+        <p class="overline" id="chat-queue-title">{{ t("chat.queue.title") }}</p>
         <button
           ref="closeButton"
           class="btn btn-ghost btn-icon btn-sm"
           type="button"
-          aria-label="Close queued messages"
+          :aria-label="t('chat.queue.close')"
           data-chat-queue-close
           @click="close"
         >
@@ -134,10 +136,10 @@ watch(
         </button>
       </div>
       <p v-if="failed === true" class="chat-queue__error" role="alert" data-chat-queue-failed>
-        Could not refresh the queue. Showing the last known messages.
+        {{ t("chat.queue.refreshFailed") }}
       </p>
       <p v-else-if="rows.length === 0" class="chat-queue__empty" data-chat-queue-empty>
-        No messages are queued.
+        {{ t("chat.queue.empty") }}
       </p>
       <div v-if="rows.length > 0" class="chat-queue__list">
         <div
@@ -149,7 +151,9 @@ watch(
           :data-active="row.id === runningId ? 'true' : undefined"
           :aria-current="row.id === runningId ? 'true' : undefined"
         >
-          <span class="chat-queue__kind">{{ row.id === runningId ? "Active" : row.state }}</span>
+          <span class="chat-queue__kind">{{
+            row.id === runningId ? t("chat.queue.active") : row.state
+          }}</span>
           <span class="chat-queue__title">{{ row.preview }}</span>
         </div>
       </div>

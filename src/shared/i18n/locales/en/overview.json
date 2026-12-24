@@ -1,0 +1,82 @@
+{
+  "description": "Jump back into a recent chat, or clear whatever needs a decision first.",
+  "stats": {
+    "chatsWorking": "chats working",
+    "waitingApproval": "waiting approval",
+    "failed7d": "failed · 7 days",
+    "agentsRunning": "agents running"
+  },
+  "hostMemory": {
+    "titleLow": "Host memory low",
+    "titleCritical": "Host memory critical",
+    "levelLow": "low",
+    "levelCritical": "critical",
+    "available": "Available {available} of {total}",
+    "availableWithThreshold": "Available {available} of {total} · threshold {threshold}",
+    "sampled": "Sampled {time}"
+  },
+  "updating": "Updating overview…",
+  "errorTitle": "Overview could not be loaded",
+  "loadError": "Could not load the fleet overview.",
+  "loading": "Loading overview…",
+  "emptyHint": "The manifest is the source of truth: .hanse/project.yaml lists the project id, name, base branch, and applications.",
+  "resume": {
+    "aria": "Resume the most recent chat",
+    "label": "Pick up where you left off"
+  },
+  "recent": {
+    "title": "Recent chats",
+    "sessions": "{count} session | {count} sessions",
+    "apps": "{count} app | {count} apps"
+  },
+  "filter": {
+    "aria": "Filter recent chats",
+    "all": "All",
+    "working": "Working",
+    "waiting": "Waiting"
+  },
+  "noFiltered": "No chats in this filter.",
+  "noOther": "No other recent chats.",
+  "day": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "earlier": "Earlier"
+  },
+  "projectsMeta": {
+    "projects": "{count} project | {count} projects",
+    "apps": "{count} app | {count} apps"
+  },
+  "table": {
+    "project": "Project",
+    "rootPath": "Root path",
+    "apps": "Apps",
+    "running": "Running",
+    "waiting": "Waiting",
+    "lastActivity": "Last activity"
+  },
+  "attention": {
+    "aria": "Attention",
+    "title": "Needs attention",
+    "items": "{count} item | {count} items",
+    "noPending": "Nothing waiting on you.",
+    "failedGroup": "Failed · last 7 days",
+    "noFailed": "No recent failures.",
+    "openInbox": "Open handoffs inbox"
+  },
+  "approve": {
+    "approve": "Approve",
+    "approving": "Approving…",
+    "replyApproved": "Reply approved.",
+    "handoffApproved": "Handoff approved.",
+    "error": "Could not approve the handoff."
+  },
+  "chat": {
+    "status": {
+      "working": "Working",
+      "retrying": "Retrying"
+    },
+    "openTitle": "Open {app} chat: {title}",
+    "waiting": "{count} waiting | {count} waiting",
+    "waitingAria": "{count} request needs input | {count} requests need input"
+  }
+}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import type {
   SettingsModelDraft,
@@ -18,6 +19,7 @@ import StatusPill from "./StatusPill.vue";
 const props = defineProps<{ settings: SettingsProps }>();
 const emit = defineEmits<{ changed: [message: string] }>();
 const toasts = useToastStore();
+const { t } = useI18n({ useScope: "global" });
 
 const busy = ref<string | null>(null);
 const pendingDelete = ref<SettingsModelProviderRowProps | null>(null);
@@ -102,7 +104,7 @@ function parseToken(value: string | number, label: string): number {
   const text = draftText(value).trim();
   const parsed = Number(text);
   if (text.length === 0 || !Number.isInteger(parsed) || parsed < 1) {
-    throw new Error(`${label} must be a positive whole number.`);
+    throw new Error(t("settings.modelProviderSection.positiveInteger", { label }));
   }
   return parsed;
 }
@@ -114,7 +116,7 @@ function parsePrice(value: string | number, label: string): number | undefined {
   }
   const parsed = Number(text);
   if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error(`${label} must be a non-negative number.`);
+    throw new Error(t("settings.modelProviderSection.nonNegative", { label }));
   }
   return parsed;
 }
@@ -122,19 +124,27 @@ function parsePrice(value: string | number, label: string): number | undefined {
 function modelFromDraft(draft: SettingsModelDraft): Record<string, unknown> {
   const id = draft.id.trim();
   if (id.length === 0) {
-    throw new Error("Every model needs an id.");
+    throw new Error(t("settings.modelProviderSection.modelNeedsId"));
   }
   const input =
-    draftText(draft.input).trim().length === 0 ? undefined : parseToken(draft.input, "Max input");
-  const costInput = parsePrice(draft.costInput, "Input cost");
-  const costOutput = parsePrice(draft.costOutput, "Output cost");
+    draftText(draft.input).trim().length === 0
+      ? undefined
+      : parseToken(draft.input, t("settings.modelProviderSection.labels.maxInput"));
+  const costInput = parsePrice(
+    draft.costInput,
+    t("settings.modelProviderSection.labels.inputCost"),
+  );
+  const costOutput = parsePrice(
+    draft.costOutput,
+    t("settings.modelProviderSection.labels.outputCost"),
+  );
   return {
     id,
     ...(draft.name.trim().length === 0 ? {} : { name: draft.name.trim() }),
     limit: {
-      context: parseToken(draft.context, "Context window"),
+      context: parseToken(draft.context, t("settings.modelProviderSection.labels.contextWindow")),
       ...(input === undefined ? {} : { input }),
-      output: parseToken(draft.output, "Max output"),
+      output: parseToken(draft.output, t("settings.modelProviderSection.labels.maxOutput")),
     },
     attachment: draft.attachment,
     reasoning: draft.reasoning,
@@ -152,7 +162,7 @@ function modelsFromDrafts(drafts: readonly SettingsModelDraft[]): Record<string,
   for (const model of models) {
     const id = model.id as string;
     if (ids.has(id)) {
-      throw new Error(`Duplicate model id: ${id}`);
+      throw new Error(t("settings.modelProviderSection.duplicateModelId", { id }));
     }
     ids.add(id);
   }
@@ -180,15 +190,40 @@ watch(
 function keyPill(row: SettingsModelProviderRowProps): PillSpec {
   switch (row.key.state) {
     case "set":
-      return { variant: "status", dataState: "delivered", icon: "check", label: "Key set" };
+      return {
+        variant: "status",
+        dataState: "delivered",
+        icon: "check",
+        label: t("settings.modelProviderSection.pillKeySet"),
+      };
     case "cleared":
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Key cleared" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.modelProviderSection.pillKeyCleared"),
+      };
     case "host":
-      return { variant: "status", dataState: "in_progress", icon: "lock", label: "Host auth" };
+      return {
+        variant: "status",
+        dataState: "in_progress",
+        icon: "lock",
+        label: t("settings.modelProviderSection.pillHostAuth"),
+      };
     case "error":
-      return { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Key error" };
+      return {
+        variant: "status",
+        dataState: "failed",
+        icon: "alert-triangle",
+        label: t("settings.modelProviderSection.pillKeyError"),
+      };
     default:
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "No key" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.modelProviderSection.pillNoKey"),
+      };
   }
 }
 
@@ -218,14 +253,14 @@ async function save(event: Event, row: SettingsModelProviderRowProps): Promise<v
   }
   const baseUrl = field(form, "baseUrl").trim();
   if (baseUrl.length === 0) {
-    toasts.push("Base URL is required.", "error");
+    toasts.push(t("settings.modelProviderSection.baseUrlRequired"), "error");
     return;
   }
   let models: Record<string, unknown>[];
   try {
     models = modelsFromDrafts(modelsFor(row));
   } catch (error) {
-    toasts.push(failure(error, "Check the model fields."), "error");
+    toasts.push(failure(error, t("settings.modelProviderSection.modelFieldsError")), "error");
     return;
   }
   busy.value = row.id;
@@ -239,9 +274,9 @@ async function save(event: Event, row: SettingsModelProviderRowProps): Promise<v
         models,
       },
     });
-    emit("changed", "Provider saved.");
+    emit("changed", t("settings.notices.providerSaved"));
   } catch (error) {
-    toasts.push(failure(error, "Could not save the provider."), "error");
+    toasts.push(failure(error, t("settings.modelProviderSection.saveError")), "error");
   } finally {
     busy.value = null;
   }
@@ -255,14 +290,14 @@ async function create(event: Event): Promise<void> {
   const id = field(form, "id").trim();
   const baseUrl = field(form, "baseUrl").trim();
   if (id.length === 0 || baseUrl.length === 0) {
-    toasts.push("Provider id and base URL are required.", "error");
+    toasts.push(t("settings.modelProviderSection.idAndUrlRequired"), "error");
     return;
   }
   let models: Record<string, unknown>[];
   try {
     models = modelsFromDrafts(newModels.value);
   } catch (error) {
-    toasts.push(failure(error, "Check the model fields."), "error");
+    toasts.push(failure(error, t("settings.modelProviderSection.modelFieldsError")), "error");
     return;
   }
   busy.value = "create";
@@ -272,9 +307,9 @@ async function create(event: Event): Promise<void> {
     });
     newModels.value = [blankModel()];
     form.reset();
-    emit("changed", "Provider saved.");
+    emit("changed", t("settings.notices.providerSaved"));
   } catch (error) {
-    toasts.push(failure(error, "Could not create the provider."), "error");
+    toasts.push(failure(error, t("settings.modelProviderSection.createError")), "error");
   } finally {
     busy.value = null;
   }
@@ -291,9 +326,9 @@ async function confirmDelete(): Promise<void> {
       json: { action: "delete", id: row.id },
     });
     pendingDelete.value = null;
-    emit("changed", "Provider deleted.");
+    emit("changed", t("settings.notices.providerDeleted"));
   } catch (error) {
-    toasts.push(failure(error, "Could not delete the provider."), "error");
+    toasts.push(failure(error, t("settings.modelProviderSection.deleteError")), "error");
   } finally {
     busy.value = null;
   }
@@ -308,7 +343,13 @@ async function confirmDelete(): Promise<void> {
       </h3>
       <span class="badge">
         {{ settings.modelProviders.count }}
-        {{ settings.modelProviders.count === 1 ? "provider" : "providers" }}
+        {{
+          t(
+            "settings.counts.provider",
+            { count: settings.modelProviders.count },
+            settings.modelProviders.count,
+          )
+        }}
       </span>
     </div>
     <p class="hint providers__hint">{{ settings.labels.modelProviders.hint }}</p>
@@ -335,11 +376,13 @@ async function confirmDelete(): Promise<void> {
           <span class="setting-row__title">
             {{ row.name }}
             ({{ row.id }})
-            <span class="setting-row__affordance">Edit</span>
+            <span class="setting-row__affordance">{{
+              t("settings.modelProviderSection.edit")
+            }}</span>
           </span>
           <span class="setting-row__effective">
             <span class="mono">{{ row.baseUrl }}</span>
-            <span class="setting-row__source">Global</span>
+            <span class="setting-row__source">{{ t("settings.scope.global") }}</span>
           </span>
           <span class="setting-row__state"><StatusPill :pill="keyPill(row)" /></span>
           <span class="setting-row__chevron"><AppIcon name="chevron-down" /></span>
@@ -349,10 +392,11 @@ async function confirmDelete(): Promise<void> {
             <AppIcon name="alert-triangle" />{{ warning }}
           </p>
           <p class="hint">
-            Key: <span class="mono">{{ row.key.masked }}</span>
+            {{ t("settings.modelProviderSection.keyLabel") }}
+            <span class="mono">{{ row.key.masked }}</span>
             <span class="scope-list__state">{{ row.key.label }}</span>
             · {{ row.models.length }}
-            {{ row.models.length === 1 ? "model" : "models" }}
+            {{ t("settings.counts.model", { count: row.models.length }, row.models.length) }}
           </p>
           <form class="setting-row__form" @submit.prevent="save($event, row)">
             <div class="field">
@@ -404,7 +448,7 @@ async function confirmDelete(): Promise<void> {
                 :disabled="busy !== null"
                 @click="pendingDelete = row"
               >
-                Delete
+                {{ t("settings.modelProviderSection.delete") }}
               </button>
             </div>
           </form>
@@ -486,9 +530,9 @@ async function confirmDelete(): Promise<void> {
     :body="
       pendingDelete === null
         ? ''
-        : `${settings.labels.modelProviders.deleteConfirmPrefix} ${pendingDelete.id}?`
+        : t('settings.modelProviderSection.deleteBody', { id: pendingDelete.id })
     "
-    submit-label="Delete"
+    :submit-label="t('settings.modelProviderSection.deleteSubmit')"
     :busy="busy !== null"
     @confirm="confirmDelete"
     @cancel="pendingDelete = null"

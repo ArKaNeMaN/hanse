@@ -1,17 +1,17 @@
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import type { BootPayload } from "../boot.js";
 
 defineProps<{ boot: BootPayload }>();
+const { t } = useI18n({ useScope: "global" });
 </script>
 
 <template>
   <header class="page-header">
     <div class="page-header__main">
       <p class="overline">404</p>
-      <h1 class="page-title">Page not found</h1>
-      <p class="page-description">
-        The route does not exist, or the project was not discovered by this coordinator.
-      </p>
+      <h1 class="page-title">{{ t("static.notFound") }}</h1>
+      <p class="page-description">{{ t("static.notFoundDescription") }}</p>
     </div>
   </header>
 
@@ -22,13 +22,11 @@ defineProps<{ boot: BootPayload }>();
           <use href="#i-alert-triangle" />
         </svg>
       </span>
-      <h3 class="empty-state__title">Nothing is moored here</h3>
-      <p class="empty-state__body">
-        Check the address, or return to the fleet overview to find the project you expected.
-      </p>
+      <h3 class="empty-state__title">{{ t("static.nothingMoored") }}</h3>
+      <p class="empty-state__body">{{ t("static.notFoundBody") }}</p>
       <div class="cluster">
-        <a class="btn btn-primary btn-sm" href="/">Open overview</a>
-        <a class="btn btn-secondary btn-sm" href="/projects">Browse projects</a>
+        <a class="btn btn-primary btn-sm" href="/">{{ t("static.openOverview") }}</a>
+        <a class="btn btn-secondary btn-sm" href="/projects">{{ t("static.browseProjects") }}</a>
       </div>
     </div>
   </div>

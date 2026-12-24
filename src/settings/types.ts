@@ -1,4 +1,6 @@
 import type { GitHttpsCredential, GitSshCredential } from "../git/credentials.js";
+import type { CodeFont, InterfaceFont } from "../shared/fonts.js";
+import type { UiLocale } from "../shared/i18n/locale.js";
 import type { WebToolConfig } from "../web/types.js";
 
 export type SettingsScope = "global" | "project" | "app";
@@ -19,10 +21,16 @@ export type SettingsKey =
   | "notifications.mode"
   | "notifications.telegram.enabled"
   | "notifications.telegram.chat_id"
+  | "notifications.telegram.locale"
   | "notifications.public_base_url"
   | "notifications.telegram.api_base_url"
   | "notifications.include_answer"
-  | "runtime.memory_mb";
+  | "runtime.memory_mb"
+  | "ui.locale"
+  | "ui.fallback_locale"
+  | "ui.font_interface"
+  | "ui.font_code"
+  | "ui.code_ligatures";
 
 export type NotificationMode = "off" | "attention" | "all";
 
@@ -103,10 +111,18 @@ export interface EffectiveSettings {
     telegram: {
       enabled: EffectiveValue<boolean>;
       chatId: EffectiveValue<string>;
+      locale: EffectiveValue<UiLocale>;
       apiBaseUrl: EffectiveValue<string>;
     };
     publicBaseUrl: EffectiveValue<string>;
     includeAnswer: EffectiveValue<boolean>;
+  };
+  ui: {
+    locale: EffectiveValue<UiLocale>;
+    fallbackLocale: EffectiveValue<UiLocale>;
+    fontInterface: EffectiveValue<InterfaceFont>;
+    fontCode: EffectiveValue<CodeFont>;
+    codeLigatures: EffectiveValue<boolean>;
   };
 }
 

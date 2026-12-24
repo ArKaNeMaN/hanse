@@ -39,6 +39,7 @@ Every stage must leave these green:
 npm run lint
 npm run typecheck
 npm run typecheck:ui
+npm run check:i18n
 npm test
 npm run build
 npm run check:sensitive

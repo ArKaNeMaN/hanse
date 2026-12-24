@@ -27,7 +27,7 @@ import {
 import { DeletionPendingError } from "../opencode/manager.js";
 import { type FoundApp, findApp, toManagedApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpTranslator, lifecycleErrorResponse, type ServerTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const LIST_PATH = /^\/api\/apps\/([^/]+)\/commands$/;
@@ -37,34 +37,38 @@ const EARLY_WINDOW_MS = 750;
 const MAX_ARGUMENT_BYTES = 32 * 1024;
 
 const MESSAGES = {
-  invalid_json: "Invalid JSON body.",
-  empty_command: "Choose a command.",
-  invalid_command: "Invalid command name.",
-  command_too_large: "Command arguments are too large.",
-  shell_confirmation_required: "Confirm the shell command before running it.",
-  sign_in_required: "Sign in required.",
-  human_only: "Only a human principal may run commands.",
-  cross_site: "Cross-site request rejected.",
-  unknown_app: "Unknown application.",
-  command_not_found: "Command not found; refresh the list.",
-  method_not_allowed: "Method not allowed.",
-  deletion_pending: "Application is pending deletion.",
-  unsupported_media_type: "Content type must be application/json.",
-  agent_unavailable: "Agent is unavailable.",
-  commands_unavailable: "Commands are unavailable.",
-  command_failed: "Command outcome unknown.",
-  agent_runtime_unconfigured: "Agent runtime is not configured.",
+  invalid_json: "errors.commands.invalidJson",
+  empty_command: "errors.commands.emptyCommand",
+  invalid_command: "errors.commands.invalidCommand",
+  command_too_large: "errors.commands.commandTooLarge",
+  shell_confirmation_required: "errors.commands.shellConfirmationRequired",
+  sign_in_required: "errors.commands.signInRequired",
+  human_only: "errors.commands.humanOnly",
+  cross_site: "errors.commands.crossSite",
+  unknown_app: "errors.commands.unknownApp",
+  command_not_found: "errors.commands.commandNotFound",
+  method_not_allowed: "errors.commands.methodNotAllowed",
+  deletion_pending: "errors.commands.deletionPending",
+  unsupported_media_type: "errors.commands.unsupportedMediaType",
+  agent_unavailable: "errors.commands.agentUnavailable",
+  commands_unavailable: "errors.commands.commandsUnavailable",
+  command_failed: "errors.commands.commandFailed",
+  agent_runtime_unconfigured: "errors.commands.agentRuntimeUnconfigured",
 } as const;
 
 type MessageCode = keyof typeof MESSAGES;
 
+function messageFor(code: MessageCode, tr: ServerTranslator): string {
+  return tr(MESSAGES[code]);
+}
+
 const WARNING_MESSAGES: Record<CommandWarningCode, string> = {
-  agent_stopped: "Application commands load when the agent starts.",
-  agent_runtime_unconfigured: "No agent runtime is configured; Hanse commands still work.",
-  commands_unavailable: "Application commands are unavailable; Hanse commands still work.",
-  command_shadowed: "Command is provided by the application.",
-  command_dropped: "Some application commands were skipped.",
-  command_cap_reached: "Some application commands were omitted because the list is too large.",
+  agent_stopped: "errors.commands.warningAgentStopped",
+  agent_runtime_unconfigured: "errors.commands.warningRuntimeUnconfigured",
+  commands_unavailable: "errors.commands.warningCommandsUnavailable",
+  command_shadowed: "errors.commands.warningCommandShadowed",
+  command_dropped: "errors.commands.warningCommandDropped",
+  command_cap_reached: "errors.commands.warningCapReached",
 };
 
 interface SummaryCacheEntry {
@@ -80,57 +84,73 @@ export function isCommandsRoute(_method: string, path: string): boolean {
 }
 
 export async function handleCommands(deps: HttpDeps, request: HttpRequest): Promise<HttpResponse> {
+  const tr = httpTranslator(deps.settings);
   const listMatch = LIST_PATH.exec(request.path);
   const sendMatch = SEND_PATH.exec(request.path);
   if (listMatch === null && sendMatch === null) {
-    return json(404, { error: "not found" });
+    return json(404, { error: tr("errors.api.notFound") });
   }
   const isSend = sendMatch !== null;
 
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return reject(deps, isSend, 401, "sign_in_required", MESSAGES.sign_in_required, {
+    return reject(deps, isSend, 401, "sign_in_required", messageFor("sign_in_required", tr), {
       phase: "validate",
     });
   }
   if (principal.kind !== "human") {
-    return reject(deps, isSend, 403, "human_only", MESSAGES.human_only, { phase: "validate" });
+    return reject(deps, isSend, 403, "human_only", messageFor("human_only", tr), {
+      phase: "validate",
+    });
   }
   if (isSend && isCrossSite(request)) {
-    return reject(deps, true, 403, "cross_site", MESSAGES.cross_site, { phase: "validate" });
+    return reject(deps, true, 403, "cross_site", messageFor("cross_site", tr), {
+      phase: "validate",
+    });
   }
   if ((isSend && request.method !== "POST") || (!isSend && request.method !== "GET")) {
-    return reject(deps, isSend, 405, "method_not_allowed", MESSAGES.method_not_allowed, {
+    return reject(deps, isSend, 405, "method_not_allowed", messageFor("method_not_allowed", tr), {
       phase: "validate",
     });
   }
   if (isSend && !isJsonContentType(request.headers["content-type"])) {
-    return reject(deps, true, 415, "unsupported_media_type", MESSAGES.unsupported_media_type, {
-      phase: "validate",
-    });
+    return reject(
+      deps,
+      true,
+      415,
+      "unsupported_media_type",
+      messageFor("unsupported_media_type", tr),
+      {
+        phase: "validate",
+      },
+    );
   }
 
   const appKey = safeDecode((listMatch ?? sendMatch)?.[1] ?? "");
   const sessionId = safeDecode(sendMatch?.[2] ?? "");
   const found = findApp(deps, projectParam(request), appKey);
   if (found === undefined) {
-    return reject(deps, isSend, 404, "unknown_app", MESSAGES.unknown_app, {
+    return reject(deps, isSend, 404, "unknown_app", messageFor("unknown_app", tr), {
       ...(sessionId.length === 0 ? {} : { sessionID: sessionId }),
       phase: "validate",
     });
   }
   if (found.app.deleting === true || found.project.deleting === true) {
-    return reject(deps, isSend, 409, "deletion_pending", MESSAGES.deletion_pending, {
+    return reject(deps, isSend, 409, "deletion_pending", messageFor("deletion_pending", tr), {
       appId: found.app.id,
       ...(sessionId.length === 0 ? {} : { sessionID: sessionId }),
       phase: "validate",
     });
   }
 
-  return isSend ? handleSend(deps, request, found, sessionId) : handleList(deps, found);
+  return isSend ? handleSend(deps, request, found, sessionId, tr) : handleList(deps, found, tr);
 }
 
-async function handleList(deps: HttpDeps, found: FoundApp): Promise<HttpResponse> {
+async function handleList(
+  deps: HttpDeps,
+  found: FoundApp,
+  tr: ServerTranslator,
+): Promise<HttpResponse> {
   const startedAt = Date.now();
   let entries: CommandEntry[] = [];
   let status: CommandSourceStatus;
@@ -154,11 +174,11 @@ async function handleList(deps: HttpDeps, found: FoundApp): Promise<HttpResponse
       status = "ok";
     } catch (error) {
       if (error instanceof DeletionPendingError) {
-        return reject(deps, false, 409, "deletion_pending", MESSAGES.deletion_pending, {
+        return reject(deps, false, 409, "deletion_pending", messageFor("deletion_pending", tr), {
           appId: found.app.id,
         });
       }
-      const mapped = lifecycleErrorResponse(error);
+      const mapped = lifecycleErrorResponse(error, tr);
       if (mapped !== undefined) {
         return mapped;
       }
@@ -167,7 +187,7 @@ async function handleList(deps: HttpDeps, found: FoundApp): Promise<HttpResponse
     }
   }
 
-  const built = buildGetResponse(found, entries, status, warnings);
+  const built = buildGetResponse(found, entries, status, warnings, tr);
   deps.logger?.info("commands.list", {
     appId: found.app.id,
     opencode: built.list.sources.opencode,
@@ -193,10 +213,11 @@ async function handleSend(
   request: HttpRequest,
   found: FoundApp,
   sessionId: string,
+  tr: ServerTranslator,
 ): Promise<HttpResponse> {
   const parsed = parseSendBody(request.body);
   if ("error" in parsed) {
-    return reject(deps, true, 400, parsed.error, MESSAGES[parsed.error], {
+    return reject(deps, true, 400, parsed.error, messageFor(parsed.error, tr), {
       appId: found.app.id,
       sessionID: sessionId,
       phase: "validate",
@@ -209,7 +230,7 @@ async function handleSend(
       true,
       503,
       "agent_runtime_unconfigured",
-      MESSAGES.agent_runtime_unconfigured,
+      messageFor("agent_runtime_unconfigured", tr),
       {
         appId: found.app.id,
         sessionID: sessionId,
@@ -226,17 +247,17 @@ async function handleSend(
     });
   } catch (error) {
     if (error instanceof DeletionPendingError) {
-      return reject(deps, true, 409, "deletion_pending", MESSAGES.deletion_pending, {
+      return reject(deps, true, 409, "deletion_pending", messageFor("deletion_pending", tr), {
         appId: found.app.id,
         sessionID: sessionId,
         phase: "dispatch",
       });
     }
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       return mapped;
     }
-    return reject(deps, true, 502, "agent_unavailable", MESSAGES.agent_unavailable, {
+    return reject(deps, true, 502, "agent_unavailable", messageFor("agent_unavailable", tr), {
       appId: found.app.id,
       sessionID: sessionId,
       name: parsed.name,
@@ -245,7 +266,7 @@ async function handleSend(
   }
 
   const prevalidationStartedAt = Date.now();
-  const fresh = await freshCommandEntry(deps, endpoint, found, sessionId, parsed.name);
+  const fresh = await freshCommandEntry(deps, endpoint, found, sessionId, parsed.name, tr);
   if (fresh.kind === "error") {
     return fresh.response;
   }
@@ -264,7 +285,7 @@ async function handleSend(
       true,
       400,
       "shell_confirmation_required",
-      MESSAGES.shell_confirmation_required,
+      messageFor("shell_confirmation_required", tr),
       {
         appId: found.app.id,
         sessionID: sessionId,
@@ -308,7 +329,7 @@ async function handleSend(
       durationMs: Date.now() - dispatchStartedAt,
     });
     return json(502, {
-      error: MESSAGES.command_failed,
+      error: messageFor("command_failed", tr),
       code: "command_failed",
       outcome: "unknown",
       messageID,
@@ -368,15 +389,23 @@ async function freshCommandEntry(
   found: FoundApp,
   sessionId: string,
   name: string,
+  tr: ServerTranslator,
 ): Promise<FreshCommand> {
   const rejectFresh = (): { kind: "error"; response: HttpResponse } => ({
     kind: "error",
-    response: reject(deps, true, 502, "commands_unavailable", MESSAGES.commands_unavailable, {
-      appId: found.app.id,
-      sessionID: sessionId,
-      name,
-      phase: "prevalidate",
-    }),
+    response: reject(
+      deps,
+      true,
+      502,
+      "commands_unavailable",
+      messageFor("commands_unavailable", tr),
+      {
+        appId: found.app.id,
+        sessionID: sessionId,
+        name,
+        phase: "prevalidate",
+      },
+    ),
   });
 
   let first: OpencodeCommand[];
@@ -403,7 +432,7 @@ async function freshCommandEntry(
 
   return {
     kind: "error",
-    response: reject(deps, true, 404, "command_not_found", MESSAGES.command_not_found, {
+    response: reject(deps, true, 404, "command_not_found", messageFor("command_not_found", tr), {
       appId: found.app.id,
       sessionID: sessionId,
       name,
@@ -479,15 +508,16 @@ function buildGetResponse(
   entries: readonly CommandEntry[],
   status: CommandSourceStatus,
   warnings: readonly CommandWarning[],
+  tr: ServerTranslator,
 ): BuiltList {
   const merged = mergeCommands(HANSE_COMMANDS, entries, {
     master: isMasterApp(found.project.id, found.app.appKey),
     opencodeStatus: status,
-    warnings: normalizeWarnings(warnings),
+    warnings: normalizeWarnings(warnings, tr),
   });
   const capped = capMergedResponse(merged);
   let commands = capped.commands;
-  let finalWarnings = normalizeWarnings(capped.warnings);
+  let finalWarnings = normalizeWarnings(capped.warnings, tr);
   let body = { commands, sources: capped.sources, warnings: finalWarnings };
 
   // The fixed cap message can be a few bytes longer than the cap helper's placeholder, so re-check
@@ -502,7 +532,10 @@ function buildGetResponse(
       ...finalWarnings
         .filter((warning) => warning.code !== "command_cap_reached")
         .slice(0, WARNINGS_MAX - 1),
-      { code: "command_cap_reached", message: WARNING_MESSAGES.command_cap_reached },
+      {
+        code: "command_cap_reached",
+        message: tr(WARNING_MESSAGES.command_cap_reached),
+      },
     ];
     body = { commands, sources: capped.sources, warnings: finalWarnings };
   }
@@ -514,13 +547,16 @@ function buildGetResponse(
   };
 }
 
-function normalizeWarnings(warnings: readonly CommandWarning[]): CommandWarning[] {
+function normalizeWarnings(
+  warnings: readonly CommandWarning[],
+  tr: ServerTranslator,
+): CommandWarning[] {
   return warnings.slice(0, WARNINGS_MAX).map((warning) => ({
     ...warning,
     message:
       warning.code === "command_shadowed"
-        ? `/${warning.command ?? ""} is provided by the application.`
-        : WARNING_MESSAGES[warning.code],
+        ? tr("errors.commands.warningShadowed", { command: warning.command ?? "" })
+        : tr(WARNING_MESSAGES[warning.code]),
   }));
 }
 

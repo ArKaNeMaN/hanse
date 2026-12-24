@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import { fullDocumentNavigate } from "../navigation.js";
 import type { ProjectDeletion } from "../project-types.js";
@@ -16,6 +17,7 @@ interface DeleteResult {
 const props = defineProps<{ deletion: ProjectDeletion }>();
 const emit = defineEmits<{ deleted: [] }>();
 
+const { t } = useI18n({ useScope: "global" });
 const toasts = useToastStore();
 const confirmInput = ref("");
 const deleteFiles = ref(false);
@@ -62,8 +64,8 @@ async function deleteProject(): Promise<void> {
     const warningCount = result.warnings.length;
     const message =
       warningCount === 0
-        ? "Project deleted."
-        : `Project deleted. Completed with ${warningCount} warning${warningCount === 1 ? "" : "s"}.`;
+        ? t("project.delete.success")
+        : t("project.delete.successWithWarnings", { count: warningCount }, warningCount);
     const params = new URLSearchParams({
       notice: message,
       tone: warningCount === 0 ? "success" : "error",
@@ -74,7 +76,7 @@ async function deleteProject(): Promise<void> {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Deletion failed; retry or check the coordinator logs.";
+        : t("project.delete.errors.failed");
     toasts.push(message, "error");
   } finally {
     deleting.value = false;
@@ -95,11 +97,11 @@ defineExpose({ open });
     <div class="dialog__frame">
       <header class="dialog__head">
         <h2 class="dialog__title" id="project-delete-title">
-          {{ retrying ? "Retry project deletion?" : "Delete project?" }}
+          {{ retrying ? t("project.delete.retryTitle") : t("project.delete.title") }}
         </h2>
         <p class="dialog__meta">
           {{ deletion.projectName }} /
-          {{ deletion.appCount }} application{{ deletion.appCount === 1 ? "" : "s" }}
+          {{ t("project.delete.appCount", { count: deletion.appCount }, deletion.appCount) }}
         </p>
       </header>
       <form
@@ -109,14 +111,12 @@ defineExpose({ open });
         @submit.prevent="deleteProject"
       >
         <div class="dialog__body">
-          <p class="body">
-            This removes every application in the project, including their sessions, handoffs,
-            credentials, and managed images. Checking <strong>Delete files too</strong> also deletes
-            the project and application source files on disk.
-          </p>
+          <i18n-t keypath="project.delete.body" tag="p" class="body">
+            <template #label><strong>{{ t("project.delete.deleteFilesLabel") }}</strong></template>
+          </i18n-t>
           <div class="field">
             <label class="label" for="project-delete-confirm">
-              Type {{ deletion.confirmName }} to confirm (required)
+              {{ t("project.delete.confirmLabel", { name: deletion.confirmName }) }}
             </label>
             <input
               id="project-delete-confirm"
@@ -130,7 +130,7 @@ defineExpose({ open });
               :disabled="deleting"
             >
             <p class="hint" id="project-delete-confirm-hint">
-              The project name must match exactly.
+              {{ t("project.delete.confirmHint") }}
             </p>
           </div>
           <label class="check">
@@ -142,7 +142,7 @@ defineExpose({ open });
               value="true"
               :disabled="deleting"
             >
-            <span>Delete files too</span>
+            <span>{{ t("project.delete.deleteFilesLabel") }}</span>
           </label>
           <input type="hidden" name="return_to" :value="deletion.returnTo">
         </div>
@@ -154,7 +154,7 @@ defineExpose({ open });
             :disabled="deleting"
             @click="close"
           >
-            Cancel
+            {{ t("common.cancel") }}
           </button>
           <button
             class="btn btn-danger"
@@ -163,7 +163,13 @@ defineExpose({ open });
             :aria-busy="deleting ? 'true' : undefined"
           >
             <AppIcon name="trash" />
-            {{ deleting ? "Deleting…" : retrying ? "Retry deletion" : "Delete project" }}
+            {{
+              deleting
+                ? t("project.delete.deleting")
+                : retrying
+                  ? t("project.delete.retryAction")
+                  : t("project.delete.action")
+            }}
           </button>
         </footer>
       </form>

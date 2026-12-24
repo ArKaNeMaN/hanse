@@ -66,7 +66,15 @@ function waitingCount(project: ProjectsSourceProject): number {
   return waiting;
 }
 
-export function buildProjectsProps(site: ProjectsSource, q?: string): ProjectsProps {
+import type { LocaleOptions } from "./shared.js";
+
+export type ProjectsPropsOptions = LocaleOptions;
+
+export function buildProjectsProps(
+  site: ProjectsSource,
+  q?: string,
+  _options: ProjectsPropsOptions = {},
+): ProjectsProps {
   const query = (q ?? "").trim();
   const needle = query.toLowerCase();
   const operator = site.projects.filter((project) => project.builtin !== true);

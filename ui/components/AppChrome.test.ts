@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { BootPayload, ChromeData } from "../boot.js";
+import { applyUiLocale } from "../i18n/index.js";
 import { useChromeStore } from "../stores/chrome.js";
 import AppSidebar from "./AppSidebar.vue";
 import BreadcrumbBar from "./BreadcrumbBar.vue";
@@ -134,6 +135,36 @@ describe("AppSidebar", () => {
     );
     expect(nav?.querySelector("[data-project-id][aria-current='page']")).toBeNull();
     wrapper.unmount();
+  });
+
+  it("localizes compact sidebar accessibility names and theme labels in Russian", async () => {
+    await applyUiLocale("ru", "en");
+    localStorage.setItem("hanse:ui:sidebar-compact", "1");
+    try {
+      const pinia = setupPinia();
+      const wrapper = mount(AppSidebar, { global: { plugins: [pinia, router()] } });
+      await wrapper.vm.$nextTick();
+
+      const nav = document.getElementById("sidebar-nav");
+      expect(nav?.getAttribute("aria-label")).toBe("Рабочая область");
+      expect(nav?.querySelector("[data-nav-id='overview']")?.getAttribute("aria-label")).toBe(
+        "Обзор",
+      );
+      expect(nav?.querySelector("[data-nav-id='handoffs']")?.getAttribute("aria-label")).toBe(
+        "Передачи, 3 ожидают подтверждения",
+      );
+      expect(nav?.querySelector("[data-project-id='p/one']")?.getAttribute("aria-label")).toBe(
+        "Alpha, 2 приложения",
+      );
+      expect(document.querySelector("#sidebar .theme-toggle")?.getAttribute("aria-label")).toBe(
+        "Переключить на светлую тему",
+      );
+      expect(document.querySelector("#sidebar .sidebar__operator")?.textContent).toBe("alice");
+      wrapper.unmount();
+    } finally {
+      localStorage.removeItem("hanse:ui:sidebar-compact");
+      await applyUiLocale("en", "en");
+    }
   });
 });
 

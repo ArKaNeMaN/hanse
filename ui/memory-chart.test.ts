@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyUiLocale, translate } from "./i18n/index.js";
 import {
   axisTicks,
   bandPath,
@@ -201,5 +202,48 @@ describe("axisTicks", () => {
     expect(ticks).toHaveLength(2);
     expect(ticks[0]?.label).toMatch(/^[A-Za-z]{3} \d{2}:\d{2}$/);
     expect(axisTicks(from, to, 0)).toEqual([]);
+  });
+});
+
+describe("Russian localization", () => {
+  afterEach(async () => {
+    await applyUiLocale("en", "en");
+  });
+
+  it("formats byte units, window labels, and chart descriptions in Russian", async () => {
+    await applyUiLocale("ru", "ru");
+    expect(formatBytes(1.84 * GIB)).toBe("1,84 ГиБ");
+    expect(formatBytes(500 * MIB)).toBe("500 МиБ");
+    const text = chartDescription(
+      "24h",
+      [
+        bucket("2026-11-16T10:00:00.000Z", 100 * MIB, 200 * MIB, 300 * MIB),
+        bucket("2026-11-16T11:00:00.000Z", 300 * MIB, 500 * MIB, 1.84 * GIB),
+      ],
+      [oom("2026-11-16T10:30:00.000Z"), oom("2026-11-16T11:30:00.000Z")],
+      { samples: 4, peakBytes: 1.84 * GIB, currentBytes: 500 * MIB },
+    );
+    expect(text).toContain("24 часа");
+    expect(text).toContain("2 интервала с замерами");
+    expect(text).toContain("500 МиБ");
+    expect(text).toContain("1,84 ГиБ");
+    expect(text).toContain("2 события OOM");
+    expect(text).toContain("Интервалы без замеров опущены");
+  });
+
+  it("uses CLDR Russian plural forms for memory and project counts", async () => {
+    await applyUiLocale("ru", "ru");
+    const forms = [0, 1, 2, 5, 21, 111].map((count) =>
+      translate("app.memory.chart.buckets", { count }, count),
+    );
+    expect(forms).toEqual([
+      "0 интервалов с замерами",
+      "1 интервал с замерами",
+      "2 интервала с замерами",
+      "5 интервалов с замерами",
+      "21 интервал с замерами",
+      "111 интервалов с замерами",
+    ]);
+    expect(translate("project.page.countApplications", { count: 2 }, 2)).toBe("2 приложения");
   });
 });

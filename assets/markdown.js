@@ -12,6 +12,12 @@
 
 import { parseMarkdownTable } from "./chat-core.js";
 
+function localize(t, key, fallback) {
+  if (typeof t !== "function") return fallback;
+  const value = t(key);
+  return typeof value === "string" && value.length > 0 ? value : fallback;
+}
+
 export function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className !== undefined) {
@@ -88,11 +94,11 @@ function startsBlock(line, lines, index) {
   );
 }
 
-function renderTable(container, table) {
+function renderTable(container, table, t) {
   const wrap = element("div", "message__table-wrap");
   wrap.tabIndex = 0;
   wrap.setAttribute("role", "region");
-  wrap.setAttribute("aria-label", "Table");
+  wrap.setAttribute("aria-label", localize(t, "chat.markdown.tableLabel", "Table"));
   const node = element("table", "message__table");
   const head = element("thead");
   const headRow = element("tr");
@@ -121,7 +127,13 @@ function renderTable(container, table) {
   }
   wrap.append(node);
   if (table.truncated) {
-    wrap.append(element("p", "message__table-note", "Table truncated to 200 rows."));
+    wrap.append(
+      element(
+        "p",
+        "message__table-note",
+        localize(t, "chat.markdown.tableTruncated", "Table truncated to 200 rows."),
+      ),
+    );
   }
   container.append(wrap);
 }
@@ -197,9 +209,13 @@ function diagramNote(text) {
   return element("p", "message__diagram-note", text);
 }
 
-function diagramSource(source) {
+function diagramSource(source, t) {
   const details = element("details", "message__diagram-source");
-  const summary = element("summary", "", "Diagram source");
+  const summary = element(
+    "summary",
+    "",
+    localize(t, "chat.markdown.diagramSource", "Diagram source"),
+  );
   const pre = element("pre");
   const code = element("code", "", source);
   code.dataset.language = "mermaid";
@@ -214,6 +230,8 @@ function svgSource(svg) {
 
 function scheduleDiagram(container, frame, source, pre, options) {
   const delay = Math.max(0, Number(options.diagramDelayMs ?? 0));
+  const t = options.t;
+  const note = (key, fallback) => localize(t, key, fallback);
   const diagramId = frame.dataset.diagramId;
   const isCancelled = () =>
     !frame.isConnected || frame.dataset.diagramId !== diagramId;
@@ -226,18 +244,24 @@ function scheduleDiagram(container, frame, source, pre, options) {
     } catch {
       if (isCancelled()) return;
       frame.dataset.mermaid = "error";
-      frame.append(diagramNote(DIAGRAM_NOTE_ERROR));
+      frame.append(
+        diagramNote(note("chat.markdown.diagramError", DIAGRAM_NOTE_ERROR)),
+      );
       return;
     }
     if (isCancelled()) return;
     if (typeof svg !== "string" || svg.length === 0) {
       frame.dataset.mermaid = "error";
-      frame.append(diagramNote(DIAGRAM_NOTE_ERROR));
+      frame.append(
+        diagramNote(note("chat.markdown.diagramError", DIAGRAM_NOTE_ERROR)),
+      );
       return;
     }
     if (svg.length > MAX_SVG_CHARS) {
       frame.dataset.mermaid = "too-large";
-      frame.append(diagramNote(DIAGRAM_NOTE_TOO_LARGE));
+      frame.append(
+        diagramNote(note("chat.markdown.diagramTooLarge", DIAGRAM_NOTE_TOO_LARGE)),
+      );
       return;
     }
     let src;
@@ -245,24 +269,33 @@ function scheduleDiagram(container, frame, source, pre, options) {
       src = svgSource(svg);
     } catch {
       frame.dataset.mermaid = "error";
-      frame.append(diagramNote(DIAGRAM_NOTE_ERROR));
+      frame.append(
+        diagramNote(note("chat.markdown.diagramError", DIAGRAM_NOTE_ERROR)),
+      );
       return;
     }
     if (src.length > MAX_DATA_URI_CHARS) {
       frame.dataset.mermaid = "too-large";
-      frame.append(diagramNote(DIAGRAM_NOTE_TOO_LARGE));
+      frame.append(
+        diagramNote(note("chat.markdown.diagramTooLarge", DIAGRAM_NOTE_TOO_LARGE)),
+      );
       return;
     }
     const image = element("img", "message__diagram-image");
     image.setAttribute("data-mermaid-image", "");
-    image.alt = frontmatterTitle(source) ?? "Mermaid diagram";
-    const details = diagramSource(source);
+    image.alt =
+      frontmatterTitle(source) ?? note("chat.markdown.diagramAlt", "Mermaid diagram");
+    const details = diagramSource(source, t);
     let restored = false;
     const restore = () => {
       if (restored || isCancelled()) return;
       restored = true;
       frame.dataset.mermaid = "image-error";
-      frame.replaceChildren(pre, details, diagramNote(DIAGRAM_NOTE_ERROR));
+      frame.replaceChildren(
+        pre,
+        details,
+        diagramNote(note("chat.markdown.diagramError", DIAGRAM_NOTE_ERROR)),
+      );
     };
     image.addEventListener("error", restore, { once: true });
     frame.dataset.mermaid = "ready";
@@ -276,6 +309,7 @@ function scheduleDiagram(container, frame, source, pre, options) {
 }
 
 export function renderMarkdown(container, text, options = {}) {
+  const t = options.t;
   const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
   const diagrams = options.diagrams === true && diagramRenderer !== null;
   let diagramCount = 0;
@@ -306,7 +340,12 @@ export function renderMarkdown(container, text, options = {}) {
         if (source.length > MAX_DIAGRAM_CHARS || codeLines.length > MAX_DIAGRAM_LINES) {
           const frame = element("div", "message__diagram");
           frame.dataset.mermaid = "too-large";
-          frame.append(pre, diagramNote(DIAGRAM_NOTE_TOO_LARGE));
+          frame.append(
+            pre,
+            diagramNote(
+              localize(t, "chat.markdown.diagramTooLarge", DIAGRAM_NOTE_TOO_LARGE),
+            ),
+          );
           container.append(frame);
           continue;
         }
@@ -316,7 +355,11 @@ export function renderMarkdown(container, text, options = {}) {
           frame.dataset.mermaid = "too-many";
           frame.append(pre);
           if (!tooManyNoted) {
-            frame.append(diagramNote(DIAGRAM_NOTE_TOO_MANY));
+            frame.append(
+              diagramNote(
+                localize(t, "chat.markdown.diagramTooMany", DIAGRAM_NOTE_TOO_MANY),
+              ),
+            );
             tooManyNoted = true;
           }
           container.append(frame);
@@ -340,7 +383,7 @@ export function renderMarkdown(container, text, options = {}) {
     }
     const table = parseMarkdownTable(lines, index);
     if (table !== null) {
-      renderTable(container, table);
+      renderTable(container, table, t);
       index = table.nextIndex;
       continue;
     }

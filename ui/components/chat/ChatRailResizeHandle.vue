@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   CHAT_RAIL_STEP_LARGE_PX,
   CHAT_RAIL_STEP_PX,
@@ -8,11 +9,13 @@ import {
   defaultRailWidth,
   railBounds,
 } from "../../chat/rail-layout.js";
+import { currentUiLocale, translate } from "../../i18n/index.js";
 import { useChatLayoutStore } from "../../stores/chat-layout.js";
 
 const props = defineProps<{ rail: ChatRail }>();
 
 const layout = useChatLayoutStore();
+const { t } = useI18n({ useScope: "global" });
 const viewportWidth = ref(typeof window === "undefined" ? 0 : window.innerWidth);
 
 const bounds = computed(() => railBounds(props.rail, viewportWidth.value));
@@ -143,12 +146,16 @@ onBeforeUnmount(() => {
     :data-chat-resize-handle="rail"
     role="separator"
     aria-orientation="vertical"
-    :aria-label="rail === 'sessions' ? 'Resize sessions sidebar' : 'Resize context sidebar'"
+    :aria-label="rail === 'sessions' ? t('chat.session.resize') : t('chat.context.resize')"
     :aria-controls="rail === 'sessions' ? 'chat-sessions' : 'chat-context'"
     :aria-valuemin="bounds.min"
     :aria-valuemax="bounds.max"
     :aria-valuenow="currentWidth"
-    :aria-valuetext="`${currentWidth} pixels`"
+    :aria-valuetext="
+      translate('chat.session.pixels', {
+        value: new Intl.NumberFormat(currentUiLocale()).format(currentWidth),
+      })
+    "
     tabindex="0"
     @pointerdown="onPointerDown"
     @keydown="onKeyDown"

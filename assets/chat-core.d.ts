@@ -6,6 +6,12 @@
 import type { FeedMessageRecord, FeedPartRecord, ThreadStore } from "./chat-feed-store.js";
 import type { PartType } from "../src/opencode/events.js";
 
+export type ChatTranslator = (
+  key: string,
+  params?: Readonly<Record<string, unknown>>,
+  count?: number,
+) => string;
+
 export interface SnapshotOptions {
   capturedTurnGeneration?: number;
   turnGeneration?: number;
@@ -111,6 +117,7 @@ export function activeSubagents(
 
 export function subagentStatusLabel(
   summary: { count?: number; firstTitle?: string | null } | null | undefined,
+  t?: ChatTranslator,
 ): string | null;
 export function classifyOmo(message: unknown): OmoSystemMeta | null;
 export function isAttachmentManifestPart(value: unknown): boolean;
@@ -165,8 +172,8 @@ export interface PendingSendActions {
 }
 
 export function normalizePendingSends(value: unknown): PendingSendView[];
-export function pendingSendActions(state: unknown): PendingSendActions;
-export function pendingSendLabel(entry: unknown): string;
+export function pendingSendActions(state: unknown, t?: ChatTranslator): PendingSendActions;
+export function pendingSendLabel(entry: unknown, t?: ChatTranslator): string;
 export function draftAutoDeleteEligible(input?: {
   text?: unknown;
   attachmentCount?: unknown;
@@ -202,20 +209,25 @@ export function attachmentIsMutable(value: unknown): boolean;
 export function attachmentSupportsInlineMode(kind: unknown): boolean;
 export function attachmentModeOptions(
   kind: unknown,
+  t?: ChatTranslator,
 ): Array<{ value: AttachmentMode; label: string }>;
 export function attachmentModeValue(kind: unknown, value: unknown): AttachmentMode;
-export function attachmentModeLabel(kind: unknown, mode: unknown): string;
+export function attachmentModeLabel(kind: unknown, mode: unknown, t?: ChatTranslator): string;
 export function attachmentSendPayload(
   value: unknown,
 ): Array<{ id: string; mode?: "inline" | "file" }>;
 export function normalizeAttachmentWarnings(
   value: unknown,
+  t?: ChatTranslator,
 ): Array<{ code: string; message: string; downgrade: boolean }>;
 export function attachmentViewFromFilePart(value: unknown): AttachmentView | null;
 export function safeAttachmentUrl(value: unknown): string | null;
-export function formatAttachmentSize(value: unknown): string;
+export function formatAttachmentSize(value: unknown, locale?: string): string;
 export function normalizeHandoffMeta(value: unknown): Record<string, unknown> | null;
-export function normalizeStreamWarning(value: unknown): {
+export function normalizeStreamWarning(
+  value: unknown,
+  t?: ChatTranslator,
+): {
   code: string;
   message: string;
   limit: boolean;
@@ -245,26 +257,33 @@ export interface ImageWarningView {
 }
 
 export function imageGateFromView(view: unknown): ImageGateView;
-export function imageCardFromView(view: unknown): ImageCardView | null;
-export function imageWarningFromView(view: unknown): ImageWarningView | null;
-export function imageActionLabel(action: unknown): string;
+export function imageCardFromView(view: unknown, t?: ChatTranslator): ImageCardView | null;
+export function imageWarningFromView(view: unknown, t?: ChatTranslator): ImageWarningView | null;
+export function imageActionLabel(action: unknown, t?: ChatTranslator): string;
 export function imagePollDelay(elapsedMs: unknown): number;
 
-export function noticeLabel(notice: unknown): { label: string; reason: string };
-export function messageCountLabel(count: number, historyComplete: boolean): string;
+export function noticeLabel(
+  notice: unknown,
+  t?: ChatTranslator,
+): { label: string; reason: string };
+export function messageCountLabel(count: number, historyComplete: boolean, t?: ChatTranslator): string;
 
-export function toolDisplayName(tool: string): string;
+export function toolDisplayName(tool: string, t?: ChatTranslator): string;
 export function normalizeToolName(tool: string): string;
 export function isHanseTool(tool: string): boolean;
 export function parseToolJsonOutput(output: unknown): Record<string, unknown> | unknown[] | null;
 export function toolFailure(value: unknown): { code: string; message: string } | null;
-export function toolStatusChip(status: string): { state: string; icon: string; label: string };
+export function toolStatusChip(
+  status: string,
+  t?: ChatTranslator,
+): { state: string; icon: string; label: string };
 export function toolSummaryText(
   tool: string,
   input: Record<string, unknown>,
   output: unknown,
+  t?: ChatTranslator,
 ): string | null;
-export function formatByteCount(value: unknown): string;
+export function formatByteCount(value: unknown, locale?: string): string;
 export function shortIdentifier(value: unknown, length?: number): string;
 
 export function handoffBodyFromText(text: string, direction: "request" | "reply"): string;
@@ -285,13 +304,28 @@ export function generationLabel(input?: {
   queuedTruncated?: boolean;
   settling?: boolean;
   subagent?: string | null;
-}): string | null;
+}, t?: ChatTranslator): string | null;
 
-export function formatTokenCount(value: number | null | undefined): string;
+export function formatTokenCount(value: number | null | undefined, locale?: string): string;
 export function contextMeterPercent(snapshot: unknown): number;
-export function contextChipLabel(snapshot: unknown): string;
+export function contextChipLabel(
+  snapshot: unknown,
+  t?: ChatTranslator,
+  locale?: string,
+): string;
 export function contextStateClass(snapshot: unknown): "ok" | "warning" | "danger" | "compacting" | "unknown";
-export function contextSummary(snapshot: unknown): string;
-export function contextDetail(snapshot: unknown): string;
-export function autoCompactText(snapshot: unknown): string;
-export function contextErrorText(code: string | null | undefined): string;
+export function contextSummary(
+  snapshot: unknown,
+  t?: ChatTranslator,
+  locale?: string,
+): string;
+export function contextDetail(
+  snapshot: unknown,
+  t?: ChatTranslator,
+  locale?: string,
+): string;
+export function autoCompactText(snapshot: unknown, t?: ChatTranslator): string;
+export function contextErrorText(
+  code: string | null | undefined,
+  t?: ChatTranslator,
+): string;

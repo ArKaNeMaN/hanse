@@ -35,6 +35,29 @@
  * @property {string} [masterReason]
  */
 
+function localize(t, key, fallback) {
+  if (typeof t !== "function") return fallback;
+  const value = t(key);
+  return typeof value === "string" && value.length > 0 ? value : fallback;
+}
+
+function localizeReason(reason, t) {
+  if (typeof t !== "function") return reason;
+  if (reason === UNKNOWN_ACTION_REASON) {
+    return localize(t, "chat.commands.reason.unknownAction", reason);
+  }
+  if (reason === MASTER_EDITOR_REASON) {
+    return localize(t, "chat.commands.reason.masterEditor", reason);
+  }
+  if (reason === MASTER_DIFF_REASON) {
+    return localize(t, "chat.commands.reason.masterDiff", reason);
+  }
+  if (reason === "Not available in the master chat") {
+    return localize(t, "chat.commands.reason.masterUnavailable", reason);
+  }
+  return reason;
+}
+
 export const UNKNOWN_ACTION_REASON = "Not available in this build";
 export const MASTER_EDITOR_REASON =
   "The master workspace is coordinator-managed; the existing IDE link is unchanged.";
@@ -97,7 +120,7 @@ export const HANSE_ACTIONS = [
  * @param {boolean} master
  * @returns {CommandEntry[]}
  */
-export function hanseFallbackEntries(master) {
+export function hanseFallbackEntries(master, t) {
   return HANSE_ACTIONS.map((spec) => {
     const available = master !== true || spec.masterAvailable;
     return {
@@ -105,11 +128,22 @@ export function hanseFallbackEntries(master) {
       source: "hanse",
       action: spec.action,
       aliases: [...spec.aliases],
-      description: spec.description,
+      description: localize(
+        t,
+        `chat.commands.description.${spec.action}`,
+        spec.description,
+      ),
       hints: [],
       shell: "none",
       available,
-      ...(available ? {} : { unavailableReason: spec.masterReason ?? "Not available in the master chat" }),
+      ...(available
+        ? {}
+        : {
+            unavailableReason: localizeReason(
+              spec.masterReason ?? "Not available in the master chat",
+              t,
+            ),
+          }),
     };
   });
 }
@@ -171,11 +205,17 @@ export function filterCommands(commands, query) {
  * @param {readonly CommandEntry[]} commands
  * @returns {Array<{ label: string, entries: CommandEntry[] }>}
  */
-export function groupCommands(commands) {
+export function groupCommands(commands, t) {
   const list = Array.isArray(commands) ? commands : [];
   return [
-    { label: "Hanse", entries: list.filter((entry) => entry.source === "hanse") },
-    { label: "Application commands", entries: list.filter((entry) => entry.source === "opencode") },
+    {
+      label: localize(t, "chat.commands.groupHanse", "Hanse"),
+      entries: list.filter((entry) => entry.source === "hanse"),
+    },
+    {
+      label: localize(t, "chat.commands.groupApplication", "Application commands"),
+      entries: list.filter((entry) => entry.source === "opencode"),
+    },
   ];
 }
 
@@ -229,6 +269,7 @@ export function commandBlockedByPending(entry, pending) {
 export function resolveComposerCommand(commands, token, options) {
   const settings = options ?? {};
   const master = settings.master === true;
+  const t = settings.t;
   const listAvailable = settings.listAvailable !== false && Array.isArray(commands);
   const list = listAvailable ? commands : [];
 
@@ -238,18 +279,18 @@ export function resolveComposerCommand(commands, token, options) {
       return {
         kind: "disabled",
         entry: matched,
-        reason: matched.unavailableReason ?? UNKNOWN_ACTION_REASON,
+        reason: localizeReason(matched.unavailableReason ?? UNKNOWN_ACTION_REASON, t),
       };
     }
     if (matched.source === "opencode") {
       return { kind: "opencode", entry: matched, shadowed: isHanseToken(token) };
     }
-    return resolveHanseEntry(matched, master);
+    return resolveHanseEntry(matched, master, t);
   }
 
   if (!listAvailable) {
-    const fallback = matchCommand(hanseFallbackEntries(master), token);
-    if (fallback !== undefined) return resolveHanseEntry(fallback, master);
+    const fallback = matchCommand(hanseFallbackEntries(master, t), token);
+    if (fallback !== undefined) return resolveHanseEntry(fallback, master, t);
   }
 
   return { kind: "unknown" };
@@ -260,24 +301,31 @@ export function resolveComposerCommand(commands, token, options) {
  * @param {boolean} master
  * @returns {{ kind: "hanse", entry: CommandEntry, action: HanseAction } | { kind: "disabled", entry: CommandEntry, reason: string }}
  */
-function resolveHanseEntry(entry, master) {
+function resolveHanseEntry(entry, master, t) {
   const action = entry.action;
   if (action === undefined || !isKnownAction(action)) {
-    return { kind: "disabled", entry, reason: UNKNOWN_ACTION_REASON };
+    return {
+      kind: "disabled",
+      entry,
+      reason: localizeReason(UNKNOWN_ACTION_REASON, t),
+    };
   }
   if (master && (action === "editor" || action === "diff")) {
     const spec = HANSE_ACTIONS.find((candidate) => candidate.action === action);
     return {
       kind: "disabled",
       entry,
-      reason: entry.unavailableReason ?? spec?.masterReason ?? "Not available in the master chat",
+      reason: localizeReason(
+        entry.unavailableReason ?? spec?.masterReason ?? "Not available in the master chat",
+        t,
+      ),
     };
   }
   if (entry.available === false) {
     return {
       kind: "disabled",
       entry,
-      reason: entry.unavailableReason ?? UNKNOWN_ACTION_REASON,
+      reason: localizeReason(entry.unavailableReason ?? UNKNOWN_ACTION_REASON, t),
     };
   }
   return { kind: "hanse", entry, action };

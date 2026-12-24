@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { BootPayload } from "../boot.js";
+import { applyUiLocale } from "../i18n/index.js";
 import { useToastStore } from "../stores/toasts.js";
 import ProjectsPage from "./ProjectsPage.vue";
 
@@ -270,5 +271,20 @@ describe("ProjectsPage", () => {
 
     expect(link.attributes("href")).toBe("/projects/project-one");
     expect(link.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("renders Russian counts, plural forms, and search placeholders", async () => {
+    await applyUiLocale("ru", "en");
+    try {
+      const wrapper = await mountPage(boot({ appCount: 5 }));
+      expect(wrapper.get("h1").text()).toBe("Проекты");
+      expect(wrapper.text()).toContain("2 проекта");
+      expect(wrapper.text()).toContain("5 приложений");
+      expect(wrapper.get("#project-search").attributes("placeholder")).toBe(
+        "Название или корневой путь",
+      );
+    } finally {
+      await applyUiLocale("en", "en");
+    }
   });
 });

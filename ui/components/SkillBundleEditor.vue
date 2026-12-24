@@ -8,6 +8,7 @@
  * existing `/api/skills*` handlers through `apiMutation`. No skill text is ever assigned as HTML.
  */
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   KNOWN_SKILL_METADATA,
   SKILL_LIMITS,
@@ -29,6 +30,30 @@ const props = defineProps<{
   storedIssues: readonly SkillIssueProps[];
 }>();
 
+const { t } = useI18n({ useScope: "global" });
+
+const REFERENCE_PATH_PATTERN = "references/<slug>.md";
+const SKILL_MD_FILE = "SKILL.md";
+
+const METADATA_FIELD_KEYS: Readonly<Record<string, string>> = {
+  domain: "domain",
+  role: "role",
+  scope: "scope",
+  "output-format": "outputFormat",
+  triggers: "triggers",
+  "related-skills": "relatedSkills",
+  version: "version",
+  author: "author",
+};
+
+function metadataLabel(key: string): string {
+  return t(`skills.ui.metadataFields.${METADATA_FIELD_KEYS[key] ?? key}.label`);
+}
+
+function metadataHint(key: string): string {
+  return t(`skills.ui.metadataFields.${METADATA_FIELD_KEYS[key] ?? key}.hint`);
+}
+
 const classification = KNOWN_SKILL_METADATA.filter((entry) => entry.group === "classification");
 const discovery = KNOWN_SKILL_METADATA.filter((entry) => entry.group === "discovery");
 const versionFields = KNOWN_SKILL_METADATA.filter((entry) => entry.group === "version");
@@ -49,7 +74,7 @@ watch(
 const currentReference = computed<{ path: string; content: string } | undefined>(() =>
   activeReference.value < 0 ? undefined : props.draft.references[activeReference.value],
 );
-const previewTitle = computed(() => currentReference.value?.path || "SKILL.md");
+const previewTitle = computed(() => currentReference.value?.path || SKILL_MD_FILE);
 const previewText = computed(() => currentReference.value?.content ?? props.draft.content);
 
 function fieldError(field: string): string | null {
@@ -105,8 +130,9 @@ function removeReference(index: number): void {
   if (reference === undefined) {
     return;
   }
-  const label = reference.path.length > 0 ? reference.path : "this reference file";
-  if (!window.confirm(`Remove ${label}? It is deleted when you save.`)) {
+  const label =
+    reference.path.length > 0 ? reference.path : t("skills.ui.bundle.thisReferenceFile");
+  if (!window.confirm(t("skills.ui.bundle.removeReferenceConfirm", { label }))) {
     return;
   }
   props.draft.references = props.draft.references.filter((_, at) => at !== index);
@@ -306,26 +332,26 @@ function validate(): { field: string; message: string } | undefined {
   if (props.mode === "create") {
     const name = props.draft.name.trim();
     if (name.length === 0) {
-      return { field: "name", message: "A skill name is required." };
+      return { field: "name", message: t("skills.ui.validation.nameRequired") };
     }
     if (name.length > SKILL_LIMITS.name || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
       return {
         field: "name",
-        message: "Use lowercase letters, digits, and single hyphens.",
+        message: t("skills.ui.validation.nameFormat"),
       };
     }
   }
   if (props.draft.description.length > SKILL_LIMITS.description) {
-    return { field: "description", message: "The description is too long." };
+    return { field: "description", message: t("skills.ui.validation.descriptionTooLong") };
   }
   if (props.draft.content.length > SKILL_LIMITS.content) {
-    return { field: "content", message: "The SKILL.md body is too long." };
+    return { field: "content", message: t("skills.ui.validation.contentTooLong") };
   }
   if (props.draft.license.length > SKILL_LIMITS.license) {
-    return { field: "license", message: "The license is too long." };
+    return { field: "license", message: t("skills.ui.validation.licenseTooLong") };
   }
   if (props.draft.compatibility.length > SKILL_LIMITS.compatibility) {
-    return { field: "compatibility", message: "The compatibility value is too long." };
+    return { field: "compatibility", message: t("skills.ui.validation.compatibilityTooLong") };
   }
   if (props.draft.metadataRaw !== null && props.draft.metadataRaw.trim().length > 0) {
     if (parseMetadataJson(props.draft.metadataRaw) === undefined) {
@@ -335,8 +361,7 @@ function validate(): { field: string; message: string } | undefined {
       if (!preserve) {
         return {
           field: "metadata",
-          message:
-            "Metadata must be a JSON object whose values are strings, or cleared before saving.",
+          message: t("skills.ui.validation.metadataInvalid"),
         };
       }
     }
@@ -344,7 +369,7 @@ function validate(): { field: string; message: string } | undefined {
   if (props.draft.references.length > SKILL_LIMITS.references) {
     return {
       field: "references",
-      message: `Use at most ${SKILL_LIMITS.references} reference files.`,
+      message: t("skills.ui.validation.tooManyReferences", { count: SKILL_LIMITS.references }),
     };
   }
   let aggregate = 0;
@@ -352,20 +377,25 @@ function validate(): { field: string; message: string } | undefined {
     if (reference.path.length === 0) {
       return {
         field: "references",
-        message: "A reference with content needs a canonical references/<slug>.md path.",
+        message: t("skills.ui.validation.referencePathRequired", {
+          pattern: REFERENCE_PATH_PATTERN,
+        }),
       };
     }
     if (!SKILL_REFERENCE_PATH.test(reference.path)) {
       return {
         field: "references",
-        message:
-          "Reference paths look like references/<slug>.md using lowercase letters, digits, and hyphens.",
+        message: t("skills.ui.validation.referencePathFormat", {
+          pattern: REFERENCE_PATH_PATTERN,
+        }),
       };
     }
     if (reference.content.length > SKILL_LIMITS.referenceContent) {
       return {
         field: "references",
-        message: `Each reference file is limited to ${SKILL_LIMITS.referenceContent} characters.`,
+        message: t("skills.ui.validation.referenceTooLong", {
+          count: SKILL_LIMITS.referenceContent,
+        }),
       };
     }
     aggregate += reference.content.length;
@@ -373,7 +403,9 @@ function validate(): { field: string; message: string } | undefined {
   if (aggregate > SKILL_LIMITS.referenceAggregate) {
     return {
       field: "references",
-      message: `Reference files are limited to ${SKILL_LIMITS.referenceAggregate} characters in total.`,
+      message: t("skills.ui.validation.referenceAggregateTooLong", {
+        count: SKILL_LIMITS.referenceAggregate,
+      }),
     };
   }
   return undefined;
@@ -408,9 +440,9 @@ defineExpose({ validate, bundlePayload });
   <div class="stack">
     <details class="card skill-details" id="skill-details" open data-skill-details>
       <summary class="card__head">
-        <h2 class="card__title">Details</h2>
+        <h2 class="card__title">{{ t("skills.ui.details") }}</h2>
         <span class="cluster skill-details__meta">
-          <span class="hint">Identity, classification, discovery, license</span>
+          <span class="hint">{{ t("skills.ui.bundle.metadataHint") }}</span>
           <span class="skill-details__chevron" aria-hidden="true">
             <AppIcon name="chevron-right" />
           </span>
@@ -418,13 +450,13 @@ defineExpose({ validate, bundlePayload });
       </summary>
       <div class="card__body stack">
         <p class="hint skill-details__intro">
-          Only name, description, and the SKILL.md body are required; the rest are optional.
+          {{ t("skills.ui.bundle.intro") }}
         </p>
 
         <fieldset class="skill-fieldset">
-          <legend class="label">Identity</legend>
+          <legend class="label">{{ t("skills.ui.identity") }}</legend>
           <div v-if="mode === 'create'" class="field">
-            <label class="label" for="skill-name">Name</label>
+            <label class="label" for="skill-name">{{ t("skills.ui.name") }}</label>
             <input
               id="skill-name"
               class="input mono"
@@ -435,7 +467,7 @@ defineExpose({ validate, bundlePayload });
               :pattern="nameField?.pattern"
               autocomplete="off"
               spellcheck="false"
-              placeholder="release-checklist"
+              :placeholder="t('skills.ui.bundle.namePlaceholder')"
               :aria-describedby="
                 fieldError('name') === null ? 'skill-name-hint' : 'skill-name-hint skill-name-error'
               "
@@ -450,11 +482,11 @@ defineExpose({ validate, bundlePayload });
               {{ fieldError("name") }}
             </p>
             <p class="hint" id="skill-name-hint">
-              {{ nameField?.hint ?? "Lowercase letters, digits, and single hyphens." }}
+              {{ nameField?.hint ?? t("skills.workspace.form.nameHint") }}
             </p>
           </div>
           <div v-else class="field">
-            <label class="label" for="skill-name">Name</label>
+            <label class="label" for="skill-name">{{ t("skills.ui.name") }}</label>
             <input
               id="skill-name"
               class="input mono"
@@ -465,13 +497,13 @@ defineExpose({ validate, bundlePayload });
               aria-describedby="skill-name-hint"
             >
             <p class="hint" id="skill-name-hint">
-              Names are immutable. Delete and re-create the skill to rename it.
+              {{ t("skills.ui.bundle.nameImmutable") }}
             </p>
           </div>
 
           <div class="field">
             <div class="cluster">
-              <label class="label" for="skill-description">Description</label>
+              <label class="label" for="skill-description">{{ t("skills.ui.description") }}</label>
               <span class="mono" data-skill-counter-output="description">
                 {{ draft.description.length }}
                 / {{ SKILL_LIMITS.description }}
@@ -503,7 +535,7 @@ defineExpose({ validate, bundlePayload });
               {{ fieldError("description") }}
             </p>
             <p class="hint" id="skill-description-hint">
-              What the skill does and when the agent should use it.
+              {{ t("skills.ui.bundle.descriptionHint") }}
             </p>
           </div>
 
@@ -521,19 +553,21 @@ defineExpose({ validate, bundlePayload });
                 aria-describedby="skill-enabled-hint"
                 @change="setEnabled"
               >
-              <span>Enabled</span>
+              <span>{{ t("skills.ui.bundle.enabledLabel") }}</span>
             </label>
             <p class="hint" id="skill-enabled-hint">
-              Uncheck to hide this skill at this context without deleting it.
+              {{ t("skills.workspace.form.enabledHint") }}
             </p>
           </div>
         </fieldset>
 
         <fieldset class="skill-fieldset">
-          <legend class="label">Classification</legend>
+          <legend class="label">{{ t("skills.ui.classification") }}</legend>
           <div class="grid skill-details-grid">
             <div v-for="entry in classification" :key="entry.key" class="field">
-              <label class="label" :for="`skill-metadata-${entry.key}`">{{ entry.label }}</label>
+              <label class="label" :for="`skill-metadata-${entry.key}`">
+                {{ metadataLabel(entry.key) }}
+              </label>
               <input
                 :id="`skill-metadata-${entry.key}`"
                 class="input"
@@ -545,16 +579,20 @@ defineExpose({ validate, bundlePayload });
                 :aria-describedby="`${`skill-metadata-${entry.key}`}-hint`"
                 @input="setMetadata(entry.key, $event)"
               >
-              <p class="hint" :id="`skill-metadata-${entry.key}-hint`">{{ entry.hint }}</p>
+              <p class="hint" :id="`skill-metadata-${entry.key}-hint`">
+                {{ metadataHint(entry.key) }}
+              </p>
             </div>
           </div>
         </fieldset>
 
         <fieldset class="skill-fieldset">
-          <legend class="label">Discovery</legend>
+          <legend class="label">{{ t("skills.ui.discovery") }}</legend>
           <div class="grid skill-details-grid">
             <div v-for="entry in discovery" :key="entry.key" class="field">
-              <label class="label" :for="`skill-metadata-${entry.key}`">{{ entry.label }}</label>
+              <label class="label" :for="`skill-metadata-${entry.key}`">
+                {{ metadataLabel(entry.key) }}
+              </label>
               <input
                 :id="`skill-metadata-${entry.key}`"
                 class="input"
@@ -565,16 +603,20 @@ defineExpose({ validate, bundlePayload });
                 :aria-describedby="`${`skill-metadata-${entry.key}`}-hint`"
                 @input="setMetadata(entry.key, $event)"
               >
-              <p class="hint" :id="`skill-metadata-${entry.key}-hint`">{{ entry.hint }}</p>
+              <p class="hint" :id="`skill-metadata-${entry.key}-hint`">
+                {{ metadataHint(entry.key) }}
+              </p>
             </div>
           </div>
         </fieldset>
 
         <fieldset class="skill-fieldset">
-          <legend class="label">Version and license</legend>
+          <legend class="label">{{ t("skills.ui.versionAndLicense") }}</legend>
           <div class="grid skill-details-grid">
             <div v-for="entry in versionFields" :key="entry.key" class="field">
-              <label class="label" :for="`skill-metadata-${entry.key}`">{{ entry.label }}</label>
+              <label class="label" :for="`skill-metadata-${entry.key}`">
+                {{ metadataLabel(entry.key) }}
+              </label>
               <input
                 :id="`skill-metadata-${entry.key}`"
                 class="input"
@@ -585,11 +627,13 @@ defineExpose({ validate, bundlePayload });
                 :aria-describedby="`${`skill-metadata-${entry.key}`}-hint`"
                 @input="setMetadata(entry.key, $event)"
               >
-              <p class="hint" :id="`skill-metadata-${entry.key}-hint`">{{ entry.hint }}</p>
+              <p class="hint" :id="`skill-metadata-${entry.key}-hint`">
+                {{ metadataHint(entry.key) }}
+              </p>
             </div>
           </div>
           <div class="field">
-            <label class="label" for="skill-license">License</label>
+            <label class="label" for="skill-license">{{ t("skills.ui.license") }}</label>
             <input
               id="skill-license"
               class="input"
@@ -603,11 +647,13 @@ defineExpose({ validate, bundlePayload });
               @input="setLicense"
             >
             <p class="hint" id="skill-license-hint">
-              An SPDX identifier or short license name, such as MIT.
+              {{ t("skills.ui.bundle.licenseHint") }}
             </p>
           </div>
           <div class="field">
-            <label class="label" for="skill-compatibility">Compatibility</label>
+            <label class="label" for="skill-compatibility">
+              {{ t("skills.ui.compatibility") }}
+            </label>
             <input
               id="skill-compatibility"
               class="input"
@@ -621,15 +667,17 @@ defineExpose({ validate, bundlePayload });
               @input="setCompatibility"
             >
             <p class="hint" id="skill-compatibility-hint">
-              Runtime or tool requirements, such as Node 20 or a specific agent version.
+              {{ t("skills.ui.bundle.compatibilityHint") }}
             </p>
           </div>
         </fieldset>
 
         <fieldset class="skill-fieldset">
-          <legend class="label">Custom metadata</legend>
+          <legend class="label">{{ t("skills.ui.customMetadata") }}</legend>
           <div class="stack--tight" data-skill-custom-metadata>
-            <p v-if="draft.customMetadata.length === 0" class="hint">No custom metadata keys.</p>
+            <p v-if="draft.customMetadata.length === 0" class="hint">
+              {{ t("skills.ui.bundle.noCustomMetadata") }}
+            </p>
             <div
               v-for="(row, index) in draft.customMetadata"
               :key="index"
@@ -643,7 +691,7 @@ defineExpose({ validate, bundlePayload });
                 :disabled="!editable"
                 :readonly="!editable"
                 data-skill-metadata-key-input
-                aria-label="Metadata key"
+                :aria-label="t('skills.ui.bundle.metadataKeyAria')"
                 aria-describedby="skill-custom-metadata-hint"
                 @input="setCustomKey(index, $event)"
               >
@@ -654,7 +702,7 @@ defineExpose({ validate, bundlePayload });
                 :disabled="!editable"
                 :readonly="!editable"
                 data-skill-metadata-value-input
-                aria-label="Metadata value"
+                :aria-label="t('skills.ui.bundle.metadataValueAria')"
                 aria-describedby="skill-custom-metadata-hint"
                 @input="setCustomValue(index, $event)"
               >
@@ -662,15 +710,17 @@ defineExpose({ validate, bundlePayload });
                 v-if="editable"
                 class="btn btn-ghost btn-sm"
                 type="button"
-                aria-label="Remove metadata"
+                :aria-label="t('skills.ui.bundle.removeMetadataAria')"
                 @click="removeMetadataRow(index)"
               >
-                Remove
+                {{ t("skills.ui.bundle.remove") }}
               </button>
             </div>
           </div>
           <div v-if="draft.metadataRaw !== null" class="field">
-            <label class="label" for="skill-metadata-raw">Raw metadata JSON</label>
+            <label class="label" for="skill-metadata-raw">
+              {{ t("skills.ui.bundle.rawMetadataLabel") }}
+            </label>
             <textarea
               id="skill-metadata-raw"
               class="textarea font-mono"
@@ -683,7 +733,7 @@ defineExpose({ validate, bundlePayload });
               @input="setRawMetadata"
             ></textarea>
             <p class="hint" id="skill-metadata-raw-hint">
-              The stored metadata is invalid. Repair it as a JSON object, or clear it to start over.
+              {{ t("skills.ui.bundle.rawMetadataHint") }}
             </p>
             <button
               v-if="editable"
@@ -692,11 +742,11 @@ defineExpose({ validate, bundlePayload });
               data-skill-clear-metadata
               @click="clearMetadata"
             >
-              Clear metadata
+              {{ t("skills.ui.bundle.clearMetadata") }}
             </button>
           </div>
           <p class="hint" id="skill-custom-metadata-hint">
-            Extra key/value pairs are preserved as-is for tooling you control.
+            {{ t("skills.ui.bundle.customMetadataHint") }}
           </p>
           <button
             v-if="editable"
@@ -705,7 +755,7 @@ defineExpose({ validate, bundlePayload });
             data-skill-add-metadata
             @click="addMetadataRow"
           >
-            Add metadata
+            {{ t("skills.ui.bundle.addMetadata") }}
           </button>
         </fieldset>
 
@@ -722,13 +772,13 @@ defineExpose({ validate, bundlePayload });
 
     <section class="card skill-files" data-skill-files>
       <div class="card__head">
-        <h2 class="card__title">Source and preview</h2>
+        <h2 class="card__title">{{ t("skills.ui.sourceAndPreview") }}</h2>
         <p class="hint">
           <template v-if="editable">
-            One bundle form: metadata, SKILL.md, and every reference save together.
+            {{ t("skills.ui.bundle.bundleFormHint") }}
           </template>
           <template v-else>
-            Read-only source from the winning row. Override here to edit a copy at this context.
+            {{ t("skills.ui.bundle.readonlySourceHint") }}
           </template>
         </p>
       </div>
@@ -738,10 +788,10 @@ defineExpose({ validate, bundlePayload });
             v-if="draft.references.length > 0"
             class="skill-file-list"
             data-skill-file-list
-            aria-label="Skill files"
+            :aria-label="t('skills.ui.bundle.skillFilesAria')"
           >
             <div class="skill-file-list__head">
-              <p class="nav-label">Files</p>
+              <p class="nav-label">{{ t("skills.ui.files") }}</p>
               <span class="hint mono" data-skill-file-count>
                 {{ draft.references.length + 1 }}
               </span>
@@ -754,8 +804,10 @@ defineExpose({ validate, bundlePayload });
                 data-skill-file-tab
                 @click="selectReference(-1)"
               >
-                <span class="skill-file-tab__name">SKILL.md</span>
-                <span class="hint mono skill-file-tab__size">{{ draft.content.length }} chars</span>
+                <span class="skill-file-tab__name">{{ SKILL_MD_FILE }}</span>
+                <span class="hint mono skill-file-tab__size">
+                  {{ t("skills.ui.bundle.chars", { count: draft.content.length }) }}
+                </span>
               </button>
               <button
                 v-for="(reference, index) in draft.references"
@@ -766,11 +818,12 @@ defineExpose({ validate, bundlePayload });
                 data-skill-file-tab
                 @click="selectReference(index)"
               >
-                <span class="skill-file-tab__name">{{ reference.path || "New reference" }}</span>
-                <span class="hint mono skill-file-tab__size"
-                  >{{ reference.content.length }}
-                  chars</span
-                >
+                <span class="skill-file-tab__name">
+                  {{ reference.path || t("skills.ui.bundle.newReference") }}
+                </span>
+                <span class="hint mono skill-file-tab__size">
+                  {{ t("skills.ui.bundle.chars", { count: reference.content.length }) }}
+                </span>
               </button>
             </div>
             <button
@@ -780,7 +833,7 @@ defineExpose({ validate, bundlePayload });
               data-skill-add-reference
               @click="addReference"
             >
-              Add reference
+              {{ t("skills.ui.bundle.addReference") }}
             </button>
           </aside>
 
@@ -788,7 +841,7 @@ defineExpose({ validate, bundlePayload });
             <div
               class="segmented skill-viewtabs__group"
               role="tablist"
-              aria-label="Source or preview"
+              :aria-label="t('skills.ui.bundle.sourceOrPreviewAria')"
             >
               <button
                 class="segmented__item"
@@ -797,7 +850,7 @@ defineExpose({ validate, bundlePayload });
                 :aria-selected="view === 'source' ? 'true' : 'false'"
                 @click="view = 'source'"
               >
-                Source
+                {{ t("skills.ui.source") }}
               </button>
               <button
                 class="segmented__item"
@@ -806,7 +859,7 @@ defineExpose({ validate, bundlePayload });
                 :aria-selected="view === 'preview' ? 'true' : 'false'"
                 @click="view = 'preview'"
               >
-                Preview
+                {{ t("skills.ui.preview") }}
               </button>
             </div>
           </div>
@@ -820,14 +873,16 @@ defineExpose({ validate, bundlePayload });
               data-skill-file-path="SKILL.md"
             >
               <div class="cluster">
-                <label class="label" for="skill-content">SKILL.md body</label>
+                <label class="label" for="skill-content">{{
+                  t("skills.ui.bundle.skillMdBody")
+                }}</label>
                 <span class="hint mono" data-skill-file-size>
                   {{ draft.content.length }}
                   / {{ SKILL_LIMITS.content }}
                 </span>
               </div>
               <p class="hint" id="skill-content-hint">
-                The frontmatter is generated from Details; edit only the body here.
+                {{ t("skills.ui.bundle.frontmatterHint") }}
               </p>
               <textarea
                 v-if="editable"
@@ -859,7 +914,9 @@ defineExpose({ validate, bundlePayload });
             >
               <div class="cluster skill-file-head">
                 <div class="field skill-file-path-field">
-                  <label class="label" for="skill-reference-path">Path</label>
+                  <label class="label" for="skill-reference-path">
+                    {{ t("skills.ui.bundle.referencePath") }}
+                  </label>
                   <input
                     id="skill-reference-path"
                     class="input mono"
@@ -868,8 +925,8 @@ defineExpose({ validate, bundlePayload });
                     :disabled="!editable"
                     :readonly="!editable"
                     data-skill-reference-path
-                    placeholder="references/example.md"
-                    aria-label="Reference path"
+                    :placeholder="t('skills.ui.bundle.referencePathPlaceholder')"
+                    :aria-label="t('skills.ui.bundle.referencePathAria')"
                     :maxlength="SKILL_LIMITS.referencePath"
                     spellcheck="false"
                     autocomplete="off"
@@ -877,22 +934,25 @@ defineExpose({ validate, bundlePayload });
                   >
                 </div>
                 <span class="hint mono" data-skill-file-size>
-                  {{ currentReference?.content.length ?? 0 }}
-                  chars
+                  {{
+                    t("skills.ui.bundle.chars", { count: currentReference?.content.length ?? 0 })
+                  }}
                 </span>
                 <button
                   v-if="editable"
                   class="btn btn-ghost btn-sm"
                   type="button"
                   data-skill-remove-reference
-                  aria-label="Remove this reference file"
+                  :aria-label="t('skills.ui.bundle.removeReferenceFile')"
                   @click="removeReference(activeReference)"
                 >
-                  Remove this file
+                  {{ t("skills.ui.bundle.removeThisFile") }}
                 </button>
               </div>
               <div class="cluster">
-                <label class="label" for="skill-reference-content">Reference body</label>
+                <label class="label" for="skill-reference-content">
+                  {{ t("skills.ui.bundle.referenceBody") }}
+                </label>
                 <span class="mono">
                   {{ currentReference?.content.length ?? 0 }}
                   /
@@ -915,7 +975,7 @@ defineExpose({ validate, bundlePayload });
                 currentReference?.content
               }}</pre>
               <p class="hint" id="skill-reference-content-hint">
-                Markdown reference loaded only when the skill points to this file.
+                {{ t("skills.ui.bundle.referenceContentHint") }}
               </p>
             </section>
           </div>
@@ -927,13 +987,13 @@ defineExpose({ validate, bundlePayload });
             tabindex="-1"
           >
             <div class="cluster skill-preview-head">
-              <p class="label">Preview</p>
+              <p class="label">{{ t("skills.ui.preview") }}</p>
               <p class="hint mono" data-skill-preview-title>{{ previewTitle }}</p>
             </div>
             <details v-if="frontmatter() !== undefined" class="skill-frontmatter">
               <summary class="skill-frontmatter__summary">
-                <span class="label">Frontmatter</span>
-                <span class="hint">Generated from Details</span>
+                <span class="label">{{ t("skills.ui.bundle.frontmatter") }}</span>
+                <span class="hint">{{ t("skills.ui.bundle.generatedFromDetails") }}</span>
                 <AppIcon name="chevron-right" class-name="skill-frontmatter__chevron" />
               </summary>
               <div class="skill-frontmatter__body">
@@ -943,21 +1003,21 @@ defineExpose({ validate, bundlePayload });
                     <AppIcon name="copy" />
                     {{
                       copyState === "copied"
-                        ? "Copied"
+                        ? t("skills.ui.bundle.copied")
                         : copyState === "failed"
-                          ? "Copy failed"
-                          : "Copy"
+                          ? t("skills.ui.bundle.copyFailed")
+                          : t("skills.ui.bundle.copy")
                     }}
                   </button>
                   <span v-if="frontmatter()?.broken" class="hint">
-                    Metadata needs repair before it can appear in the generated frontmatter.
+                    {{ t("skills.ui.bundle.metadataRepairHint") }}
                   </span>
                 </div>
               </div>
             </details>
             <div class="skill-prose" aria-live="polite">
               <SafeMarkdown v-if="previewText.trim().length > 0" :text="previewText" />
-              <p v-else class="hint">Nothing to preview yet.</p>
+              <p v-else class="hint">{{ t("skills.ui.bundle.nothingToPreview") }}</p>
             </div>
           </div>
         </div>
@@ -970,20 +1030,30 @@ defineExpose({ validate, bundlePayload });
             data-skill-add-reference
             @click="addReference"
           >
-            Add reference
+            {{ t("skills.ui.bundle.addReference") }}
           </button>
           <span class="hint" data-skill-reference-aggregate>
-            {{ draft.references.length }}
-            of {{ SKILL_LIMITS.references }} files ·
-            {{ draft.references.reduce((total, reference) => total + reference.content.length, 0) }}
-            of
-            {{ SKILL_LIMITS.referenceAggregate }}
-            characters
+            {{
+              t("skills.ui.bundle.referenceAggregate", {
+                count: draft.references.length,
+                max: SKILL_LIMITS.references,
+                chars: draft.references.reduce(
+                  (total, reference) => total + reference.content.length,
+                  0,
+                ),
+                total: SKILL_LIMITS.referenceAggregate,
+              })
+            }}
           </span>
         </div>
         <p class="hint" id="skill-references-hint">
-          References are flat references/&lt;slug&gt;.md files, up to {{ SKILL_LIMITS.references }}
-          files and {{ SKILL_LIMITS.referenceAggregate }} characters total.
+          {{
+            t("skills.ui.bundle.referencesHint", {
+              pattern: REFERENCE_PATH_PATTERN,
+              files: SKILL_LIMITS.references,
+              chars: SKILL_LIMITS.referenceAggregate,
+            })
+          }}
         </p>
         <p v-if="fieldError('references') !== null" class="field-error" role="alert">
           {{ fieldError("references") }}

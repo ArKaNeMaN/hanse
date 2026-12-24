@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** One chat feed message: OMO/handoff cards, text, reasoning, tools, details, and unknown parts. */
 import { computed, inject, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   type AttachmentView,
   agentInitials,
@@ -32,6 +33,7 @@ const HIDDEN_PART_TYPES = new Set([
   "patch",
 ]);
 
+const { t, d } = useI18n({ useScope: "global" });
 const props = defineProps<{
   record: ChatMessageView;
   appKey?: string;
@@ -80,7 +82,9 @@ const showParts = computed(
   () => props.record.omo === null && (props.record.handoff ?? null) === null,
 );
 const roleLabel = computed(() =>
-  props.record.role === "user" ? "operator" : (props.appKey ?? "").trim() || "agent",
+  props.record.role === "user"
+    ? t("chat.message.roleOperator")
+    : (props.appKey ?? "").trim() || t("chat.message.roleAgent"),
 );
 const avatarText = computed(() => agentInitials(roleLabel.value));
 const timeLabel = computed(() => {
@@ -88,7 +92,7 @@ const timeLabel = computed(() => {
   if (typeof value !== "number" || !Number.isFinite(value)) return "";
   const date = new Date(value < 1_000_000_000_000 ? value * 1000 : value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d(date, "time");
 });
 
 function dataOf(part: ChatMessagePartView): Record<string, unknown> {
@@ -101,7 +105,9 @@ function stringField(part: ChatMessagePartView, key: string): string {
 }
 
 function detailsLabel(part: ChatMessagePartView): string {
-  if (part.type === "reasoning") return "Thinking";
+  if (part.type === "reasoning") return t("chat.message.thinking");
+  if (part.type === "file") return t("chat.message.partFile");
+  if (part.type === "subtask") return t("chat.message.partSubtask");
   return part.type;
 }
 
@@ -121,15 +127,19 @@ function detailsPreview(part: ChatMessagePartView): string {
 
 function detailsBody(part: ChatMessagePartView): string {
   const data = dataOf(part);
-  if (part.type === "reasoning") return stringField(part, "text") || "Reasoning";
+  if (part.type === "reasoning") {
+    return stringField(part, "text") || t("chat.message.reasoning");
+  }
   if (part.type === "file" && fileAttachment(part) === null) {
-    return data.truncated === true ? "Inline content is not available." : "No preview";
+    return data.truncated === true
+      ? t("chat.message.inlineUnavailable")
+      : t("chat.message.noPreview");
   }
   for (const key of ["output", "error", "text", "content", "patch"]) {
     const value = data[key];
     if (typeof value === "string" && value.length > 0) return value;
   }
-  return part.text.length > 0 ? part.text : "No output";
+  return part.text.length > 0 ? part.text : t("chat.message.noOutput");
 }
 
 function isHidden(part: ChatMessagePartView): boolean {
@@ -196,13 +206,13 @@ const summaryParts = computed(() => {
 const optimisticLabel = computed(() => {
   switch (props.record.optimistic) {
     case "sending":
-      return "Sending…";
+      return t("chat.message.sending");
     case "queued":
-      return "Queued";
+      return t("chat.message.queued");
     case "unknown":
-      return "Delivery unknown; checking…";
+      return t("chat.message.deliveryUnknownChecking");
     case "failed":
-      return "Failed";
+      return t("chat.message.failed");
     default:
       return "";
   }
@@ -248,7 +258,7 @@ const optimisticLabel = computed(() => {
     >
       <summary>
         <AppIcon name="activity" />
-        <span class="mono">Context compacted</span>
+        <span class="mono">{{ t("chat.message.contextCompacted") }}</span>
       </summary>
       <div v-if="isDetailOpen(compactionKey)" class="chat-compaction__body">
         <MarkdownBlock
@@ -260,7 +270,7 @@ const optimisticLabel = computed(() => {
           :data-part-id="part.id"
           data-part-type="text"
         />
-        <p v-if="summaryParts.length === 0" class="hint">No summary text.</p>
+        <p v-if="summaryParts.length === 0" class="hint">{{ t("chat.message.noSummary") }}</p>
       </div>
     </details>
 
@@ -312,7 +322,7 @@ const optimisticLabel = computed(() => {
           :data-part-id="part.id"
           :data-part-type="part.type"
         >
-          Unsupported content: {{ part.type }}
+          {{ t("chat.message.unsupportedContent", { type: part.type }) }}
         </p>
         <span
           v-else-if="isHidden(part)"
@@ -336,7 +346,7 @@ const optimisticLabel = computed(() => {
       {{ optimisticLabel }}
     </div>
     <p v-if="record.optimistic === 'failed'" class="form-error chat-message__error" role="alert">
-      This message was not delivered.
+      {{ t("chat.message.notDelivered") }}
     </p>
   </article>
 </template>

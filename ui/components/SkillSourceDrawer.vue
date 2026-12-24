@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiQuery } from "../api.js";
 import { absoluteTime, timeAgo } from "../format.js";
 import type {
@@ -27,6 +28,7 @@ const emit = defineEmits<{
   close: [];
   action: [action: SkillSourceAction, source: SkillSourceView];
 }>();
+const { t } = useI18n({ useScope: "global" });
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const expandedKey = ref<string | null>(null);
@@ -57,46 +59,76 @@ const failure = computed(() => {
   const error = detail.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load source skills.";
+    : t("skills.ui.sourceDrawer.loadError");
 });
 
 function statusPill(value: SkillSourceView, syncing: boolean): PillSpec {
   if (syncing || value.state === "syncing") {
-    return { variant: "status", dataState: "in_progress", icon: "loader", label: "Syncing" };
+    return {
+      variant: "status",
+      dataState: "in_progress",
+      icon: "loader",
+      label: t("settings.skillSources.pillSyncing"),
+    };
   }
   switch (value.state) {
     case "never_synced":
-      return { variant: "status", dataState: "queued", icon: "clock", label: "Never synced" };
+      return {
+        variant: "status",
+        dataState: "queued",
+        icon: "clock",
+        label: t("settings.skillSources.pillNeverSynced"),
+      };
     case "ready":
-      return { variant: "status", dataState: "delivered", icon: "check", label: "Ready" };
+      return {
+        variant: "status",
+        dataState: "delivered",
+        icon: "check",
+        label: t("settings.skillSources.pillReady"),
+      };
     case "degraded":
       return {
         variant: "status",
         dataState: "awaiting_approval",
         icon: "alert-triangle",
-        label: "Degraded",
+        label: t("settings.skillSources.pillDegraded"),
       };
     case "error":
-      return { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Error" };
+      return {
+        variant: "status",
+        dataState: "failed",
+        icon: "alert-triangle",
+        label: t("settings.skillSources.pillError"),
+      };
     case "disabled":
-      return { variant: "status", dataState: "cancelled", icon: "slash", label: "Disabled" };
+      return {
+        variant: "status",
+        dataState: "cancelled",
+        icon: "slash",
+        label: t("settings.skillSources.pillDisabled"),
+      };
     default:
-      return { variant: "status", dataState: "queued", icon: "clock", label: "Unknown" };
+      return {
+        variant: "status",
+        dataState: "queued",
+        icon: "clock",
+        label: t("settings.skillSources.pillUnknown"),
+      };
   }
 }
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${bytes} ${t("settings.units.byte")}`;
   }
   if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024).toFixed(1)} ${t("settings.units.kb")}`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} ${t("settings.units.mb")}`;
 }
 
 function formatWhen(iso: string | null): string {
-  return iso === null ? "Never" : timeAgo(iso);
+  return iso === null ? t("skills.ui.never") : timeAgo(iso);
 }
 
 function whenTitle(iso: string | null): string | undefined {
@@ -131,7 +163,9 @@ async function copyEndpoint(value: string): Promise<void> {
 }
 
 function bucketsLabel(value: SkillSourceView): string {
-  return value.config.buckets.length === 0 ? "All buckets" : value.config.buckets.join(", ");
+  return value.config.buckets.length === 0
+    ? t("skills.ui.allBuckets")
+    : value.config.buckets.join(", ");
 }
 
 function skillsBytes(value: SnapshotSkill): number {
@@ -224,7 +258,7 @@ async function toggleFile(value: SnapshotSkill, path: string): Promise<void> {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not load the file.";
+        : t("skills.ui.fileLoadError");
     previews.value = { ...previews.value, [key]: { loading: false, error: message, data: null } };
   }
 }
@@ -284,9 +318,9 @@ function close(): void {
     <div class="dialog__frame source-drawer__frame">
       <header class="source-drawer__head">
         <div class="source-drawer__identity">
-          <p class="source-drawer__overline">Skill source</p>
+          <p class="source-drawer__overline">{{ t("skills.ui.skillSource") }}</p>
           <h2 class="dialog__title" id="skill-source-drawer-title">
-            {{ source?.name ?? "Skill source" }}
+            {{ source?.name ?? t("skills.ui.skillSource") }}
           </h2>
           <p v-if="source !== null" class="dialog__meta mono">
             {{ source.slug }} · {{ hostOf(source.endpoint) }}
@@ -295,16 +329,16 @@ function close(): void {
         <div class="source-drawer__status">
           <StatusPill v-if="source !== null" :pill="statusPill(source, syncing === true)" />
           <span v-if="source?.stale === true" class="badge badge-warning">
-            <AppIcon name="hourglass" />Stale
+            <AppIcon name="hourglass" />{{ t("settings.skillSources.stale") }}
           </span>
           <span v-if="source?.mode === 'pinned'" class="badge">
-            <AppIcon name="lock" />Pinned
+            <AppIcon name="lock" />{{ t("settings.skillSources.pinned") }}
           </span>
         </div>
         <button
           class="btn btn-ghost btn-icon"
           type="button"
-          aria-label="Close skill source details"
+          :aria-label="t('skills.ui.sourceDrawer.closeAria')"
           :disabled="busy"
           @click="close"
         >
@@ -313,15 +347,17 @@ function close(): void {
       </header>
 
       <div class="source-drawer__body">
-        <p v-if="loading" class="hint" role="status" aria-live="polite">Loading source…</p>
+        <p v-if="loading" class="hint" role="status" aria-live="polite">
+          {{ t("skills.ui.sourceDrawer.loading") }}
+        </p>
 
         <div v-else-if="failed && source === null" class="error-state" role="alert">
           <span class="error-state__mark"><AppIcon name="alert-triangle" /></span>
           <div>
-            <h3 class="error-state__title">Source could not be loaded</h3>
+            <h3 class="error-state__title">{{ t("skills.ui.sourceDrawer.loadFailedTitle") }}</h3>
             <p class="error-state__body">{{ failure }}</p>
             <button class="btn btn-secondary btn-sm" type="button" @click="detail.refetch()">
-              <AppIcon name="refresh" />Retry
+              <AppIcon name="refresh" />{{ t("common.retry") }}
             </button>
           </div>
         </div>
@@ -334,9 +370,11 @@ function close(): void {
           >
             <span class="error-state__mark"><AppIcon name="alert-triangle" /></span>
             <div>
-              <h3 class="error-state__title" id="skill-source-drawer-error">Source sync failed</h3>
+              <h3 class="error-state__title" id="skill-source-drawer-error">
+                {{ t("skills.ui.sourceDrawer.syncFailedTitle") }}
+              </h3>
               <p class="error-state__body">
-                {{ source.lastErrorMessage ?? "The last sync attempt failed." }}
+                {{ source.lastErrorMessage ?? t("skills.ui.sourceDrawer.syncFailedFallback") }}
               </p>
               <p class="mono">{{ source.lastErrorCode }}</p>
               <button
@@ -346,57 +384,65 @@ function close(): void {
                 :disabled="busy || syncing"
                 @click="emitAction('sync')"
               >
-                <AppIcon name="refresh" />Retry sync
+                <AppIcon name="refresh" />{{ t("settings.skillSources.actionRetrySync") }}
               </button>
             </div>
           </section>
 
           <section class="source-drawer__section" aria-labelledby="source-summary-title">
-            <h3 class="source-drawer__subtitle" id="source-summary-title">Summary</h3>
+            <h3 class="source-drawer__subtitle" id="source-summary-title">
+              {{ t("skills.ui.summary") }}
+            </h3>
             <dl class="skill-source-summary">
               <div class="skill-source-summary__row">
-                <dt>Endpoint</dt>
+                <dt>{{ t("skills.ui.endpoint") }}</dt>
                 <dd class="cluster">
                   <span class="mono">{{ source.endpoint }}</span>
                   <button
                     class="btn btn-ghost btn-icon btn-sm"
                     type="button"
-                    aria-label="Copy endpoint"
+                    :aria-label="t('skills.ui.copyEndpoint')"
                     @click="copyEndpoint(source.endpoint)"
                   >
                     <AppIcon name="copy" />
                   </button>
                   <span class="sr-only" role="status">{{
-                    copiedEndpoint ? "Endpoint copied" : ""
+                    copiedEndpoint ? t("skills.ui.endpointCopied") : ""
                   }}</span>
                 </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Kind</dt>
+                <dt>{{ t("skills.ui.kind") }}</dt>
                 <dd class="mono">{{ source.kind }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Buckets</dt>
+                <dt>{{ t("skills.ui.buckets") }}</dt>
                 <dd class="mono">{{ bucketsLabel(source) }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Priority</dt>
+                <dt>{{ t("skills.ui.priority") }}</dt>
                 <dd class="mono">{{ source.priority }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Sync interval</dt>
-                <dd class="mono">{{ source.syncIntervalSec }}s</dd>
+                <dt>{{ t("skills.ui.syncInterval") }}</dt>
+                <dd class="mono">
+                  {{ source.syncIntervalSec }}{{ t("settings.units.secondShort") }}
+                </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Stale after</dt>
-                <dd class="mono">{{ source.staleAfterSec }}s</dd>
+                <dt>{{ t("skills.ui.staleAfter") }}</dt>
+                <dd class="mono">
+                  {{ source.staleAfterSec }}{{ t("settings.units.secondShort") }}
+                </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Request timeout</dt>
-                <dd class="mono">{{ source.requestTimeoutMs }}ms</dd>
+                <dt>{{ t("skills.ui.requestTimeout") }}</dt>
+                <dd class="mono">
+                  {{ source.requestTimeoutMs }}{{ t("skills.ui.millisecondShort") }}
+                </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Last attempt</dt>
+                <dt>{{ t("skills.ui.lastAttempt") }}</dt>
                 <dd>
                   <time
                     v-if="source.lastAttemptAt"
@@ -405,11 +451,11 @@ function close(): void {
                   >
                     {{ formatWhen(source.lastAttemptAt) }}
                   </time>
-                  <span v-else class="hint">Never</span>
+                  <span v-else class="hint">{{ t("skills.ui.never") }}</span>
                 </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Last success</dt>
+                <dt>{{ t("skills.ui.lastSuccess") }}</dt>
                 <dd>
                   <time
                     v-if="source.lastSuccessAt"
@@ -418,11 +464,11 @@ function close(): void {
                   >
                     {{ formatWhen(source.lastSuccessAt) }}
                   </time>
-                  <span v-else class="hint">Never</span>
+                  <span v-else class="hint">{{ t("skills.ui.never") }}</span>
                 </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Last checked</dt>
+                <dt>{{ t("skills.ui.lastChecked") }}</dt>
                 <dd>
                   <time
                     v-if="source.lastCheckedAt"
@@ -431,23 +477,23 @@ function close(): void {
                   >
                     {{ formatWhen(source.lastCheckedAt) }}
                   </time>
-                  <span v-else class="hint">Never</span>
+                  <span v-else class="hint">{{ t("skills.ui.never") }}</span>
                 </dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Revision</dt>
+                <dt>{{ t("skills.ui.revision") }}</dt>
                 <dd class="mono">{{ shortRevision(source.revision) }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Active snapshot</dt>
+                <dt>{{ t("skills.ui.activeSnapshot") }}</dt>
                 <dd class="mono">{{ source.activeSnapshotId ?? "—" }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Pinned snapshot</dt>
+                <dt>{{ t("skills.ui.pinnedSnapshot") }}</dt>
                 <dd class="mono">{{ source.pinnedSnapshotId ?? "—" }}</dd>
               </div>
               <div class="skill-source-summary__row">
-                <dt>Updated</dt>
+                <dt>{{ t("skills.ui.updated") }}</dt>
                 <dd>
                   <time :datetime="source.updatedAt" :title="whenTitle(source.updatedAt)">
                     {{ formatWhen(source.updatedAt) }}
@@ -461,15 +507,17 @@ function close(): void {
           </section>
 
           <section class="source-drawer__section" aria-labelledby="source-credential-title">
-            <h3 class="source-drawer__subtitle" id="source-credential-title">Credential</h3>
+            <h3 class="source-drawer__subtitle" id="source-credential-title">
+              {{ t("skills.ui.credential") }}
+            </h3>
             <p class="source-drawer__credential">
-              Token:
+              {{ t("skills.ui.tokenColon") }}
               <span class="badge" :class="source.tokenSet ? 'badge-success' : 'badge-ghost'">
                 <AppIcon :name="source.tokenSet ? 'check' : 'slash'" />
-                {{ source.tokenSet ? "Set" : "Not set" }}
+                {{ source.tokenSet ? t("skills.ui.set") : t("skills.ui.notSet") }}
               </span>
               <span v-if="source.tokenUpdatedAt !== null" class="hint">
-                updated {{ formatWhen(source.tokenUpdatedAt) }}
+                {{ t("skills.ui.updatedAt", { time: formatWhen(source.tokenUpdatedAt) }) }}
               </span>
             </p>
             <div class="cluster">
@@ -479,7 +527,7 @@ function close(): void {
                 :disabled="busy"
                 @click="emitAction('replace-token')"
               >
-                Replace token
+                {{ t("skills.ui.replaceToken") }}
               </button>
               <button
                 class="btn btn-ghost btn-sm"
@@ -487,13 +535,15 @@ function close(): void {
                 :disabled="busy || !source.tokenSet"
                 @click="emitAction('clear-token')"
               >
-                Clear token
+                {{ t("skills.ui.clearToken") }}
               </button>
             </div>
           </section>
 
           <section class="source-drawer__section" aria-labelledby="source-actions-title">
-            <h3 class="source-drawer__subtitle" id="source-actions-title">Actions</h3>
+            <h3 class="source-drawer__subtitle" id="source-actions-title">
+              {{ t("skills.ui.actions") }}
+            </h3>
             <div class="cluster">
               <button
                 class="btn btn-primary btn-sm"
@@ -501,7 +551,7 @@ function close(): void {
                 :disabled="busy || syncing || source.state === 'disabled'"
                 @click="emitAction('sync')"
               >
-                <AppIcon name="refresh" />Sync now
+                <AppIcon name="refresh" />{{ t("settings.skillSources.actionSyncNow") }}
               </button>
               <button
                 class="btn btn-secondary btn-sm"
@@ -509,7 +559,7 @@ function close(): void {
                 :disabled="busy || source.state === 'disabled'"
                 @click="emitAction('check')"
               >
-                Check for updates
+                {{ t("settings.skillSources.actionCheckUpdates") }}
               </button>
               <button
                 v-if="source.activeSnapshotId !== null"
@@ -518,7 +568,12 @@ function close(): void {
                 :disabled="busy"
                 @click="emitAction(source.mode === 'pinned' ? 'unpin' : 'pin')"
               >
-                <AppIcon name="lock" />{{ source.mode === "pinned" ? "Unpin" : "Pin" }}
+                <AppIcon name="lock" />
+                {{
+                  source.mode === "pinned"
+                    ? t("settings.skillSources.actionUnpin")
+                    : t("settings.skillSources.actionPin")
+                }}
               </button>
               <button
                 class="btn btn-secondary btn-sm"
@@ -526,7 +581,11 @@ function close(): void {
                 :disabled="busy"
                 @click="emitAction(source.enabled ? 'disable' : 'enable')"
               >
-                {{ source.enabled ? "Disable" : "Enable" }}
+                {{
+                  source.enabled
+                    ? t("settings.skillSources.actionDisable")
+                    : t("settings.skillSources.actionEnable")
+                }}
               </button>
               <button
                 class="btn btn-secondary btn-sm"
@@ -534,7 +593,7 @@ function close(): void {
                 :disabled="busy"
                 @click="emitAction('edit')"
               >
-                Edit
+                {{ t("settings.skillSources.actionEdit") }}
               </button>
               <button
                 class="btn btn-danger btn-sm"
@@ -542,20 +601,22 @@ function close(): void {
                 :disabled="busy"
                 @click="emitAction('delete')"
               >
-                Delete
+                {{ t("settings.skillSources.actionDelete") }}
               </button>
             </div>
           </section>
 
           <section class="source-drawer__section" aria-labelledby="source-skills-title">
-            <h3 class="source-drawer__subtitle" id="source-skills-title">Skills</h3>
+            <h3 class="source-drawer__subtitle" id="source-skills-title">
+              {{ t("skills.labels.title") }}
+            </h3>
 
             <div v-if="emptyKind(source) !== null" class="empty-state">
               <div class="empty-state__icon"><AppIcon name="inbox" /></div>
               <template v-if="emptyKind(source) === 'disabled'">
-                <h4 class="empty-state__title">Source disabled</h4>
+                <h4 class="empty-state__title">{{ t("skills.ui.sourceDrawer.disabledTitle") }}</h4>
                 <p class="empty-state__body">
-                  This source is disabled. Enable it to sync and publish skills again.
+                  {{ t("skills.ui.sourceDrawer.disabledBody") }}
                 </p>
                 <button
                   class="btn btn-secondary btn-sm"
@@ -563,31 +624,31 @@ function close(): void {
                   :disabled="busy"
                   @click="emitAction('enable')"
                 >
-                  Enable source
+                  {{ t("skills.ui.sourceDrawer.enableSource") }}
                 </button>
               </template>
               <template v-else-if="emptyKind(source) === 'never'">
-                <h4 class="empty-state__title">No skills synced yet</h4>
-                <p class="empty-state__body">Run a sync to publish the first snapshot.</p>
+                <h4 class="empty-state__title">{{ t("skills.ui.sourceDrawer.noSkillsTitle") }}</h4>
+                <p class="empty-state__body">{{ t("skills.ui.sourceDrawer.noSkillsBody") }}</p>
                 <button
                   class="btn btn-secondary btn-sm"
                   type="button"
                   :disabled="busy || syncing"
                   @click="emitAction('sync')"
                 >
-                  <AppIcon name="refresh" />Run a sync
+                  <AppIcon name="refresh" />{{ t("skills.ui.sourceDrawer.runSync") }}
                 </button>
               </template>
               <template v-else>
-                <h4 class="empty-state__title">No skills in the active snapshot</h4>
-                <p class="empty-state__body">Run a sync to publish a new snapshot.</p>
+                <h4 class="empty-state__title">{{ t("skills.ui.sourceDrawer.emptyTitle") }}</h4>
+                <p class="empty-state__body">{{ t("skills.ui.sourceDrawer.emptyBody") }}</p>
                 <button
                   class="btn btn-secondary btn-sm"
                   type="button"
                   :disabled="busy || syncing"
                   @click="emitAction('sync')"
                 >
-                  <AppIcon name="refresh" />Run a sync
+                  <AppIcon name="refresh" />{{ t("skills.ui.sourceDrawer.runSync") }}
                 </button>
               </template>
             </div>
@@ -596,39 +657,47 @@ function close(): void {
               <table class="table table--stack skill-source-skills-table">
                 <thead>
                   <tr>
-                    <th scope="col">Skill</th>
-                    <th scope="col">Bucket</th>
-                    <th scope="col">Version</th>
-                    <th scope="col">Files</th>
-                    <th scope="col">Bytes</th>
-                    <th scope="col">State</th>
-                    <th scope="col"><span class="sr-only">Files</span></th>
+                    <th scope="col">{{ t("skills.ui.skill") }}</th>
+                    <th scope="col">{{ t("skills.ui.bucket") }}</th>
+                    <th scope="col">{{ t("skills.ui.version") }}</th>
+                    <th scope="col">{{ t("skills.ui.files") }}</th>
+                    <th scope="col">{{ t("skills.ui.bytes") }}</th>
+                    <th scope="col">{{ t("skills.ui.state") }}</th>
+                    <th scope="col"><span class="sr-only">{{ t("skills.ui.files") }}</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   <template v-for="skill in skills" :key="skillKey(skill)">
                     <tr :data-source-skill="skill.name">
-                      <td class="table__primary" data-label="Skill">
+                      <td class="table__primary" :data-label="t('skills.ui.skill')">
                         <button class="link-button" type="button" @click="toggleSkill(skill)">
                           {{ skill.name }}
                         </button>
                         <p class="small">{{ skill.description }}</p>
                       </td>
-                      <td data-label="Bucket"><span class="mono">{{ skill.bucket }}</span></td>
-                      <td data-label="Version">
+                      <td :data-label="t('skills.ui.bucket')">
+                        <span class="mono">{{ skill.bucket }}</span>
+                      </td>
+                      <td :data-label="t('skills.ui.version')">
                         <span class="mono">{{ skill.version ?? "—" }}</span>
                       </td>
-                      <td data-label="Files"><span class="mono">{{ skill.files.length }}</span></td>
-                      <td data-label="Bytes">
+                      <td :data-label="t('skills.ui.files')">
+                        <span class="mono">{{ skill.files.length }}</span>
+                      </td>
+                      <td :data-label="t('skills.ui.bytes')">
                         <span class="mono">{{ formatBytes(skillsBytes(skill)) }}</span>
                       </td>
-                      <td data-label="State">
+                      <td :data-label="t('skills.ui.state')">
                         <span
                           class="status"
                           :data-state="skill.state === 'ok' ? 'delivered' : 'awaiting_approval'"
                         >
                           <AppIcon :name="skill.state === 'ok' ? 'check' : 'alert-triangle'" />
-                          {{ skill.state === "ok" ? "OK" : "Quarantined" }}
+                          {{
+                            skill.state === "ok"
+                              ? t("skills.ui.sourceDrawer.ok")
+                              : t("skills.ui.sourceDrawer.quarantined")
+                          }}
                         </span>
                         <p v-if="skill.errorMessage !== null" class="field-error" role="alert">
                           {{ skill.errorMessage }}
@@ -638,7 +707,11 @@ function close(): void {
                         <button
                           class="btn btn-ghost btn-icon"
                           type="button"
-                          :aria-label="`${expandedKey === skillKey(skill) ? 'Hide' : 'Show'} files for ${skill.name}`"
+                          :aria-label="
+                            expandedKey === skillKey(skill)
+                              ? t('skills.ui.sourceDrawer.hideFilesFor', { name: skill.name })
+                              : t('skills.ui.sourceDrawer.showFilesFor', { name: skill.name })
+                          "
                           :aria-expanded="expandedKey === skillKey(skill)"
                           @click="toggleSkill(skill)"
                         >
@@ -668,7 +741,7 @@ function close(): void {
                                 class="hint"
                                 role="status"
                               >
-                                Loading file…
+                                {{ t("skills.ui.loadingFile") }}
                               </p>
                               <p
                                 v-else-if="previewOf(fileKey(skill, file.path)).error !== null"
@@ -698,26 +771,25 @@ function close(): void {
                                     v-if="isMarkdownPath(file.path)"
                                     class="skill-source-disclosure"
                                   >
-                                    <summary>Source</summary>
+                                    <summary>{{ t("skills.ui.source") }}</summary>
                                     <pre
                                       class="skill-source-preview__text mono"
                                     >{{ previewOf(fileKey(skill, file.path)).data?.text }}</pre>
                                   </details>
                                 </template>
                                 <p v-else class="hint mono">
-                                  Binary file ·
                                   {{
-                                    formatBytes(
-                                      previewOf(fileKey(skill, file.path)).data?.size ?? file.size,
-                                    )
+                                    t("skills.ui.binaryFile", {
+                                      size: formatBytes(
+                                        previewOf(fileKey(skill, file.path)).data?.size ??
+                                          file.size,
+                                      ),
+                                      hash: (
+                                        previewOf(fileKey(skill, file.path)).data?.sha256 ??
+                                        file.sha256
+                                      ).slice(0, 12),
+                                    })
                                   }}
-                                  · sha256
-                                  {{
-                                    (
-                                      previewOf(fileKey(skill, file.path)).data?.sha256 ??
-                                      file.sha256
-                                    ).slice(0, 12)
-                                  }}…
                                 </p>
                               </template>
                             </div>

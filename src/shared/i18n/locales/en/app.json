@@ -1,0 +1,757 @@
+{
+  "props": {
+    "header": {
+      "overline": "Application",
+      "descriptionMaster": "Built-in Hanse assistant. Configure it like an agent; workspace work goes through its tools.",
+      "descriptionApp": "Repository state and lightweight git actions for this application."
+    },
+    "runtime": {
+      "starting": "Starting",
+      "running": "Running",
+      "error": "Error",
+      "stopped": "Stopped"
+    },
+    "settings": {
+      "restartRequired": "Restart required",
+      "restartUnknownCopy": "The coordinator cannot confirm which settings this running agent loaded.",
+      "restartOlderCopy": "The agent is running with older settings.",
+      "unavailable": "Unavailable",
+      "unavailableCopy": "The agent runtime is not configured.",
+      "reviewSettings": "Review settings",
+      "saved": "Saved",
+      "savedCopy": "Settings apply when the agent starts.",
+      "applied": "Applied",
+      "appliedCopy": "Settings match the running agent."
+    },
+    "delete": {
+      "statusProjectIncomplete": "Project deletion incomplete",
+      "statusIncomplete": "Deletion incomplete",
+      "bannerProjectTitle": "Project deletion incomplete",
+      "bannerProjectBody": "This project is marked for deletion. Chat, terminal, and start actions stay disabled until the deletion completes.",
+      "bannerAppTitle": "Deletion incomplete",
+      "bannerAppBody": "This application is marked for deletion. Chat, terminal, and start actions stay disabled until the deletion completes.",
+      "dialogProjectRetry": "Retry project deletion?",
+      "dialogAppRetry": "Retry application deletion?",
+      "dialogApp": "Delete application?",
+      "descriptionProject": "This removes every application in the project, including their sessions, handoffs, credentials, and managed images.",
+      "descriptionApp": "This removes the application, including its sessions, handoffs, credentials, and managed images.",
+      "retryAction": "Retry deletion",
+      "deleteAction": "Delete application"
+    },
+    "restart": {
+      "dialogTitle": "Restart {app}?",
+      "dialogBody": "An active turn will be interrupted. Sessions are kept."
+    },
+    "stop": {
+      "dialogTitle": "Stop {app}?",
+      "dialogBody": "The agent container will be stopped to free memory. An active turn will be interrupted; sessions are kept."
+    },
+    "git": {
+      "refreshLabel": "Refresh repository status"
+    }
+  },
+  "actions": {
+    "restartAgent": "Restart agent",
+    "stopAgent": "Stop agent",
+    "startAgent": "Start agent",
+    "restarting": "Restarting…",
+    "stopping": "Stopping…",
+    "starting": "Starting…"
+  },
+  "page": {
+    "overline": "Application",
+    "title": "Application",
+    "loading": "Loading application…",
+    "updating": "Updating application…",
+    "openChat": "Open chat",
+    "terminal": "Terminal",
+    "settings": "Settings",
+    "skills": "Skills",
+    "openIde": "Open IDE",
+    "applicationDetails": "Application details",
+    "errors": {
+      "notFoundTitle": "Application not found",
+      "loadTitle": "Application could not be loaded",
+      "notFound": "This application no longer exists. It may have been deleted or renamed.",
+      "load": "Could not load this application.",
+      "historyUnavailable": "Process history is unavailable.",
+      "runtimeUnavailable": "Runtime status is unavailable.",
+      "restart": "Could not restart the agent.",
+      "stop": "Could not stop the agent.",
+      "start": "Could not start the agent."
+    },
+    "master": {
+      "title": "Master workspace",
+      "badge": "system",
+      "directory": "Directory",
+      "paragraph1": "The master's directory is coordinator-managed and read-only inside its container. Its instructions are rewritten on every coordinator start.",
+      "paragraph2": "Workspace changes go through the master's Hanse tools. Skills can be created, inspected, updated, enabled/disabled, and overridden from the master chat; deleting or renaming them remains operator-only. Provider keys, git credentials, image builds, and project deletion are operator-only UI actions.",
+      "applicationSettings": "Application settings"
+    },
+    "delete": {
+      "projectDeleted": "Project deleted.",
+      "applicationDeleted": "Application deleted.",
+      "completedWithWarnings": "{base} Completed with {count} warning. | {base} Completed with {count} warnings."
+    },
+    "toasts": {
+      "restarted": "Agent restarted.",
+      "restartDeferred": "Agent is not running; settings apply on next start.",
+      "stopped": "Agent stopped.",
+      "notRunning": "Agent is not running.",
+      "started": "Agent started."
+    },
+    "groups": {
+      "git": "Git",
+      "image": "Image",
+      "ssh": "SSH access",
+      "danger": "Danger zone"
+    },
+    "lastCommit": {
+      "title": "Last commit",
+      "unavailable": "Commit history is unavailable for this repository.",
+      "emptyTitle": "No commits yet.",
+      "emptyBody": "The first commit will appear here."
+    }
+  },
+  "delete": {
+    "badge": "Destructive",
+    "incompleteTitle": "Deletion incomplete",
+    "incompleteBody": "Chat, terminal, and start actions stay disabled until the deletion completes.",
+    "description": "Deleting this application removes its sessions, handoffs, credentials, and managed images. Source files are kept unless you choose to delete them too.",
+    "action": "Delete application",
+    "retryAction": "Retry deletion",
+    "deleting": "Deleting…",
+    "deleteFilesLabel": "Delete files too",
+    "confirmLabel": "Type {name} to confirm (required)",
+    "confirmHintApp": "The application key must match exactly.",
+    "confirmHintProject": "The project name must match exactly.",
+    "confirmBody": "{description} Checking {label} also deletes the source files on disk.",
+    "errors": {
+      "failed": "Deletion failed; retry or check the coordinator logs."
+    }
+  },
+  "state": {
+    "ariaLabel": "Application state",
+    "runtime": "Runtime",
+    "settingsLabel": "Settings",
+    "errors": {
+      "failedToStart": "The agent failed to start. No error details were recorded.",
+      "oomTitle": "Agent ran out of memory"
+    },
+    "history": {
+      "title": "Process history",
+      "loading": "Loading process history…",
+      "empty": "No process events recorded.",
+      "loadOlder": "Load older"
+    }
+  },
+  "image": {
+    "title": "Image",
+    "stateLabels": {
+      "default": "Default image",
+      "missing": "Not built",
+      "building": "Building",
+      "ready": "Built",
+      "stale": "Out of date",
+      "error": "Build failed",
+      "restart_required": "Restart required",
+      "unknown": "Unknown"
+    },
+    "defaultStateLabels": {
+      "current": "Current"
+    },
+    "hints": {
+      "default": "This application uses the shared default agent image.",
+      "missing": "No app image has been built. Build it before starting the agent.",
+      "building": "The runner is building this image. The previous image remains in use.",
+      "ready": "The image matches the current Dockerfile and default base.",
+      "stale": "The Dockerfile or default base changed. The running agent keeps the old image until you rebuild and restart.",
+      "error": "The last build failed. The previous image is kept.",
+      "current": "The image matches the current build declaration and base.",
+      "restartRequired": "The running agent uses the previous image. Restart it to use the new image.",
+      "rebuildRequired": "The image source, lock, or base changed. Rebuild and restart the running agent to use it.",
+      "unknown": "The image identity could not be confirmed. Refresh to try again.",
+      "defaultCurrent": "The agent runs the current default image.",
+      "defaultRestart": "Restart the agent to use the current default image.",
+      "defaultUnknown": "The default image identity could not be confirmed. Refresh to try again."
+    },
+    "actions": {
+      "build": "Build image",
+      "rebuild": "Rebuild image",
+      "retryBuild": "Retry build",
+      "building": "Building…",
+      "startingBuild": "Starting build…",
+      "check": "Check",
+      "checking": "Checking…",
+      "checkForChanges": "Check for changes",
+      "rollBack": "Roll back image",
+      "rollBackRestart": "Roll back and restart",
+      "rollBackToBuild": "Roll back to this build",
+      "viewLog": "View log"
+    },
+    "baseKinds": {
+      "default": "Default",
+      "base": "Base",
+      "explicit": "Explicit",
+      "unknown": "Unknown"
+    },
+    "modes": {
+      "default": "Default image",
+      "dockerfile": "Dockerfile",
+      "packages": "Packages"
+    },
+    "ref": {
+      "notBuilt": "Not built",
+      "defaultAgent": "Default agent image"
+    },
+    "buttons": {
+      "history": "Build history",
+      "fullLog": "Full log",
+      "refreshStatus": "Refresh image status"
+    },
+    "links": {
+      "openFolder": "Open application folder"
+    },
+    "default": {
+      "declare": "Declare {packages} or add a Dockerfile in {path} when this application needs its own environment.",
+      "packagesCode": "build.packages",
+      "hansePath": ".hanse/"
+    },
+    "sharedBadge": "Shared ×{count}",
+    "restartNotice": "Restart the agent to use the new image.",
+    "blockedHint": "Image actions are disabled while deletion is pending.",
+    "facts": {
+      "artifactKey": "Artifact key",
+      "base": "Base",
+      "baseDigest": "Base digest",
+      "lock": "Lock",
+      "built": "Built",
+      "never": "Never",
+      "hash": "Hash",
+      "baseRef": "Base ref",
+      "pendingLock": "Pending lock",
+      "previousImage": "Previous image"
+    },
+    "overlines": {
+      "artifact": "Artifact"
+    },
+    "badges": {
+      "drift": "Drift",
+      "usable": "Usable",
+      "noUsable": "No usable image",
+      "blocked": "Blocked",
+      "rollbackAvailable": "Rollback available",
+      "noRollback": "No rollback"
+    },
+    "sheet": {
+      "overline": "Build sheet",
+      "updateAvailable": "Update available · {digest}",
+      "pendingLockHint": "Check found a newer package lock; rebuild the image to apply it."
+    },
+    "details": {
+      "title": "Image details"
+    },
+    "driftReasons": {
+      "manifest": "manifest",
+      "dockerfile": "dockerfile"
+    },
+    "stages": {
+      "inputs": "inputs",
+      "resolve": "resolve",
+      "build": "build",
+      "validate": "validate",
+      "apply": "apply"
+    },
+    "packageLock": {
+      "title": "Package lock",
+      "lockBadge": "lock {digest}",
+      "summary": "{direct} direct · {transitive} transitive",
+      "requested": "{count} requested",
+      "colPackage": "Package",
+      "colRequested": "Requested",
+      "colLocked": "Locked",
+      "colSource": "Source",
+      "empty": "No package lock has been resolved yet.",
+      "notResolved": "Not resolved"
+    },
+    "history": {
+      "title": "Build history",
+      "meta": "Durable records for this application · last 50 within 30 days",
+      "loading": "Loading history…",
+      "empty": "No builds have been recorded yet.",
+      "noImage": "No image recorded",
+      "baseBadge": "base {digest}",
+      "footNote": "Build history is human-only and bounded.",
+      "states": {
+        "coalesced": "Coalesced",
+        "ready": "Ready",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+        "building": "Building"
+      }
+    },
+    "log": {
+      "title": "Build log",
+      "loading": "Loading build log…",
+      "empty": "No log available.",
+      "reused": "reused",
+      "buildId": "build {id}",
+      "liveSubtitleWithBuild": "{ref} · build {id}",
+      "factResult": "Result: {value}",
+      "factArtifact": "Artifact: {value}",
+      "factLock": "Lock: {value}",
+      "factBase": "Base: {value}",
+      "factState": "State: {value}"
+    },
+    "rollback": {
+      "title": "Roll back image?",
+      "body": "Switch this application back to its previous recorded image.",
+      "bodyWithRef": "Switch this application back to its previous recorded image ({ref}).",
+      "restartNote": "The running agent will be restarted to use the rolled-back image."
+    },
+    "errors": {
+      "refreshStatus": "Could not refresh image status.",
+      "refreshLogs": "Could not refresh build logs.",
+      "startBuild": "Could not start the image build.",
+      "rollback": "Could not roll back the image.",
+      "check": "Could not check the image.",
+      "loadHistory": "Could not load build history.",
+      "historyUnavailable": "Build history is unavailable.",
+      "loadLog": "Could not load the build log.",
+      "logUnavailable": "Build log is unavailable."
+    },
+    "toasts": {
+      "buildStarted": "Image build started.",
+      "rollbackRestarted": "Image rolled back; the agent restarted.",
+      "rollback": "Image rolled back.",
+      "checkComplete": "Image check complete."
+    }
+  },
+  "git": {
+    "groups": {
+      "staged": "Staged",
+      "unstaged": "Unstaged",
+      "untracked": "Untracked",
+      "conflicted": "Conflicted"
+    },
+    "busy": {
+      "fetch": "Fetching",
+      "update": "Updating",
+      "push": "Pushing",
+      "commit": "Committing",
+      "switch": "Switching"
+    },
+    "pill": {
+      "unavailable": "Unavailable",
+      "conflicts": "Conflicts",
+      "inProgress": "In progress",
+      "detached": "Detached",
+      "clean": "Clean",
+      "changes": "Changes"
+    },
+    "summary": {
+      "changeCount": "{count} change | {count} changes",
+      "branchState": "{branch} · {state}"
+    },
+    "labels": {
+      "detachedHead": "Detached HEAD",
+      "unknownBranch": "Unknown branch",
+      "noCommits": "No commits",
+      "theBranch": "the branch",
+      "theRemote": "the remote",
+      "currentBranch": "Current branch",
+      "upstream": "Upstream",
+      "noUpstream": "No upstream",
+      "head": "HEAD",
+      "ahead": "{count} ahead",
+      "behind": "{count} behind"
+    },
+    "branch": {
+      "choose": "Choose a branch",
+      "only": "Only local branch: {branch}.",
+      "none": "none",
+      "switchLabel": "Switch branch",
+      "noneAvailable": "No local branches available."
+    },
+    "actions": {
+      "fetch": "Fetch",
+      "update": "Update branch",
+      "commit": "Commit all",
+      "switch": "Switch",
+      "push": "Push",
+      "pushSetUpstream": "Push and set upstream",
+      "openProject": "Open project",
+      "openIde": "Open IDE"
+    },
+    "repository": {
+      "title": "Repository",
+      "refreshAria": "Refresh repository status",
+      "statusUnavailable": "Repository status is unavailable."
+    },
+    "remotes": {
+      "title": "Remotes",
+      "unavailable": "Remotes are unavailable for this repository.",
+      "emptyTitle": "No remotes configured.",
+      "emptyBody": "Fetch and push need a remote. Local commits still work.",
+      "fallbackName": "remote"
+    },
+    "changes": {
+      "title": "Changes",
+      "fileCount": "{count} file | {count} files",
+      "unavailable": "Changes are unavailable for this repository.",
+      "loading": "Loading changes.",
+      "cleanTitle": "Working tree clean",
+      "cleanBody": "No staged, unstaged, untracked, or conflicted files."
+    },
+    "commit": {
+      "label": "Commit message (required)",
+      "hint": "Commits all staged, unstaged, and untracked changes. Ignored files stay out."
+    },
+    "commitReasons": {
+      "conflicts": "Resolve conflicts in the IDE before committing.",
+      "operation": "Finish or abort the {operation} in the IDE before committing.",
+      "detached": "Detached HEAD. Switch to a branch before committing.",
+      "identity": "Set user.name and user.email in the repository or host git config before committing."
+    },
+    "hints": {
+      "noRemotes": "No remotes configured. Local commits still work.",
+      "operation": "Finish or abort the operation in the IDE.",
+      "unborn": "No commits yet. Commit changes to create the first commit.",
+      "pushSetsUpstream": "Pushes to origin/{branch} and sets the upstream.",
+      "noUpstream": "Set an upstream branch in git to update or push.",
+      "default": "Fetch, update, push, or switch this branch."
+    },
+    "messages": {
+      "fetched": "Fetched all remotes.",
+      "updatedHash": "Branch updated to {hash}.",
+      "updated": "Branch updated.",
+      "pushed": "Pushed to {upstream}.",
+      "committedHash": "Committed as {hash}.",
+      "committed": "Committed changes.",
+      "switched": "Switched to {branch}.",
+      "actionCompleted": "Action completed."
+    },
+    "notices": {
+      "actionCompletedTitle": "Action completed",
+      "refreshStatus": "Action completed; refresh status."
+    },
+    "live": {
+      "loaded": "Repository status loaded.",
+      "loadFailed": "Repository status could not be loaded.",
+      "busy": "{action}..."
+    },
+    "refreshed": {
+      "unavailable": "Status unavailable",
+      "loading": "Loading status",
+      "justNow": "Refreshed just now",
+      "minutesAgo": "Refreshed {count}m ago"
+    },
+    "commitErrors": {
+      "emptyTitle": "Enter a commit message.",
+      "emptyMessage": "A message is required before committing.",
+      "controlTitle": "Check the commit message.",
+      "controlMessage": "Remove control characters before committing."
+    },
+    "switchErrors": {
+      "chooseTitle": "Choose a branch",
+      "chooseMessage": "Select a local branch to switch to.",
+      "sameTitle": "Already on this branch",
+      "sameMessage": "You are already on {branch}."
+    },
+    "errors": {
+      "busy": {
+        "title": "Another git operation is running",
+        "message": "Another git operation is already running for this application."
+      },
+      "git_locked": {
+        "title": "Repository is locked",
+        "message": "Another git process is using this repository. Wait for it to finish or remove a stale lock."
+      },
+      "no_upstream": {
+        "title": "No upstream branch",
+        "message": "Set an upstream branch in git to update or push."
+      },
+      "detached": {
+        "title": "Detached HEAD",
+        "message": "Switch to a branch before doing this."
+      },
+      "conflicts": {
+        "title": "Conflicts",
+        "message": "Resolve conflicts in the IDE before committing."
+      },
+      "operation_in_progress": {
+        "title": "Git operation in progress",
+        "message": "Finish or abort the operation in the IDE first."
+      },
+      "nothing_to_commit": {
+        "title": "Nothing to commit",
+        "message": "The working tree has no changes to commit."
+      },
+      "branch_not_found": {
+        "title": "Branch not found",
+        "message": "That branch no longer exists. Choose another branch."
+      },
+      "diverged": {
+        "title": "Update stopped",
+        "message": "The branch has diverged from its upstream. Reconcile it in the IDE."
+      },
+      "worktree_dirty": {
+        "title": "Update stopped",
+        "message": "Commit or discard the changes that would be overwritten, then update again."
+      },
+      "push_rejected": {
+        "title": "Push rejected",
+        "message": "The remote has commits you do not have. Fetch and update the branch, then try again."
+      },
+      "auth_failed": {
+        "title": "Authentication failed",
+        "message": "Git could not authenticate with the remote."
+      },
+      "timeout": {
+        "title": "Timed out",
+        "message": "The git operation timed out. Refresh status before retrying."
+      },
+      "output_too_large": {
+        "title": "Output too large",
+        "message": "Git produced too much output to read here. Use the IDE for this repository."
+      },
+      "invalid_input": {
+        "title": "Check the input",
+        "message": "The value was not accepted."
+      },
+      "outside_workspace": {
+        "title": "Repository path outside the workspace",
+        "message": "Git actions are blocked because the registered path is outside the coordinator workspace."
+      },
+      "network": {
+        "title": "Connection lost",
+        "message": "The coordinator could not be reached. Check the connection and refresh status before retrying."
+      },
+      "commitFailedTitle": "Commit failed",
+      "switchFailedTitle": "Could not switch branch",
+      "actionFailedTitle": "Action failed",
+      "actionFailedMessage": "The git operation failed.",
+      "statusUnavailableTitle": "Repository status unavailable",
+      "statusLoadFailed": "The repository status could not be loaded.",
+      "unexpectedStatus": "The server returned an unexpected status."
+    },
+    "empty": {
+      "notGit": {
+        "title": "Not a git repository",
+        "body": "This application path is not a git working tree. Git status and actions are unavailable."
+      },
+      "notRoot": {
+        "title": "Not a repository root",
+        "body": "This application is inside a larger git repository. Git actions are only available when the application directory is the repository root."
+      },
+      "missing": {
+        "title": "Application path not found",
+        "body": "The registered path does not exist. Restore it or update the application manifest."
+      },
+      "unavailable": {
+        "title": "Repository status unavailable"
+      }
+    },
+    "changeCodes": {
+      "modified": "Modified",
+      "added": "Added",
+      "deleted": "Deleted",
+      "renamed": "Renamed",
+      "copied": "Copied",
+      "typeChanged": "Type changed",
+      "unmerged": "Unmerged",
+      "bothAdded": "Both added",
+      "bothDeleted": "Both deleted",
+      "untracked": "Untracked",
+      "changed": "Changed"
+    }
+  },
+  "ssh": {
+    "title": "SSH access",
+    "manage": "Manage",
+    "summary": {
+      "allowedHosts": "{count} allowed host | {count} allowed hosts",
+      "hostCount": "{count} host | {count} hosts",
+      "pendingApprovals": "{count} pending approval | {count} pending approvals",
+      "pendingCount": "{count} pending | {count} pending",
+      "hostsPending": "{hosts} · {pending}",
+      "unavailable": "Unavailable"
+    },
+    "noPending": "No pending approvals.",
+    "unavailable": "SSH access is unavailable. Open the SSH console to configure hosts.",
+    "allowlist": {
+      "summary": "Manage allowed hosts",
+      "hint": "Only checked hosts are available to this application. Unchecking a host revokes its active grant.",
+      "loading": "Loading hosts…",
+      "saving": "Saving…",
+      "save": "Save allowlist"
+    },
+    "grantStates": {
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked"
+    },
+    "approvalStates": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "expired": "Expired",
+      "superseded": "Superseded"
+    },
+    "outcomes": {
+      "running": "Running",
+      "error": "Error",
+      "ok": "OK",
+      "exit": "Exit",
+      "recorded": "Recorded"
+    },
+    "columns": {
+      "host": "Host",
+      "action": "Action",
+      "command": "Command",
+      "state": "State",
+      "granted": "Granted",
+      "lastUsed": "Last used",
+      "idleExpires": "Idle expires",
+      "actions": "Actions",
+      "expires": "Expires",
+      "outcome": "Outcome",
+      "started": "Started"
+    },
+    "grants": {
+      "title": "Active grants",
+      "empty": "No app-scoped grants.",
+      "revoke": "Revoke"
+    },
+    "approvals": {
+      "title": "Pending approvals",
+      "approve": "Approve",
+      "reject": "Reject"
+    },
+    "audit": {
+      "title": "Recent audit",
+      "empty": "No audit entries.",
+      "refresh": "Refresh SSH audit"
+    },
+    "errors": {
+      "loadAllowlist": "Could not load the SSH allowlist.",
+      "saveAllowlist": "Could not save the SSH allowlist.",
+      "revokeGrant": "Could not revoke the grant.",
+      "recordApproval": "Could not record the approval.",
+      "refreshAudit": "Could not refresh the SSH audit."
+    },
+    "toasts": {
+      "allowlistSaved": "Allowlist saved",
+      "grantRevoked": "Grant revoked",
+      "approvalRecorded": "Approval recorded",
+      "auditRefreshed": "Audit refreshed."
+    }
+  },
+  "memory": {
+    "title": "Memory",
+    "overline": "Memory",
+    "rangeAria": "Memory range",
+    "noDataLoaded": "No memory samples loaded.",
+    "range": {
+      "6h": "6 h",
+      "24h": "24 h",
+      "72h": "72 h"
+    },
+    "bucketLabel": "Bucket",
+    "bucket": {
+      "auto": "Auto",
+      "10m": "10 min",
+      "30m": "30 min"
+    },
+    "bucketReason": {
+      "both": "10-minute buckets are unavailable for the 72-hour range or screens narrower than 768 px.",
+      "window": "10-minute buckets are unavailable for the 72-hour range.",
+      "narrow": "10-minute buckets are unavailable for screens narrower than 768 px."
+    },
+    "errors": {
+      "load": "Could not load memory samples.",
+      "stale": "Showing data from {time} · refresh failed"
+    },
+    "summary": {
+      "current": "Current",
+      "peak": "Peak",
+      "average": "Average",
+      "limit": "Limit"
+    },
+    "empty": {
+      "none": "No memory samples yet. Samples appear after this agent starts.",
+      "range": "No samples in the last {window}."
+    },
+    "showRange": "Show {window}",
+    "chart": {
+      "hide": "Hide chart",
+      "show": "Show chart",
+      "title": "Memory working set",
+      "description": {
+        "empty": "Working set memory over the last {window}. No samples in this range.",
+        "summary": "Working set memory over the last {window}, {buckets}{current}{peak}. Buckets with no samples are omitted.",
+        "summaryWithOom": "Working set memory over the last {window}, {buckets}{current}{peak}, {oom}. Buckets with no samples are omitted."
+      },
+      "buckets": "{count} buckets with samples | {count} buckets with samples",
+      "currentSuffix": ", current {value}",
+      "peakSuffix": ", peak {value}",
+      "oomSuffix": "{count} OOM event | {count} OOM events",
+      "limitLabel": "Limit {value}",
+      "now": "now"
+    },
+    "legend": {
+      "band": "min–max band",
+      "average": "working-set average",
+      "limit": "limit",
+      "oom": "OOM"
+    },
+    "oom": {
+      "badge": "{count} OOM",
+      "markerAt": "OOM at {time}",
+      "markerNear": "{count} OOM event near {time} | {count} OOM events near {time}",
+      "note": "OOM markers are coalesced to at most one per minute per app; a crash loop may show one marker per minute rather than every kill."
+    },
+    "readout": {
+      "current": "Current working set {value}",
+      "currentWithTime": "Current working set {value} at {time}",
+      "currentAria": "Current working set {value} at {time}"
+    },
+    "table": {
+      "title": "Data table",
+      "caption": "Buckets with no samples are omitted; a gap in the chart means no data.",
+      "colBucketStart": "Bucket start",
+      "colMin": "Min",
+      "colAverage": "Average",
+      "colMax": "Max",
+      "colOom": "OOM"
+    },
+    "footer": {
+      "loading": "Loading memory samples…"
+    },
+    "lastSample": {
+      "none": "No samples yet",
+      "stopped": "Agent stopped · last sample {time}",
+      "last": "Last sample {time}"
+    },
+    "editLimit": "Edit memory limit",
+    "windows": {
+      "6h": "6 hours",
+      "24h": "24 hours",
+      "72h": "72 hours"
+    },
+    "units": {
+      "mib": "MiB",
+      "gib": "GiB"
+    },
+    "clock": {
+      "unknown": "unknown"
+    }
+  },
+  "process": {
+    "elapsed": {
+      "seconds": "{seconds}s",
+      "minutesSeconds": "{minutes}m {seconds}s",
+      "hoursMinutes": "{hours}h {minutes}m"
+    }
+  }
+}

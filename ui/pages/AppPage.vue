@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { AppDeleteResult, AppProps, AppResponse, AppRuntimeLive } from "../app-types.js";
@@ -32,6 +33,7 @@ const RUNTIME_POLL_MS = 10_000;
 const props = defineProps<{ boot: BootPayload }>();
 const route = useRoute();
 const router = useRouter();
+const { t } = useI18n({ useScope: "global" });
 const toasts = useToastStore();
 
 function queryString(value: unknown): string {
@@ -82,11 +84,11 @@ const notFound = computed(() => {
 const failure = computed(() => {
   const error = appQuery.error.value;
   if (notFound.value) {
-    return "This application no longer exists. It may have been deleted or renamed.";
+    return t("app.page.errors.notFound");
   }
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load this application.";
+    : t("app.page.errors.load");
 });
 
 const projectHref = computed(() =>
@@ -225,7 +227,7 @@ async function loadProcessHistory(mode: "initial" | "older"): Promise<void> {
     historyError.value =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Process history is unavailable.";
+        : t("app.page.errors.historyUnavailable");
   } finally {
     historyLoading.value = false;
   }
@@ -311,7 +313,7 @@ async function refreshRuntime(): Promise<void> {
     runtimeError.value =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Runtime status is unavailable.";
+        : t("app.page.errors.runtimeUnavailable");
   }
 }
 
@@ -389,37 +391,35 @@ const deletionBanner = computed(() => view.value?.delete.banner ?? null);
 
 const { isOpen: isGroupOpen, setOpen: setGroupOpen } = useAppGroups(projectId, appKey);
 
-const IMAGE_GROUP_LABELS: Record<string, string> = {
-  default: "Default image",
-  missing: "Not built",
-  building: "Building",
-  ready: "Built",
-  stale: "Out of date",
-  error: "Build failed",
-};
-
 function imageGroupLabel(status: string | undefined): string {
-  if (status === undefined) return "Image";
-  return IMAGE_GROUP_LABELS[status] ?? "Image";
+  if (status === "missing") return t("app.image.stateLabels.missing");
+  if (status === "building") return t("app.image.stateLabels.building");
+  if (status === "ready") return t("app.image.stateLabels.ready");
+  if (status === "stale") return t("app.image.stateLabels.stale");
+  if (status === "error") return t("app.image.stateLabels.error");
+  if (status === "default") return t("app.image.stateLabels.default");
+  return t("app.image.title");
 }
 
 const gitGroupSummary = computed(() => {
   const summary = gitSummary.value;
-  if (!summary.loaded) return "Unavailable";
-  const branch = summary.detached ? "Detached HEAD" : (summary.branch?.name ?? "Unknown branch");
+  if (!summary.loaded) return t("app.git.pill.unavailable");
+  const branch = summary.detached
+    ? t("app.git.labels.detachedHead")
+    : (summary.branch?.name ?? t("app.git.labels.unknownBranch"));
   let state: string;
   if (summary.conflicted) {
-    state = "Conflicts";
+    state = t("app.git.pill.conflicts");
   } else if (summary.operation !== null && summary.operation.length > 0) {
-    state = "In progress";
+    state = t("app.git.pill.inProgress");
   } else if (summary.clean) {
-    state = "Clean";
+    state = t("app.git.pill.clean");
   } else {
     const { staged, unstaged, untracked, conflicted } = summary.counts;
     const total = staged + unstaged + untracked + conflicted;
-    state = `${total} change${total === 1 ? "" : "s"}`;
+    state = t("app.git.summary.changeCount", { count: total }, total);
   }
-  return `${branch} · ${state}`;
+  return t("app.git.summary.branchState", { branch, state });
 });
 
 const imageGroupSummary = computed(() => {
@@ -429,12 +429,18 @@ const imageGroupSummary = computed(() => {
 
 const sshGroupSummary = computed(() => {
   const ssh = view.value?.ssh;
-  if (ssh === undefined || !ssh.available) return "Unavailable";
-  const hosts = `${ssh.hosts} host${ssh.hosts === 1 ? "" : "s"}`;
-  return ssh.pendingApprovals > 0 ? `${hosts} · ${ssh.pendingApprovals} pending` : hosts;
+  if (ssh === undefined || !ssh.available) return t("app.ssh.summary.unavailable");
+  const hosts = t("app.ssh.summary.hostCount", { count: ssh.hosts }, ssh.hosts);
+  if (ssh.pendingApprovals <= 0) return hosts;
+  const pending = t(
+    "app.ssh.summary.pendingCount",
+    { count: ssh.pendingApprovals },
+    ssh.pendingApprovals,
+  );
+  return t("app.ssh.summary.hostsPending", { hosts, pending });
 });
 
-const dangerGroupSummary = computed(() => view.value?.delete.statusLabel ?? "Destructive");
+const dangerGroupSummary = computed(() => view.value?.delete.statusLabel ?? t("app.delete.badge"));
 
 async function refreshApp(): Promise<void> {
   await appQuery.refetch();
@@ -446,11 +452,14 @@ const appDeleteDialog = ref<InstanceType<typeof AppDeleteDialog> | null>(null);
 
 function onDeleted(result: AppDeleteResult): void {
   const warningCount = result.warnings.length;
-  const base = result.kind === "project" ? "Project deleted." : "Application deleted.";
+  const base =
+    result.kind === "project"
+      ? t("app.page.delete.projectDeleted")
+      : t("app.page.delete.applicationDeleted");
   const message =
     warningCount === 0
       ? base
-      : `${base} Completed with ${warningCount} warning${warningCount === 1 ? "" : "s"}.`;
+      : t("app.page.delete.completedWithWarnings", { base, count: warningCount }, warningCount);
   toasts.push(message, warningCount === 0 ? "success" : "error");
   if (result.kind === "project") {
     void router.push("/projects");
@@ -476,8 +485,8 @@ async function restartAgent(): Promise<void> {
       { json: {} },
     );
     const message = result.restarted
-      ? "Agent restarted."
-      : "Agent is not running; settings apply on next start.";
+      ? t("app.page.toasts.restarted")
+      : t("app.page.toasts.restartDeferred");
     toasts.push(message, "success");
     restartDialog.value?.close();
     await refreshApp();
@@ -485,7 +494,7 @@ async function restartAgent(): Promise<void> {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not restart the agent.";
+        : t("app.page.errors.restart");
     toasts.push(message, "error");
   } finally {
     restartBusy.value = false;
@@ -500,14 +509,17 @@ async function stopAgent(): Promise<void> {
     const result = await apiMutation<{ stopped: boolean; reason?: string }>(current.stop.action, {
       json: {},
     });
-    toasts.push(result.stopped ? "Agent stopped." : "Agent is not running.", "success");
+    toasts.push(
+      result.stopped ? t("app.page.toasts.stopped") : t("app.page.toasts.notRunning"),
+      "success",
+    );
     stopDialog.value?.close();
     await refreshApp();
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not stop the agent.";
+        : t("app.page.errors.stop");
     toasts.push(message, "error");
   } finally {
     stopBusy.value = false;
@@ -520,13 +532,13 @@ async function startAgent(): Promise<void> {
   startBusy.value = true;
   try {
     await apiMutation<unknown>(current.start.action, { json: {} });
-    toasts.push("Agent started.", "success");
+    toasts.push(t("app.page.toasts.started"), "success");
     await refreshApp();
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not start the agent.";
+        : t("app.page.errors.start");
     toasts.push(message, "error");
   } finally {
     startBusy.value = false;
@@ -538,22 +550,22 @@ async function startAgent(): Promise<void> {
   <template v-if="failed">
     <header class="page-header">
       <div class="page-header__main">
-        <p class="overline">Application</p>
-        <h1 class="page-title">Application</h1>
+        <p class="overline">{{ t("app.page.overline") }}</p>
+        <h1 class="page-title">{{ t("app.page.title") }}</h1>
       </div>
     </header>
     <div class="page__body">
       <section class="card" aria-labelledby="app-error-title">
         <div class="card__head">
           <h2 class="card__title" id="app-error-title">
-            {{ notFound ? "Application not found" : "Application could not be loaded" }}
+            {{ notFound ? t("app.page.errors.notFoundTitle") : t("app.page.errors.loadTitle") }}
           </h2>
         </div>
         <div class="card__body stack--tight">
           <p class="form-error" role="alert">{{ failure }}</p>
           <div class="cluster">
             <button class="btn btn-secondary btn-sm" type="button" @click="appQuery.refetch()">
-              <AppIcon name="refresh" />Retry
+              <AppIcon name="refresh" />{{ t("common.retry") }}
             </button>
           </div>
         </div>
@@ -564,12 +576,12 @@ async function startAgent(): Promise<void> {
   <template v-else-if="view === undefined">
     <header class="page-header">
       <div class="page-header__main">
-        <p class="overline">Application</p>
-        <h1 class="page-title">Application</h1>
+        <p class="overline">{{ t("app.page.overline") }}</p>
+        <h1 class="page-title">{{ t("app.page.title") }}</h1>
       </div>
     </header>
     <div class="page__body">
-      <p class="hint" role="status" aria-live="polite">Loading application…</p>
+      <p class="hint" role="status" aria-live="polite">{{ t("app.page.loading") }}</p>
     </div>
   </template>
 
@@ -585,17 +597,19 @@ async function startAgent(): Promise<void> {
       </div>
       <div class="page-header__actions">
         <SmartLink class="btn btn-secondary" :to="view.links.chat">
-          <AppIcon name="message" />Open chat
+          <AppIcon name="message" />{{ t("app.page.openChat") }}
         </SmartLink>
         <SmartLink class="btn btn-secondary" :to="view.links.terminal">
-          <AppIcon name="terminal" />Terminal
+          <AppIcon name="terminal" />{{ t("app.page.terminal") }}
         </SmartLink>
         <a class="btn btn-secondary" :href="view.links.settings">
-          <AppIcon name="settings" />Settings
+          <AppIcon name="settings" />{{ t("app.page.settings") }}
         </a>
-        <a class="btn btn-ghost" :href="view.links.skills"><AppIcon name="code" />Skills</a>
+        <a class="btn btn-ghost" :href="view.links.skills"
+          ><AppIcon name="code" />{{ t("app.page.skills") }}</a
+        >
         <a class="btn btn-ghost" :href="view.links.ide" target="_blank" rel="noreferrer">
-          <AppIcon name="external" />Open IDE
+          <AppIcon name="external" />{{ t("app.page.openIde") }}
         </a>
       </div>
     </header>
@@ -607,7 +621,7 @@ async function startAgent(): Promise<void> {
         role="status"
         aria-live="polite"
       >
-        Updating application…
+        {{ t("app.page.updating") }}
       </p>
       <AppStateStrip
         :runtime-state="processState"
@@ -637,31 +651,27 @@ async function startAgent(): Promise<void> {
       />
       <section class="card section" id="master-panel" aria-labelledby="master-panel-title">
         <div class="card__head">
-          <h2 class="card__title" id="master-panel-title">Master workspace</h2>
-          <span class="badge badge--mono">system</span>
+          <h2 class="card__title" id="master-panel-title">{{ t("app.page.master.title") }}</h2>
+          <span class="badge badge--mono">{{ t("app.page.master.badge") }}</span>
         </div>
         <div class="card__body stack--tight">
           <div class="stack--tight">
-            <span class="overline">Directory</span>
+            <span class="overline">{{ t("app.page.master.directory") }}</span>
             <span class="mono">{{ view.identity.folder }}</span>
           </div>
           <p class="small">
-            The master's directory is coordinator-managed and read-only inside its container. Its
-            instructions are rewritten on every coordinator start.
+            {{ t("app.page.master.paragraph1") }}
           </p>
           <p class="small">
-            Workspace changes go through the master's Hanse tools. Skills can be created, inspected,
-            updated, enabled/disabled, and overridden from the master chat; deleting or renaming
-            them remains operator-only. Provider keys, git credentials, image builds, and project
-            deletion are operator-only UI actions.
+            {{ t("app.page.master.paragraph2") }}
           </p>
         </div>
         <div class="card__foot">
           <a class="btn btn-secondary btn-sm" :href="view.links.settings">
-            <AppIcon name="settings" />Application settings
+            <AppIcon name="settings" />{{ t("app.page.master.applicationSettings") }}
           </a>
           <a class="btn btn-ghost btn-sm" :href="view.links.skills">
-            <AppIcon name="code" />Skills
+            <AppIcon name="code" />{{ t("app.page.skills") }}
           </a>
         </div>
       </section>
@@ -695,18 +705,20 @@ async function startAgent(): Promise<void> {
       <div class="page-header__actions">
         <template v-if="view.header.showChatTerminal">
           <SmartLink class="btn btn-secondary" :to="view.links.chat">
-            <AppIcon name="message" />Open chat
+            <AppIcon name="message" />{{ t("app.page.openChat") }}
           </SmartLink>
           <SmartLink class="btn btn-secondary" :to="view.links.terminal">
-            <AppIcon name="terminal" />Terminal
+            <AppIcon name="terminal" />{{ t("app.page.terminal") }}
           </SmartLink>
         </template>
         <a class="btn btn-secondary" :href="view.links.settings">
-          <AppIcon name="settings" />Settings
+          <AppIcon name="settings" />{{ t("app.page.settings") }}
         </a>
-        <a class="btn btn-ghost" :href="view.links.skills"><AppIcon name="code" />Skills</a>
+        <a class="btn btn-ghost" :href="view.links.skills"
+          ><AppIcon name="code" />{{ t("app.page.skills") }}</a
+        >
         <a class="btn btn-ghost" :href="view.links.ide" target="_blank" rel="noreferrer">
-          <AppIcon name="external" />Open IDE
+          <AppIcon name="external" />{{ t("app.page.openIde") }}
         </a>
       </div>
     </header>
@@ -718,7 +730,7 @@ async function startAgent(): Promise<void> {
         role="status"
         aria-live="polite"
       >
-        Updating application…
+        {{ t("app.page.updating") }}
       </p>
 
       <div v-if="deletionPending" class="error-state section" id="deletion-banner" role="alert">
@@ -727,13 +739,10 @@ async function startAgent(): Promise<void> {
         </span>
         <div>
           <h3 class="error-state__title">
-            {{ deletionBanner?.title ?? "Deletion incomplete" }}
+            {{ deletionBanner?.title ?? t("app.delete.incompleteTitle") }}
           </h3>
           <p class="error-state__body">
-            {{
-              deletionBanner?.body ??
-              "Chat, terminal, and start actions stay disabled until the deletion completes."
-            }}
+            {{ deletionBanner?.body ?? t("app.delete.incompleteBody") }}
           </p>
         </div>
       </div>
@@ -768,7 +777,7 @@ async function startAgent(): Promise<void> {
 
       <AppGroup
         group-id="git"
-        title="Git"
+        :title="t('app.page.groups.git')"
         icon="branch"
         :open="isGroupOpen('git')"
         :summary="gitGroupSummary"
@@ -797,7 +806,7 @@ async function startAgent(): Promise<void> {
               @commit="submitGitCommit"
               @switch="requestGitSwitch"
             />
-            <aside class="rail-stack" aria-label="Application details">
+            <aside class="rail-stack" :aria-label="t('app.page.applicationDetails')">
               <AppGitRemotes
                 :status="gitStatus"
                 :failure="gitFailure !== null"
@@ -805,18 +814,20 @@ async function startAgent(): Promise<void> {
               />
               <section class="card" id="last-commit-card" aria-labelledby="last-commit-title">
                 <div class="card__head">
-                  <h2 class="card__title" id="last-commit-title">Last commit</h2>
+                  <h2 class="card__title" id="last-commit-title">
+                    {{ t("app.page.lastCommit.title") }}
+                  </h2>
                 </div>
                 <div class="card__body stack--tight">
                   <p v-if="gitUnavailable || !gitSummary.loaded" class="hint">
-                    Commit history is unavailable for this repository.
+                    {{ t("app.page.lastCommit.unavailable") }}
                   </p>
                   <div v-else-if="lastCommit === null" class="empty-state">
                     <span class="empty-state__mark">
                       <AppIcon name="branch" class-name="icon--lg" />
                     </span>
-                    <h3 class="empty-state__title">No commits yet.</h3>
-                    <p class="empty-state__body">The first commit will appear here.</p>
+                    <h3 class="empty-state__title">{{ t("app.page.lastCommit.emptyTitle") }}</h3>
+                    <p class="empty-state__body">{{ t("app.page.lastCommit.emptyBody") }}</p>
                   </div>
                   <template v-else>
                     <p class="body">{{ lastCommit.subject }}</p>
@@ -841,7 +852,7 @@ async function startAgent(): Promise<void> {
 
       <AppGroup
         group-id="image"
-        title="Image"
+        :title="t('app.page.groups.image')"
         icon="layers"
         :open="isGroupOpen('image')"
         :summary="imageGroupSummary"
@@ -869,7 +880,7 @@ async function startAgent(): Promise<void> {
 
       <AppGroup
         group-id="ssh"
-        title="SSH access"
+        :title="t('app.page.groups.ssh')"
         icon="terminal"
         :open="isGroupOpen('ssh')"
         :summary="sshGroupSummary"
@@ -886,7 +897,7 @@ async function startAgent(): Promise<void> {
 
       <AppGroup
         group-id="danger"
-        title="Danger zone"
+        :title="t('app.page.groups.danger')"
         icon="trash"
         :open="isGroupOpen('danger')"
         :summary="dangerGroupSummary"
@@ -894,16 +905,15 @@ async function startAgent(): Promise<void> {
       >
         <section class="card section" id="danger-zone" aria-labelledby="danger-zone-title">
           <div class="card__head">
-            <h2 class="card__title" id="danger-zone-title">Danger zone</h2>
+            <h2 class="card__title" id="danger-zone-title">{{ t("app.page.groups.danger") }}</h2>
             <span v-if="view.delete.statusLabel !== null" class="badge">
               {{ view.delete.statusLabel }}
             </span>
-            <span v-else class="badge">Destructive</span>
+            <span v-else class="badge">{{ t("app.delete.badge") }}</span>
           </div>
           <div class="card__body stack--tight">
             <p class="small">
-              Deleting this application removes its sessions, handoffs, credentials, and managed
-              images. Source files are kept unless you choose to delete them too.
+              {{ t("app.delete.description") }}
             </p>
           </div>
           <div class="card__foot">
@@ -914,7 +924,7 @@ async function startAgent(): Promise<void> {
               @click="appDeleteDialog?.open()"
             >
               <AppIcon name="trash" />
-              {{ view.delete.pending ? "Retry deletion" : "Delete application" }}
+              {{ view.delete.pending ? t("app.delete.retryAction") : t("app.delete.action") }}
             </button>
           </div>
         </section>

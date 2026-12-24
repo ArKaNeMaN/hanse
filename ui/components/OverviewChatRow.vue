@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import type { OverviewChatSessionProps } from "../app-types.js";
 import { timeAgo } from "../format.js";
 import SmartLink from "./SmartLink.vue";
 
 const props = defineProps<{ session: OverviewChatSessionProps; featured?: boolean }>();
+const { t } = useI18n({ useScope: "global" });
 
 const monogram = computed(() => props.session.appKey.slice(0, 2).toUpperCase());
 const statusText = computed(() => {
@@ -12,10 +14,10 @@ const statusText = computed(() => {
     return null;
   }
   if (props.session.status === "busy") {
-    return "Working";
+    return t("overview.chat.status.working");
   }
   if (props.session.status === "retry") {
-    return "Retrying";
+    return t("overview.chat.status.retrying");
   }
   return null;
 });
@@ -40,7 +42,7 @@ const badgeState = computed(() => {
   <SmartLink
     :class="['chat-row', { 'chat-row--featured': featured === true }]"
     :to="session.chatHref"
-    :title="`Open ${session.appKey} chat: ${session.title}`"
+    :title="t('overview.chat.openTitle', { app: session.appKey, title: session.title })"
   >
     <span class="chat-row__avatar" :data-runtime="session.runtime">
       {{ monogram }}
@@ -57,9 +59,12 @@ const badgeState = computed(() => {
       <span
         v-if="session.waitingCount > 0"
         class="session-item__flag"
-        :aria-label="`${session.waitingCount} requests need input`"
-        >{{ session.waitingCount }}
-        waiting</span
+        :aria-label="
+          t('overview.chat.waitingAria', { count: session.waitingCount }, session.waitingCount)
+        "
+        >{{
+          t("overview.chat.waiting", { count: session.waitingCount }, session.waitingCount)
+        }}</span
       >
       <span v-else-if="statusText !== null" class="session-item__status">
         <span class="session-item__status-dot" aria-hidden="true"></span>

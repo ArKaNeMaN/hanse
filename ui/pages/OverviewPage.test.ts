@@ -9,6 +9,7 @@ import type {
   OverviewProps,
 } from "../app-types.js";
 import type { BootPayload } from "../boot.js";
+import { applyUiLocale } from "../i18n/index.js";
 import OverviewPage from "./OverviewPage.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -384,5 +385,38 @@ describe("OverviewPage", () => {
     const link = wrapper.get("a.table__primary");
 
     expect(link.attributes("href")).toBe("/projects/p");
+  });
+
+  it("renders Russian overview labels, plural counts, and memory formatting", async () => {
+    await applyUiLocale("ru", "en");
+    try {
+      const wrapper = await mountPage(
+        boot({
+          hostMemory: {
+            level: "warning",
+            availableBytes: 1200 * 1024 * 1024,
+            totalBytes: 8192 * 1024 * 1024,
+            swapTotalBytes: 0,
+            swapFreeBytes: 0,
+            thresholdBytes: 1536 * 1024 * 1024,
+            sampledAt: NOW,
+          },
+        }),
+      );
+      expect(wrapper.get("h1").text()).toBe("Обзор");
+      expect(wrapper.findAll(".overview-stat__label").map((entry) => entry.text())).toEqual([
+        "в работе",
+        "на подтверждении",
+        "с ошибкой · 7 дней",
+        "запущено",
+      ]);
+      expect(wrapper.text()).toContain("1 проект");
+      expect(wrapper.text()).toContain("2 чата");
+      expect(wrapper.text()).toContain("2 приложения");
+      expect(wrapper.text()).toContain("1,2 GiB");
+      expect(wrapper.get("#host-memory-warning").text()).toContain("Мало памяти на хосте");
+    } finally {
+      await applyUiLocale("en", "en");
+    }
   });
 });

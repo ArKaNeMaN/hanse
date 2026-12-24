@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { useI18n } from "vue-i18n";
 import type { AppRestartProps } from "../app-types.js";
 import AppIcon from "./AppIcon.vue";
 
 defineProps<{ restart: AppRestartProps; busy: boolean }>();
 const emit = defineEmits<{ confirm: [] }>();
 
+const { t } = useI18n({ useScope: "global" });
 const dialog = ref<HTMLDialogElement | null>(null);
 
 function open(): void {
@@ -38,9 +40,12 @@ defineExpose({ open, close });
         <p class="body">{{ restart.dialogBody }}</p>
       </div>
       <footer class="dialog__foot">
-        <button class="btn btn-ghost" type="button" :disabled="busy" @click="close">Cancel</button>
+        <button class="btn btn-ghost" type="button" :disabled="busy" @click="close">
+          {{ t("common.cancel") }}
+        </button>
         <button class="btn btn-primary" type="button" :disabled="busy" @click="emit('confirm')">
-          <AppIcon name="refresh" />{{ busy ? "Restarting…" : "Restart agent" }}
+          <AppIcon name="refresh" />
+          {{ busy ? t("app.actions.restarting") : t("app.actions.restartAgent") }}
         </button>
       </footer>
     </div>

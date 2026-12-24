@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import type { BootPayload } from "../../ui/boot.js";
 import TerminalStoppedState from "../../ui/components/TerminalStoppedState.vue";
 import TerminalToolbar from "../../ui/components/TerminalToolbar.vue";
+import { applyUiLocale } from "../../ui/i18n/index.js";
 import TerminalPage from "../../ui/pages/TerminalPage.vue";
 import type { TerminalPageProps, TerminalResponse } from "../../ui/terminal/types.js";
 
@@ -178,5 +179,34 @@ describe("TerminalPage", () => {
     expect(wrapper.find(".terminal-toolbar__status").text()).toContain("in 4s");
     expect(wrapper.find("#terminal-copy").attributes("disabled")).toBeDefined();
     wrapper.unmount();
+  });
+
+  it("renders toolbar and stopped-state copy in Russian", async () => {
+    await applyUiLocale("ru", "en");
+    try {
+      const stopped = mount(TerminalStoppedState, {
+        props: { chatHref: "/chat?app=alpha&project=p" },
+      });
+      expect(stopped.find(".empty-state__title").text()).toBe("Агент не запущен");
+      expect(stopped.get("[data-terminal-chat]").text()).toBe("Открыть чат");
+      expect(stopped.get("[data-terminal-retry]").text()).toBe("Переподключиться");
+      stopped.unmount();
+
+      const toolbar = mount(TerminalToolbar, {
+        props: {
+          title: "alpha / Операторский терминал",
+          runtime: "running",
+          status: "reconnecting",
+          detail: "через 4 с",
+          copyEnabled: false,
+        },
+      });
+      expect(toolbar.find(".terminal-toolbar__status").text()).toContain("Переподключение");
+      expect(toolbar.get("#terminal-copy").attributes("aria-label")).toBe("Скопировать выделение");
+      expect(toolbar.text()).toContain("Копировать");
+      toolbar.unmount();
+    } finally {
+      await applyUiLocale("en", "en");
+    }
   });
 });

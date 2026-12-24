@@ -6,6 +6,8 @@
  * login page with the current local path preserved.
  */
 
+import { translate } from "./i18n/index.js";
+
 export interface ApiRequestOptions {
   /** Test seam; production redirects to `/login?next=<current path>`. */
   readonly onUnauthorized?: (nextPath: string) => void;
@@ -139,7 +141,7 @@ function errorFrom(response: Response, payload: unknown): ApiError {
   const message =
     isRecord(payload) && typeof payload.error === "string" && payload.error.length > 0
       ? payload.error
-      : `Request failed (${response.status})`;
+      : translate("common.errors.requestFailed", { status: response.status });
   const code =
     isRecord(payload) && typeof payload.code === "string" && payload.code.length > 0
       ? payload.code
@@ -156,7 +158,7 @@ async function parse<T>(response: Response, options: ApiRequestOptions): Promise
   if (response.status === 401) {
     const next = currentLocalPath();
     (options.onUnauthorized ?? defaultUnauthorized)(next);
-    throw new ApiError("sign in required", 401, "unauthenticated");
+    throw new ApiError(translate("common.errors.signInRequired"), 401, "unauthenticated");
   }
   if (!response.ok) {
     if (response.status === 409 && isUiReloadRequired(payload)) {

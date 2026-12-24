@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyUiLocale } from "../../ui/i18n/index.js";
 import {
   createTerminalSocket,
   type TerminalSocket,
@@ -359,6 +360,21 @@ describe("terminal socket", () => {
     expect(h.statuses).toHaveLength(before);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("localizes banners in Russian", async () => {
+    await applyUiLocale("ru", "en");
+    try {
+      const h = harness();
+      const socket = await connect(h);
+      socket.open();
+      await fail(socket, 1000);
+
+      expect(h.statuses.at(-1)).toEqual({ kind: "exited" });
+      expect(h.banners.at(-1)).toBe("Оболочка завершена. Переподключитесь, чтобы запустить новую.");
+    } finally {
+      await applyUiLocale("en", "en");
+    }
   });
 
   it("dispose closes the socket and clears timers, ignoring later callbacks", async () => {

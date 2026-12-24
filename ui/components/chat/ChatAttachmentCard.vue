@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** One attachment card from a projected file part or a message attachment strip. */
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import {
   type AttachmentView,
   attachmentModeLabel,
@@ -8,9 +9,11 @@ import {
   safeAttachmentUrl,
 } from "../../../assets/chat-core.js";
 import { attachmentStateText } from "../../chat/attachments.js";
+import { currentUiLocale, translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 
 const props = defineProps<{ attachment: AttachmentView }>();
+const { t } = useI18n({ useScope: "global" });
 
 const emit = defineEmits<{ open: [attachment: AttachmentView] }>();
 
@@ -21,18 +24,18 @@ const imageURL = computed(() =>
   isImage.value && props.attachment.state !== "missing" && !failed.value ? downloadURL.value : null,
 );
 const meta = computed(() => {
-  const parts = [formatAttachmentSize(props.attachment.size)];
+  const parts = [formatAttachmentSize(props.attachment.size, currentUiLocale())];
   if (props.attachment.mime.length > 0) parts.push(props.attachment.mime);
   const state = attachmentStateText(props.attachment.state);
   if (state.length > 0) parts.push(state);
   parts.push(
     props.attachment.inline
-      ? "Inline"
-      : attachmentModeLabel(props.attachment.kind, props.attachment.mode),
+      ? translate("chat.attachments.inline")
+      : attachmentModeLabel(props.attachment.kind, props.attachment.mode, translate),
   );
   return parts.join(" · ");
 });
-const name = computed(() => props.attachment.name || "Attachment");
+const name = computed(() => props.attachment.name || t("chat.attachments.attachment"));
 const caption = computed(() => props.attachment.caption?.trim() ?? "");
 </script>
 
@@ -54,7 +57,7 @@ const caption = computed(() => props.attachment.caption?.trim() ?? "");
         v-if="imageURL !== null"
         class="attachment-card__open"
         type="button"
-        :aria-label="`Open image: ${name}`"
+        :aria-label="t('chat.attachments.openImage', { name })"
         data-attachment-open
         @click="emit('open', attachment)"
       >
@@ -69,7 +72,11 @@ const caption = computed(() => props.attachment.caption?.trim() ?? "");
       </button>
       <div v-else class="attachment-card__unavailable-image">
         <AppIcon name="image" />
-        <span>{{ attachment.state === "missing" ? "Missing file" : "Image unavailable" }}</span>
+        <span>{{
+          attachment.state === "missing"
+            ? t("chat.attachments.missingFile")
+            : t("chat.attachments.imageUnavailable")
+        }}</span>
       </div>
     </div>
     <div v-else class="attachment-card__preview">
@@ -84,30 +91,33 @@ const caption = computed(() => props.attachment.caption?.trim() ?? "");
             class="attachment-card__unavailable"
             data-attachment-missing
           >
-            Missing file
+            {{ t("chat.attachments.missingFile") }}
           </span>
           <span
             v-else-if="attachment.state === 'in_flight'"
             class="attachment-card__pending"
             data-attachment-pending
           >
-            Sending…
+            {{ t("chat.attachments.sending") }}
           </span>
           <span v-else-if="failed" class="attachment-card__unavailable" data-attachment-unavailable>
-            Unavailable
+            {{ t("chat.attachments.unavailable") }}
           </span>
           <span v-else-if="downloadURL === null" class="attachment-card__unavailable">
-            Unavailable
+            {{ t("chat.attachments.unavailable") }}
           </span>
           <a
             v-else
             class="attachment-card__download"
             :href="downloadURL"
             :download="name"
-            :aria-label="`Download ${name}`"
+            :aria-label="t('chat.attachments.downloadNamed', { name })"
             data-attachment-download
           >
-            <AppIcon name="download" /><span class="attachment-card__download-label">Download</span>
+            <AppIcon name="download" />
+            <span class="attachment-card__download-label">{{
+              t("chat.attachments.download")
+            }}</span>
           </a>
         </div>
       </div>

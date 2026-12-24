@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiQuery } from "../api.js";
 import type {
   AppImageHistoryRecord,
@@ -36,6 +37,8 @@ const emit = defineEmits<{
   refreshLogs: [];
   "update:logsOpen": [value: boolean];
 }>();
+
+const { t } = useI18n({ useScope: "global" });
 
 type DerivedState =
   | "default"
@@ -81,88 +84,88 @@ const RAW_STATE: Record<AppImageState, DerivedState> = {
 
 const CUSTOM_STATES: Record<DerivedState, ImageMeta> = {
   default: {
-    label: "Default image",
+    label: t("app.image.stateLabels.default"),
     tone: "cancelled",
     glyph: "layers",
-    hint: "This application uses the shared default agent image.",
+    hint: t("app.image.hints.default"),
   },
   current: {
-    label: "Built",
+    label: t("app.image.stateLabels.ready"),
     tone: "delivered",
     glyph: "check",
-    action: "Rebuild image",
-    hint: "The image matches the current build declaration and base.",
+    action: t("app.image.actions.rebuild"),
+    hint: t("app.image.hints.current"),
   },
   restart_required: {
-    label: "Restart required",
+    label: t("app.image.stateLabels.restart_required"),
     tone: "awaiting_approval",
     glyph: "refresh",
-    action: "Rebuild image",
-    hint: "The running agent uses the previous image. Restart it to use the new image.",
+    action: t("app.image.actions.rebuild"),
+    hint: t("app.image.hints.restartRequired"),
   },
   rebuild_required: {
-    label: "Out of date",
+    label: t("app.image.stateLabels.stale"),
     tone: "expired",
     glyph: "hourglass",
-    action: "Rebuild image",
-    hint: "The image source, lock, or base changed. Rebuild and restart the running agent to use it.",
+    action: t("app.image.actions.rebuild"),
+    hint: t("app.image.hints.rebuildRequired"),
   },
   building: {
-    label: "Building",
+    label: t("app.image.stateLabels.building"),
     tone: "in_progress",
     glyph: "loader",
-    action: "Building…",
-    hint: "The runner is building this image. The previous image remains in use.",
+    action: t("app.image.actions.building"),
+    hint: t("app.image.hints.building"),
   },
   build_error: {
-    label: "Build failed",
+    label: t("app.image.stateLabels.error"),
     tone: "failed",
     glyph: "alert-triangle",
-    action: "Retry build",
-    hint: "The last build failed. The previous image is kept.",
+    action: t("app.image.actions.retryBuild"),
+    hint: t("app.image.hints.error"),
   },
   not_ready: {
-    label: "Not built",
+    label: t("app.image.stateLabels.missing"),
     tone: "queued",
     glyph: "clock",
-    action: "Build image",
-    hint: "No app image has been built. Build it before starting the agent.",
+    action: t("app.image.actions.build"),
+    hint: t("app.image.hints.missing"),
   },
   unknown: {
-    label: "Unknown",
+    label: t("app.image.stateLabels.unknown"),
     tone: "queued",
     glyph: "clock",
-    action: "Rebuild image",
-    hint: "The image identity could not be confirmed. Refresh to try again.",
+    action: t("app.image.actions.rebuild"),
+    hint: t("app.image.hints.unknown"),
   },
 };
 
 const DEFAULT_STATES: Partial<Record<DerivedState, ImageMeta>> = {
   current: {
-    label: "Current",
+    label: t("app.image.defaultStateLabels.current"),
     tone: "delivered",
     glyph: "check",
-    hint: "The agent runs the current default image.",
+    hint: t("app.image.hints.defaultCurrent"),
   },
   restart_required: {
-    label: "Restart required",
+    label: t("app.image.stateLabels.restart_required"),
     tone: "awaiting_approval",
     glyph: "refresh",
-    hint: "Restart the agent to use the current default image.",
+    hint: t("app.image.hints.defaultRestart"),
   },
   unknown: {
-    label: "Unknown",
+    label: t("app.image.stateLabels.unknown"),
     tone: "queued",
     glyph: "clock",
-    hint: "The default image identity could not be confirmed. Refresh to try again.",
+    hint: t("app.image.hints.defaultUnknown"),
   },
 };
 
 const BASE_KIND_LABELS: Record<string, string> = {
-  default: "Default",
-  base: "Base",
-  explicit: "Explicit",
-  unknown: "Unknown",
+  default: t("app.image.baseKinds.default"),
+  base: t("app.image.baseKinds.base"),
+  explicit: t("app.image.baseKinds.explicit"),
+  unknown: t("app.image.baseKinds.unknown"),
 };
 
 const configured = computed(() => props.image.configured);
@@ -245,8 +248,8 @@ const runtimeActive = computed(() => props.runtimeActive === true || props.image
 const isBuilding = computed(() => state.value === "building");
 const busy = computed(() => props.busyAction ?? null);
 const buildLabel = computed(() => {
-  if (busy.value === "build" && !isBuilding.value) return "Starting build…";
-  return meta.value.action ?? "Rebuild image";
+  if (busy.value === "build" && !isBuilding.value) return t("app.image.actions.startingBuild");
+  return meta.value.action ?? t("app.image.actions.rebuild");
 });
 const buildDisabled = computed(
   () => !configured.value || blocked.value || isBuilding.value || busy.value !== null,
@@ -267,10 +270,10 @@ const mode = computed<"none" | "dockerfile" | "packages">(
 );
 const modeLabel = computed(() =>
   mode.value === "packages"
-    ? "Packages"
+    ? t("app.image.modes.packages")
     : mode.value === "dockerfile"
-      ? "Dockerfile"
-      : "Default image",
+      ? t("app.image.modes.dockerfile")
+      : t("app.image.modes.default"),
 );
 const warnings = computed<readonly AppImageWarningView[]>(
   () => props.live?.warnings ?? props.image.warnings ?? [],
@@ -292,7 +295,9 @@ const pill = computed<PillSpec>(() => ({
 }));
 
 const refLabel = computed(() =>
-  configured.value ? (imageRef.value ?? "Not built") : "Default agent image",
+  configured.value
+    ? (imageRef.value ?? t("app.image.ref.notBuilt"))
+    : t("app.image.ref.defaultAgent"),
 );
 
 interface LockGroupRow {
@@ -352,7 +357,7 @@ const lockGroups = computed<readonly LockGroup[]>(() => {
           manager,
           name,
           requested,
-          locked: "Not resolved",
+          locked: t("app.image.packageLock.notResolved"),
           source: sourceKind === "git" ? "git" : "registry",
           sourceKind,
         });
@@ -368,7 +373,7 @@ const rollbackDialog = ref<HTMLDialogElement | null>(null);
 const history = ref<AppImageHistoryView | null>(null);
 const historyLoading = ref(false);
 const historyError = ref<string | null>(null);
-const logTitle = ref("Build log");
+const logTitle = ref(t("app.image.log.title"));
 const logSubtitle = ref("");
 const logFacts = ref<string[]>([]);
 const logContent = ref("");
@@ -396,7 +401,7 @@ async function refreshHistory(): Promise<void> {
   const href = props.image.hrefs.history ?? "";
   if (href.length === 0) {
     history.value = null;
-    historyError.value = "Build history is unavailable.";
+    historyError.value = t("app.image.errors.historyUnavailable");
     return;
   }
   historyLoading.value = true;
@@ -404,7 +409,7 @@ async function refreshHistory(): Promise<void> {
     history.value = await apiQuery<AppImageHistoryView>(href);
     historyError.value = null;
   } catch (error) {
-    historyError.value = errorText(error, "Could not load build history.");
+    historyError.value = errorText(error, t("app.image.errors.loadHistory"));
   } finally {
     historyLoading.value = false;
   }
@@ -426,27 +431,29 @@ function historyLogUrl(recordId: string): string {
 
 async function openRecordLog(record: AppImageHistoryRecord): Promise<void> {
   liveLogOpen.value = false;
-  logTitle.value = "Build log";
+  logTitle.value = t("app.image.log.title");
   logSubtitle.value = [
     record.trigger,
     record.reason ?? "",
     record.startedAt ? timeAgo(record.startedAt) : "",
-    record.runnerBuildId ? `build ${record.runnerBuildId}` : "reused",
+    record.runnerBuildId
+      ? t("app.image.log.buildId", { id: record.runnerBuildId })
+      : t("app.image.log.reused"),
   ]
     .filter((entry) => entry.length > 0)
     .join(" · ");
   logFacts.value = [
-    `Result: ${record.result ?? record.status}`,
-    `Artifact: ${record.imageRef ?? "—"}`,
-    `Lock: ${record.lockDigest ?? "—"}`,
-    `Base: ${record.baseDigest ?? "—"}`,
+    t("app.image.log.factResult", { value: record.result ?? record.status }),
+    t("app.image.log.factArtifact", { value: record.imageRef ?? "—" }),
+    t("app.image.log.factLock", { value: record.lockDigest ?? "—" }),
+    t("app.image.log.factBase", { value: record.baseDigest ?? "—" }),
   ];
   logContent.value = "";
   logError.value = null;
   showDialog(logDialog.value);
   const url = historyLogUrl(record.id);
   if (url.length === 0) {
-    logError.value = "Build log is unavailable.";
+    logError.value = t("app.image.errors.logUnavailable");
     return;
   }
   logLoading.value = true;
@@ -454,7 +461,7 @@ async function openRecordLog(record: AppImageHistoryRecord): Promise<void> {
     const result = await apiQuery<{ log?: string }>(url);
     logContent.value = typeof result.log === "string" ? result.log : "";
   } catch (error) {
-    logError.value = errorText(error, "Could not load the build log.");
+    logError.value = errorText(error, t("app.image.errors.loadLog"));
   } finally {
     logLoading.value = false;
   }
@@ -462,13 +469,15 @@ async function openRecordLog(record: AppImageHistoryRecord): Promise<void> {
 
 function openLiveLog(): void {
   liveLogOpen.value = true;
-  logTitle.value = "Build log";
-  logSubtitle.value = `${refLabel.value}${props.live?.buildId ? ` · build ${props.live.buildId}` : ""}`;
+  logTitle.value = t("app.image.log.title");
+  logSubtitle.value = props.live?.buildId
+    ? t("app.image.log.liveSubtitleWithBuild", { ref: refLabel.value, id: props.live.buildId })
+    : refLabel.value;
   logFacts.value = [
-    `State: ${meta.value.label}`,
-    `Artifact: ${imageRef.value ?? "—"}`,
-    `Lock: ${lock.value?.digest ?? "—"}`,
-    `Base: ${baseDigest.value ?? "—"}`,
+    t("app.image.log.factState", { value: meta.value.label }),
+    t("app.image.log.factArtifact", { value: imageRef.value ?? "—" }),
+    t("app.image.log.factLock", { value: lock.value?.digest ?? "—" }),
+    t("app.image.log.factBase", { value: baseDigest.value ?? "—" }),
   ];
   logContent.value = props.logs ?? "";
   logError.value = props.logsError ?? null;
@@ -506,12 +515,27 @@ function statusTone(record: AppImageHistoryRecord): string {
 
 function displayRecordState(record: AppImageHistoryRecord): string {
   if (record.status === "ready" && record.result === "reused" && record.reason === "coalesced") {
-    return "Coalesced";
+    return t("app.image.history.states.coalesced");
   }
-  if (record.status === "ready") return "Ready";
-  if (record.status === "failed") return "Failed";
-  if (record.status === "cancelled") return "Cancelled";
-  return "Building";
+  if (record.status === "ready") return t("app.image.history.states.ready");
+  if (record.status === "failed") return t("app.image.history.states.failed");
+  if (record.status === "cancelled") return t("app.image.history.states.cancelled");
+  return t("app.image.history.states.building");
+}
+
+function stageLabel(id: string): string {
+  if (id === "inputs") return t("app.image.stages.inputs");
+  if (id === "resolve") return t("app.image.stages.resolve");
+  if (id === "build") return t("app.image.stages.build");
+  if (id === "validate") return t("app.image.stages.validate");
+  if (id === "apply") return t("app.image.stages.apply");
+  return id;
+}
+
+function driftReasonLabel(reason: string): string {
+  if (reason === "manifest") return t("app.image.driftReasons.manifest");
+  if (reason === "dockerfile") return t("app.image.driftReasons.dockerfile");
+  return reason;
 }
 
 function canRollbackRecord(record: AppImageHistoryRecord): boolean {
@@ -559,7 +583,7 @@ onMounted(() => {
   >
     <div class="card__head">
       <div class="cluster">
-        <h2 class="card__title" id="image-title">Image</h2>
+        <h2 class="card__title" id="image-title">{{ t("app.image.title") }}</h2>
         <StatusPill id="image-status" :pill="pill" />
         <span class="badge badge--mono" id="image-mode">{{ modeLabel }}</span>
       </div>
@@ -572,7 +596,8 @@ onMounted(() => {
           :disabled="blocked"
           @click="openHistory"
         >
-          <AppIcon name="clock" /><span class="btn__label">Build history</span>
+          <AppIcon name="clock" />
+          <span class="btn__label">{{ t("app.image.buttons.history") }}</span>
         </button>
         <button
           v-if="configured"
@@ -582,15 +607,16 @@ onMounted(() => {
           :disabled="blocked"
           @click="openLiveLog"
         >
-          <AppIcon name="terminal" /><span class="btn__label">Full log</span>
+          <AppIcon name="terminal" />
+          <span class="btn__label">{{ t("app.image.buttons.fullLog") }}</span>
         </button>
         <button
           v-if="configured"
           class="btn btn-ghost btn-icon btn-sm"
           id="image-refresh"
           type="button"
-          aria-label="Refresh image status"
-          title="Refresh image status"
+          :aria-label="t('app.image.buttons.refreshStatus')"
+          :title="t('app.image.buttons.refreshStatus')"
           :disabled="busy !== null"
           @click="emitRefresh"
         >
@@ -614,12 +640,12 @@ onMounted(() => {
       <template v-if="!configured">
         <div class="image-default">
           <div class="image-default__copy">
-            <p class="mono" id="image-ref">Default agent image</p>
+            <p class="mono" id="image-ref">{{ t("app.image.ref.defaultAgent") }}</p>
             <p class="small" id="image-hint">{{ meta.hint }}</p>
-            <p class="small">
-              Declare <code>build.packages</code> or add a Dockerfile in <code>.hanse/</code> when
-              this application needs its own environment.
-            </p>
+            <i18n-t keypath="app.image.default.declare" tag="p" class="small">
+              <template #packages><code>{{ t("app.image.default.packagesCode") }}</code></template>
+              <template #path><code>{{ t("app.image.default.hansePath") }}</code></template>
+            </i18n-t>
           </div>
           <div class="cluster" id="image-default-actions">
             <button
@@ -632,7 +658,9 @@ onMounted(() => {
             >
               <AppIcon name="refresh" />
               <span class="btn__label">{{
-                busy === "check" ? "Checking…" : "Check for changes"
+                busy === "check"
+                  ? t("app.image.actions.checking")
+                  : t("app.image.actions.checkForChanges")
               }}</span>
             </button>
             <a
@@ -642,7 +670,7 @@ onMounted(() => {
               target="_blank"
               rel="noreferrer"
             >
-              <AppIcon name="external" />Open application folder
+              <AppIcon name="external" />{{ t("app.image.links.openFolder") }}
             </a>
           </div>
         </div>
@@ -653,58 +681,62 @@ onMounted(() => {
           <section class="image-summary">
             <div class="image-summary__head">
               <div>
-                <span class="overline">Artifact</span>
+                <span class="overline">{{ t("app.image.overlines.artifact") }}</span>
                 <p class="mono image-summary__ref" id="image-ref">{{ refLabel }}</p>
               </div>
               <span v-if="artifact !== null" class="badge badge--mono" id="image-shared">
-                Shared ×{{ artifact.sharedBy }}
+                {{ t("app.image.sharedBadge", { count: artifact.sharedBy }) }}
               </span>
             </div>
             <p class="small" id="image-hint">{{ meta.hint }}</p>
             <p v-if="restartNotice" class="small" id="image-notice">
-              Restart the agent to use the new image.
+              {{ t("app.image.restartNotice") }}
             </p>
             <p v-if="imageError !== null" class="field-error" id="image-error" role="alert">
               {{ imageError }}
             </p>
             <p v-if="blocked" class="hint" id="image-blocked-reason">
-              Image actions are disabled while deletion is pending.
+              {{ t("app.image.blockedHint") }}
             </p>
             <p v-if="liveError !== null && liveError !== undefined" class="hint">{{ liveError }}</p>
 
             <dl class="image-facts">
               <div>
-                <dt>Artifact key</dt>
+                <dt>{{ t("app.image.facts.artifactKey") }}</dt>
                 <dd class="mono">{{ artifact?.key ?? "—" }}</dd>
               </div>
               <div>
-                <dt>Base</dt>
+                <dt>{{ t("app.image.facts.base") }}</dt>
                 <dd>
-                  {{ baseKind === null ? "Unknown" : (BASE_KIND_LABELS[baseKind] ?? "Unknown") }}
+                  {{
+                    baseKind === null
+                      ? t("app.image.baseKinds.unknown")
+                      : (BASE_KIND_LABELS[baseKind] ?? t("app.image.baseKinds.unknown"))
+                  }}
                 </dd>
               </div>
               <div>
-                <dt>Base digest</dt>
+                <dt>{{ t("app.image.facts.baseDigest") }}</dt>
                 <dd class="mono">{{ baseDigest ?? "—" }}</dd>
               </div>
               <div>
-                <dt>Lock</dt>
+                <dt>{{ t("app.image.facts.lock") }}</dt>
                 <dd class="mono">{{ lock?.digest ?? "—" }}</dd>
               </div>
               <div>
-                <dt>Built</dt>
+                <dt>{{ t("app.image.facts.built") }}</dt>
                 <dd>
                   <time v-if="builtAt !== null" :datetime="builtAt" :title="absoluteTime(builtAt)">
                     {{ absoluteTime(builtAt) }}
                   </time>
-                  <span v-else>Never</span>
+                  <span v-else>{{ t("app.image.facts.never") }}</span>
                 </dd>
               </div>
             </dl>
 
             <div v-if="driftReasons.length > 0" class="cluster" id="image-drift-reasons">
               <span v-for="reason in driftReasons" :key="reason" class="badge badge-warning">
-                {{ reason }}
+                {{ driftReasonLabel(reason) }}
               </span>
             </div>
 
@@ -729,22 +761,32 @@ onMounted(() => {
                 @click="emit('check')"
               >
                 <AppIcon name="refresh" />
-                <span class="btn__label">{{ busy === "check" ? "Checking…" : "Check" }}</span>
+                <span class="btn__label">{{
+                  busy === "check" ? t("app.image.actions.checking") : t("app.image.actions.check")
+                }}</span>
               </button>
-              <span v-if="drift" class="badge badge--mono">Drift</span>
-              <span class="badge badge--mono">{{ usable ? "Usable" : "No usable image" }}</span>
-              <span v-if="blocked" class="badge">Blocked</span>
+              <span v-if="drift" class="badge badge--mono">{{ t("app.image.badges.drift") }}</span>
               <span class="badge badge--mono">{{
-                rollbackAvailable ? "Rollback available" : "No rollback"
+                usable ? t("app.image.badges.usable") : t("app.image.badges.noUsable")
+              }}</span>
+              <span v-if="blocked" class="badge">{{ t("app.image.badges.blocked") }}</span>
+              <span class="badge badge--mono">{{
+                rollbackAvailable
+                  ? t("app.image.badges.rollbackAvailable")
+                  : t("app.image.badges.noRollback")
               }}</span>
             </div>
           </section>
 
           <section class="image-sheet__main">
             <div class="image-sheet__head">
-              <span class="overline">Build sheet</span>
+              <span class="overline">{{ t("app.image.sheet.overline") }}</span>
               <span v-if="pendingLock !== null" class="badge badge-warning">
-                Update available · {{ pendingLock.digest.slice(0, 8) }}
+                {{
+                  t("app.image.sheet.updateAvailable", {
+                    digest: pendingLock.digest.slice(0, 8),
+                  })
+                }}
               </span>
             </div>
             <ol v-if="stages.length > 0" class="image-stages" id="image-stages">
@@ -767,37 +809,34 @@ onMounted(() => {
                   />
                 </span>
                 <span class="image-stage__body">
-                  <strong>{{ stage.id }}</strong>
+                  <strong>{{ stageLabel(stage.id) }}</strong>
                   <span class="small">{{ stage.detail }}</span>
                 </span>
               </li>
             </ol>
             <p v-else class="small" id="image-sheet-hint">
-              {{
-                pendingLock !== null
-                  ? "Check found a newer package lock; rebuild the image to apply it."
-                  : meta.hint
-              }}
+              {{ pendingLock !== null ? t("app.image.sheet.pendingLockHint") : meta.hint }}
             </p>
             <details class="disclosure" id="image-details">
               <summary>
-                Image details<AppIcon name="chevron-down" class-name="disclosure__chevron" />
+                {{ t("app.image.details.title")
+                }}<AppIcon name="chevron-down" class-name="disclosure__chevron" />
               </summary>
               <div class="stack--tight">
                 <div class="summary-row">
-                  <span class="overline">Hash</span>
+                  <span class="overline">{{ t("app.image.facts.hash") }}</span>
                   <span class="mono">{{ hash ?? "—" }}</span>
                 </div>
                 <div class="summary-row">
-                  <span class="overline">Base ref</span>
+                  <span class="overline">{{ t("app.image.facts.baseRef") }}</span>
                   <span class="mono">{{ baseRef ?? "—" }}</span>
                 </div>
                 <div class="summary-row">
-                  <span class="overline">Pending lock</span>
+                  <span class="overline">{{ t("app.image.facts.pendingLock") }}</span>
                   <span class="mono">{{ pendingLock?.digest ?? "—" }}</span>
                 </div>
                 <div class="summary-row">
-                  <span class="overline">Previous image</span>
+                  <span class="overline">{{ t("app.image.facts.previousImage") }}</span>
                   <span class="mono">{{ rollbackRef ?? "—" }}</span>
                 </div>
               </div>
@@ -808,28 +847,35 @@ onMounted(() => {
         <section v-if="mode === 'packages'" class="image-lock" id="image-lock">
           <div class="image-lock__head">
             <div class="cluster">
-              <span class="overline">Package lock</span>
-              <span v-if="lock !== null" class="badge badge--mono"
-                >lock {{ lock.digest.slice(0, 8) }}</span
-              >
+              <span class="overline">{{ t("app.image.packageLock.title") }}</span>
+              <span v-if="lock !== null" class="badge badge--mono">{{
+                t("app.image.packageLock.lockBadge", { digest: lock.digest.slice(0, 8) })
+              }}</span>
               <span v-if="lock?.summary" class="badge">
-                {{ lock.summary.direct }}
-                direct · {{ lock.summary.transitive }} transitive
+                {{
+                  t("app.image.packageLock.summary", {
+                    direct: lock.summary.direct,
+                    transitive: lock.summary.transitive,
+                  })
+                }}
               </span>
             </div>
             <span v-if="packages !== null && packages !== undefined" class="badge badge--mono">
-              {{ (packages.npm?.length ?? 0) + (packages.pip?.length ?? 0) }}
-              requested
+              {{
+                t("app.image.packageLock.requested", {
+                  count: (packages.npm?.length ?? 0) + (packages.pip?.length ?? 0),
+                })
+              }}
             </span>
           </div>
           <div v-if="lockGroups.length > 0" class="image-lock__table-wrap">
             <table class="table image-lock__table">
               <thead>
                 <tr>
-                  <th>Package</th>
-                  <th>Requested</th>
-                  <th>Locked</th>
-                  <th>Source</th>
+                  <th>{{ t("app.image.packageLock.colPackage") }}</th>
+                  <th>{{ t("app.image.packageLock.colRequested") }}</th>
+                  <th>{{ t("app.image.packageLock.colLocked") }}</th>
+                  <th>{{ t("app.image.packageLock.colSource") }}</th>
                 </tr>
               </thead>
               <tbody v-for="group in lockGroups" :key="group.key">
@@ -847,7 +893,7 @@ onMounted(() => {
               </tbody>
             </table>
           </div>
-          <p v-else class="small">No package lock has been resolved yet.</p>
+          <p v-else class="small">{{ t("app.image.packageLock.empty") }}</p>
         </section>
       </template>
     </div>
@@ -864,25 +910,29 @@ onMounted(() => {
       <div class="dialog__frame image-dialog">
         <div class="dialog__head">
           <div>
-            <h2 class="dialog__title" id="image-history-title">Build history</h2>
+            <h2 class="dialog__title" id="image-history-title">
+              {{ t("app.image.history.title") }}
+            </h2>
             <p class="dialog__meta">
-              Durable records for this application · last 50 within 30 days
+              {{ t("app.image.history.meta") }}
             </p>
           </div>
           <button
             class="dialog-close"
             type="button"
-            aria-label="Close"
+            :aria-label="t('common.close')"
             @click="closeDialog(historyDialog)"
           >
-            Close
+            {{ t("common.close") }}
           </button>
         </div>
         <div class="dialog__body image-dialog__body">
           <p v-if="historyError !== null" class="field-error" role="alert">{{ historyError }}</p>
-          <p v-else-if="historyLoading && history === null" class="small">Loading history…</p>
+          <p v-else-if="historyLoading && history === null" class="small">
+            {{ t("app.image.history.loading") }}
+          </p>
           <p v-else-if="history !== null && history.records.length === 0" class="small">
-            No builds have been recorded yet.
+            {{ t("app.image.history.empty") }}
           </p>
           <ul v-else-if="history !== null" class="image-history">
             <li v-for="record in history.records" :key="record.id" class="image-history__row">
@@ -898,18 +948,24 @@ onMounted(() => {
                 </span>
               </div>
               <p class="small">
-                {{ record.imageRef ?? "No image recorded" }}
+                {{ record.imageRef ?? t("app.image.history.noImage") }}
                 <template v-if="record.lockDigest">
-                  · lock {{ record.lockDigest.slice(0, 8) }}</template
+                  ·
+                  {{
+                    t("app.image.packageLock.lockBadge", { digest: record.lockDigest.slice(0, 8) })
+                  }}</template
                 >
                 <template v-if="record.baseDigest">
-                  · base {{ record.baseDigest.slice(0, 16) }}</template
+                  ·
+                  {{
+                    t("app.image.history.baseBadge", { digest: record.baseDigest.slice(0, 16) })
+                  }}</template
                 >
               </p>
               <p v-if="record.error !== null" class="field-error">{{ record.error }}</p>
               <div class="cluster">
                 <button class="btn btn-ghost btn-sm" type="button" @click="openRecordLog(record)">
-                  <AppIcon name="terminal" />View log
+                  <AppIcon name="terminal" />{{ t("app.image.actions.viewLog") }}
                 </button>
                 <button
                   v-if="canRollbackRecord(record)"
@@ -917,7 +973,7 @@ onMounted(() => {
                   type="button"
                   @click="openRollbackFromHistory"
                 >
-                  <AppIcon name="refresh" />Roll back to this build
+                  <AppIcon name="refresh" />{{ t("app.image.actions.rollBackToBuild") }}
                 </button>
                 <button
                   v-if="record.status === 'failed'"
@@ -925,16 +981,16 @@ onMounted(() => {
                   type="button"
                   @click="retryBuild"
                 >
-                  Retry build
+                  {{ t("app.image.actions.retryBuild") }}
                 </button>
               </div>
             </li>
           </ul>
         </div>
         <div class="dialog__foot">
-          <span class="small">Build history is human-only and bounded.</span>
+          <span class="small">{{ t("app.image.history.footNote") }}</span>
           <button class="btn btn-ghost btn-sm" type="button" @click="closeDialog(historyDialog)">
-            Close
+            {{ t("common.close") }}
           </button>
         </div>
       </div>
@@ -958,10 +1014,10 @@ onMounted(() => {
           <button
             class="dialog-close"
             type="button"
-            aria-label="Close"
+            :aria-label="t('common.close')"
             @click="closeDialog(logDialog)"
           >
-            Close
+            {{ t("common.close") }}
           </button>
         </div>
         <div class="dialog__body image-dialog__body">
@@ -969,12 +1025,12 @@ onMounted(() => {
             <li v-for="fact in logFacts" :key="fact" class="badge badge--mono">{{ fact }}</li>
           </ul>
           <p v-if="logError !== null" class="field-error" role="alert">{{ logError }}</p>
-          <p v-else-if="logLoading" class="small">Loading build log…</p>
+          <p v-else-if="logLoading" class="small">{{ t("app.image.log.loading") }}</p>
           <pre
             v-else
             class="image-logs"
             id="image-log-dialog-content"
-          >{{ logContent || "No log available." }}</pre>
+          >{{ logContent || t("app.image.log.empty") }}</pre>
         </div>
         <div class="dialog__foot">
           <button
@@ -985,10 +1041,10 @@ onMounted(() => {
               openHistory();
             "
           >
-            Build history
+            {{ t("app.image.buttons.history") }}
           </button>
           <button class="btn btn-secondary btn-sm" type="button" @click="closeDialog(logDialog)">
-            Close
+            {{ t("common.close") }}
           </button>
         </div>
       </div>
@@ -1005,21 +1061,25 @@ onMounted(() => {
     >
       <div class="dialog__frame">
         <div class="dialog__head">
-          <h2 class="dialog__title" id="image-rollback-title">Roll back image?</h2>
+          <h2 class="dialog__title" id="image-rollback-title">
+            {{ t("app.image.rollback.title") }}
+          </h2>
         </div>
         <div class="dialog__body stack--tight">
           <p class="small">
-            Switch this application back to its previous recorded image{{
-              rollbackRef ? ` (${rollbackRef})` : ""
-            }}.
+            {{
+              rollbackRef
+                ? t("app.image.rollback.bodyWithRef", { ref: rollbackRef })
+                : t("app.image.rollback.body")
+            }}
           </p>
           <p v-if="runtimeActive && rollbackAvailable" class="small">
-            The running agent will be restarted to use the rolled-back image.
+            {{ t("app.image.rollback.restartNote") }}
           </p>
         </div>
         <div class="dialog__foot">
           <button class="btn btn-ghost btn-sm" type="button" @click="closeDialog(rollbackDialog)">
-            Cancel
+            {{ t("common.cancel") }}
           </button>
           <button
             class="btn btn-primary btn-sm"
@@ -1029,7 +1089,9 @@ onMounted(() => {
           >
             <AppIcon name="refresh" />
             <span class="btn__label">{{
-              runtimeActive ? "Roll back and restart" : "Roll back image"
+              runtimeActive
+                ? t("app.image.actions.rollBackRestart")
+                : t("app.image.actions.rollBack")
             }}</span>
           </button>
         </div>

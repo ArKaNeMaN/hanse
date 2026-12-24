@@ -1,6 +1,7 @@
 import http, { type IncomingMessage, STATUS_CODES } from "node:http";
 import type { Duplex } from "node:stream";
 import { cookieToken, isHumanCookie } from "./auth.js";
+import { httpTranslator } from "./errors.js";
 import type { HttpDeps } from "./handler.js";
 
 /**
@@ -94,28 +95,29 @@ export async function proxyTerminalUpgrade(
   socket: Duplex,
   head: Buffer,
 ): Promise<void> {
+  const tr = httpTranslator(deps.settings);
   const parsed = new URL(request.url ?? "/", "http://localhost");
   const match = /^\/api\/apps\/([^/]+)\/terminal$/.exec(parsed.pathname);
   if (match === null) {
-    rejectSocket(socket, 404, "not found");
+    rejectSocket(socket, 404, tr("errors.api.notFound"));
     return;
   }
   if ((request.method ?? "GET") !== "GET") {
-    rejectSocket(socket, 405, "method not allowed");
+    rejectSocket(socket, 405, tr("errors.api.methodNotAllowed"));
     return;
   }
   if (!isHumanCookie(deps, request.headers.cookie)) {
     rejectSocket(
       socket,
       cookieToken(request.headers.cookie) === undefined ? 401 : 403,
-      "forbidden",
+      tr("errors.terminal.forbidden"),
     );
     return;
   }
 
   const projectId = parsed.searchParams.get("project");
   if (projectId === null || projectId.length === 0) {
-    rejectSocket(socket, 400, "project query is required");
+    rejectSocket(socket, 400, tr("errors.api.projectQueryRequired"));
     return;
   }
   const appKey = safeDecode(match[1] ?? "");
@@ -123,31 +125,31 @@ export async function proxyTerminalUpgrade(
     .prepare("SELECT id FROM apps WHERE project_id = ? AND app_key = ?")
     .get(projectId, appKey) as { id: string } | undefined;
   if (app === undefined) {
-    rejectSocket(socket, 404, "application not found");
+    rejectSocket(socket, 404, tr("errors.api.applicationNotFound"));
     return;
   }
 
   const runner = deps.runner;
   if (runner === undefined || runner.url.trim().length === 0 || runner.token.length === 0) {
-    rejectSocket(socket, 503, "terminal runner is not configured");
+    rejectSocket(socket, 503, tr("errors.terminal.runnerNotConfigured"));
     return;
   }
   let upstream: URL;
   try {
     upstream = new URL(runner.url);
   } catch {
-    rejectSocket(socket, 503, "terminal runner is not configured");
+    rejectSocket(socket, 503, tr("errors.terminal.runnerNotConfigured"));
     return;
   }
   if (upstream.protocol !== "http:") {
-    rejectSocket(socket, 503, "terminal runner must use http");
+    rejectSocket(socket, 503, tr("errors.terminal.runnerMustUseHttp"));
     return;
   }
 
   const key = request.headers["sec-websocket-key"];
   const version = request.headers["sec-websocket-version"];
   if (typeof key !== "string" || typeof version !== "string") {
-    rejectSocket(socket, 400, "invalid websocket handshake");
+    rejectSocket(socket, 400, tr("errors.terminal.invalidHandshake"));
     return;
   }
 
@@ -269,7 +271,7 @@ export async function proxyTerminalUpgrade(
     });
 
     upstreamRequest.on("error", () => {
-      rejectSocket(socket, 502, "terminal runner is unavailable");
+      rejectSocket(socket, 502, tr("errors.terminal.runnerUnavailable"));
       finish();
     });
     upstreamRequest.end();

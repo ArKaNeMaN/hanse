@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { useTerminalSocket } from "../composables/useTerminalSocket.js";
 import {
   loadTerminalAssets,
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 }>();
 
 const host = ref<HTMLElement | null>(null);
+const { t } = useI18n({ useScope: "global" });
 const reducedMotion =
   typeof window === "undefined" ? undefined : window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -187,7 +189,7 @@ async function copySelection(): Promise<void> {
     copied = fallbackCopy(selection);
   }
   if (copied) {
-    announce("Copied selection.");
+    announce(t("terminal.view.copiedSelection"));
   }
 }
 
@@ -287,7 +289,10 @@ function ensureTerminal(): boolean {
   if (globals === undefined || host.value === null) {
     return false;
   }
-  const fontFamily = tokenValue("font-family", "--font-mono") || "monospace";
+  const fontFamily =
+    tokenValue("font-family", "--font-code") ||
+    tokenValue("font-family", "--font-mono") ||
+    "monospace";
   const fontSize = Number.parseFloat(tokenValue("font-size", "--text-mono")) || 12;
   const Unicode11Ctor = globals.Unicode11Addon as { new (): unknown } | undefined;
   const GraphemesCtor = globals.UnicodeGraphemesAddon as { new (): unknown } | undefined;
@@ -386,7 +391,7 @@ async function start(): Promise<void> {
     if (disposed) {
       return;
     }
-    emit("banner", "Terminal engine unavailable.");
+    emit("banner", t("terminal.view.engineUnavailable"));
     emit("engine-error");
   }
 }

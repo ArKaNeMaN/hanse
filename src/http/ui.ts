@@ -6,6 +6,9 @@ import type {
   HandoffReplyState,
   HandoffState,
 } from "../coordinator/handoff.js";
+import { formatDateTime, formatRelativeTime, t as serverT } from "../i18n/server.js";
+import { localeDir, type UiLocale } from "../shared/i18n/locale.js";
+import { DEFAULT_UI_PREFERENCES, type UiPreferences } from "../shared/i18n/preferences.js";
 
 /**
  * Shared HTML primitives for the hanse web UI.
@@ -14,6 +17,31 @@ import type {
  * (dashboard.ts, and later chat.ts) own content; this module owns the shell,
  * icons, escaping, formatting, status rendering, dialogs, login, and toasts.
  */
+
+export type LocalePreference = UiLocale | Partial<UiPreferences>;
+
+function toPreferences(input: LocalePreference = DEFAULT_UI_PREFERENCES): UiPreferences {
+  if (typeof input === "string") {
+    return { ...DEFAULT_UI_PREFERENCES, locale: input };
+  }
+  return {
+    locale: input.locale ?? DEFAULT_UI_PREFERENCES.locale,
+    fallbackLocale: input.fallbackLocale ?? DEFAULT_UI_PREFERENCES.fallbackLocale,
+    fontInterface: input.fontInterface ?? DEFAULT_UI_PREFERENCES.fontInterface,
+    fontCode: input.fontCode ?? DEFAULT_UI_PREFERENCES.fontCode,
+    codeLigatures: input.codeLigatures ?? DEFAULT_UI_PREFERENCES.codeLigatures,
+  };
+}
+
+function tr(
+  preferences: LocalePreference,
+  key: string,
+  params?: Readonly<Record<string, unknown>>,
+  count?: number,
+): string {
+  const prefs = toPreferences(preferences);
+  return serverT(prefs.locale, key, params, count, prefs.fallbackLocale);
+}
 
 export function escapeHtml(value: string): string {
   return value
@@ -106,62 +134,80 @@ export function iconSprite(): string {
 /* Formatting                                                                */
 /* ------------------------------------------------------------------------- */
 
-const STATUS: Record<HandoffState, { label: string; icon: IconName }> = {
-  queued: { label: "Queued", icon: "clock" },
-  awaiting_approval: { label: "Awaiting approval", icon: "stamp" },
-  dispatching: { label: "Dispatching", icon: "send" },
-  in_progress: { label: "In progress", icon: "activity" },
-  delivered: { label: "Delivered", icon: "check" },
-  rejected: { label: "Rejected", icon: "x" },
-  failed: { label: "Failed", icon: "alert-triangle" },
-  expired: { label: "Expired", icon: "hourglass" },
-  cancelled: { label: "Cancelled", icon: "slash" },
+const STATUS: Record<HandoffState, { key: string; icon: IconName }> = {
+  queued: { key: "common.status.queued", icon: "clock" },
+  awaiting_approval: { key: "common.status.awaitingApproval", icon: "stamp" },
+  dispatching: { key: "common.status.dispatching", icon: "send" },
+  in_progress: { key: "common.status.inProgress", icon: "activity" },
+  delivered: { key: "common.status.delivered", icon: "check" },
+  rejected: { key: "common.status.rejected", icon: "x" },
+  failed: { key: "common.status.failed", icon: "alert-triangle" },
+  expired: { key: "common.status.expired", icon: "hourglass" },
+  cancelled: { key: "common.status.cancelled", icon: "slash" },
 };
 
-export function statusLabel(state: HandoffState): string {
-  return STATUS[state].label;
+export function statusLabel(
+  state: HandoffState,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
+  return tr(preferences, STATUS[state].key);
 }
 
 export function statusIcon(state: HandoffState): IconName {
   return STATUS[state].icon;
 }
 
-export function statusPill(state: HandoffState): string {
-  return `<span class="status" data-state="${state}">${icon(STATUS[state].icon)}${STATUS[state].label}</span>`;
+export function statusPill(
+  state: HandoffState,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
+  return `<span class="status" data-state="${state}">${icon(STATUS[state].icon)}${escapeHtml(statusLabel(state, preferences))}</span>`;
 }
 
-const REPLY_STATUS: Record<HandoffReplyState, { label: string; icon: IconName } | null> = {
+const REPLY_STATUS: Record<HandoffReplyState, { key: string; icon: IconName } | null> = {
   none: null,
-  pending: { label: "Reply queued", icon: "clock" },
-  awaiting_approval: { label: "Reply approval", icon: "stamp" },
-  delivered: { label: "Reply delivered", icon: "check" },
-  waiting_operator: { label: "Reply waiting", icon: "inbox" },
-  failed: { label: "Reply failed", icon: "alert-triangle" },
-  cancelled: { label: "Reply cancelled", icon: "slash" },
+  pending: { key: "common.status.replyQueued", icon: "clock" },
+  awaiting_approval: { key: "common.status.replyApproval", icon: "stamp" },
+  delivered: { key: "common.status.replyDelivered", icon: "check" },
+  waiting_operator: { key: "common.status.replyWaiting", icon: "inbox" },
+  failed: { key: "common.status.replyFailed", icon: "alert-triangle" },
+  cancelled: { key: "common.status.replyCancelled", icon: "slash" },
 };
 
-export function replyPill(state: HandoffReplyState): string {
+export function replyPill(
+  state: HandoffReplyState,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
   const entry = REPLY_STATUS[state];
-  return entry === null ? "" : `<span class="badge">${icon(entry.icon)}${entry.label}</span>`;
+  return entry === null
+    ? ""
+    : `<span class="badge">${icon(entry.icon)}${escapeHtml(tr(preferences, entry.key))}</span>`;
 }
 
 export type RuntimeState = "starting" | "running" | "stopped" | "error";
 
-export function runtimePill(state: RuntimeState): string {
+export function runtimePill(
+  state: RuntimeState,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
   if (state === "starting") {
-    return `<span class="status" data-state="dispatching">${icon("loader")}Starting</span>`;
+    return `<span class="status" data-state="dispatching">${icon("loader")}${escapeHtml(tr(preferences, "common.status.starting"))}</span>`;
   }
   if (state === "running") {
-    return `<span class="status" data-state="in_progress">${icon("activity")}Running</span>`;
+    return `<span class="status" data-state="in_progress">${icon("activity")}${escapeHtml(tr(preferences, "common.status.running"))}</span>`;
   }
   if (state === "error") {
-    return `<span class="status" data-state="failed">${icon("alert-triangle")}Error</span>`;
+    return `<span class="status" data-state="failed">${icon("alert-triangle")}${escapeHtml(tr(preferences, "common.status.error"))}</span>`;
   }
-  return `<span class="status" data-state="queued">${icon("clock")}Stopped</span>`;
+  return `<span class="status" data-state="queued">${icon("clock")}${escapeHtml(tr(preferences, "common.status.stopped"))}</span>`;
 }
 
-export function deletionStatus(label = "Deletion incomplete"): string {
-  return `<span class="status" data-state="failed">${icon("alert-triangle")}${escapeHtml(label)}</span>`;
+export function deletionStatus(
+  label?: string,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
+  const text = label ?? tr(preferences, "common.deletionIncomplete");
+  return `<span class="status" data-state="failed">${icon("alert-triangle")}${escapeHtml(text)}</span>`;
 }
 
 export function initials(name: string): string {
@@ -178,45 +224,50 @@ export function initials(name: string): string {
   return `${(words[0] ?? "").slice(0, 1)}${(words[1] ?? "").slice(0, 1)}`.toUpperCase();
 }
 
-export function absoluteTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+export function absoluteTime(
+  iso: string,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
+  return formatDateTime(toPreferences(preferences).locale, iso);
 }
 
-export function timeAgo(iso: string, now: Date = new Date()): string {
+export function timeAgo(
+  iso: string,
+  now: Date = new Date(),
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
+  const prefs = toPreferences(preferences);
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
-    return "unknown";
+    return tr(prefs, "common.time.unknown");
   }
   const seconds = Math.max(0, Math.round((now.getTime() - date.getTime()) / 1000));
   if (seconds < 45) {
-    return "just now";
+    return tr(prefs, "common.time.justNow");
   }
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) {
-    return `${minutes} min ago`;
+    return formatRelativeTime(prefs.locale, -minutes, "minute");
   }
   const hours = Math.round(minutes / 60);
   if (hours < 24) {
-    return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+    return formatRelativeTime(prefs.locale, -hours, "hour");
   }
   const days = Math.round(hours / 24);
-  if (days === 1) {
-    return "yesterday";
-  }
   if (days < 30) {
-    return `${days} days ago`;
+    return formatRelativeTime(prefs.locale, -days, "day");
   }
-  return absoluteTime(iso);
+  return absoluteTime(iso, prefs);
 }
 
-export function timeTag(iso: string, className?: string): string {
+export function timeTag(
+  iso: string,
+  className?: string,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
   const classes = className === undefined ? "" : ` class="${className}"`;
-  const label = timeAgo(iso);
-  return `<time${classes} datetime="${escapeHtml(iso)}" title="${escapeHtml(absoluteTime(iso))}">${escapeHtml(label)}</time>`;
+  const label = timeAgo(iso, new Date(), preferences);
+  return `<time${classes} datetime="${escapeHtml(iso)}" title="${escapeHtml(absoluteTime(iso, preferences))}">${escapeHtml(label)}</time>`;
 }
 
 export function safeLocalPath(value: string | undefined, fallback = "/"): string {
@@ -236,10 +287,6 @@ export function safeLocalPath(value: string | undefined, fallback = "/"): string
     return fallback;
   }
   return value;
-}
-
-export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -263,7 +310,12 @@ export interface Notice {
   tone: "success" | "error";
 }
 
-export function toastRegion(notice?: Notice): string {
+export function toastRegion(
+  notice?: Notice,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
+  const prefs = toPreferences(preferences);
+  const dismiss = tr(prefs, "common.dismiss");
   const toasts =
     notice === undefined
       ? ""
@@ -276,7 +328,7 @@ export function toastRegion(notice?: Notice): string {
           return `<div class="toast" data-tone="${tone}" role="${role}"${auto}>
             <span class="toast__icon">${icon(glyph)}</span>
             <div class="toast__copy"><strong>${escapeHtml(notice.message)}</strong></div>
-            <button class="btn btn-ghost btn-icon btn-sm" type="button" data-toast-close aria-label="Dismiss">${icon("x")}</button>
+            <button class="btn btn-ghost btn-icon btn-sm" type="button" data-toast-close aria-label="${escapeHtml(dismiss)}">${icon("x")}</button>
           </div>`;
         })();
   return `<div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="false">${toasts}</div>`;
@@ -289,9 +341,13 @@ export function documentPage(options: {
   moduleScripts?: string[];
   viewport?: string;
   bootJson?: string;
+  preferences?: LocalePreference;
 }): string {
+  const prefs = toPreferences(options.preferences);
+  const locale = prefs.locale;
+  const dir = localeDir(locale);
   return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="${locale}" dir="${dir}" data-theme="dark" data-ui-font="${prefs.fontInterface}" data-code-font="${prefs.fontCode}" data-code-ligatures="${prefs.codeLigatures ? "on" : "off"}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="${escapeHtml(options.viewport ?? "width=device-width, initial-scale=1")}" />
@@ -348,6 +404,7 @@ export interface SpaShellOptions {
   styles?: string[];
   moduleScripts?: string[];
   bootJson?: string;
+  preferences?: LocalePreference;
 }
 
 /**
@@ -359,27 +416,31 @@ function pageClasses(base: string, extra: string | undefined): string {
 }
 
 export function spaShell(options: SpaShellOptions = {}): string {
+  const prefs = toPreferences(options.preferences);
+  const tr = (key: string): string =>
+    serverT(prefs.locale, key, undefined, undefined, prefs.fallbackLocale);
   const fallback = `<div class="ui-fallback" id="ui-fallback" data-ui-fallback>
-      <p class="overline">Interface</p>
-      <h2 class="h3">The new interface did not load.</h2>
-      <p class="body">Reload the page.</p>
-      <a class="btn btn-secondary btn-sm" href="">Reload the page</a>
+      <p class="overline">${escapeHtml(tr("static.interface"))}</p>
+      <h2 class="h3">${escapeHtml(tr("static.fallbackTitle"))}</h2>
+      <p class="body">${escapeHtml(tr("static.reloadPage"))}</p>
+      <a class="btn btn-secondary btn-sm" href="">${escapeHtml(tr("static.reloadPage"))}</a>
     </div>`;
   return documentPage({
     title: "hanse",
+    preferences: prefs,
     ...(options.styles === undefined ? {} : { styles: options.styles }),
     ...(options.moduleScripts === undefined ? {} : { moduleScripts: options.moduleScripts }),
     ...(options.viewport === undefined ? {} : { viewport: options.viewport }),
     ...(options.bootJson === undefined ? {} : { bootJson: options.bootJson }),
-    body: `<a class="skip-link" href="#main">Skip to content</a>
+    body: `<a class="skip-link" href="#main">${escapeHtml(tr("static.skipToContent"))}</a>
     <div class="sr-only" id="route-announcer" aria-live="polite" aria-atomic="true"></div>
     <div class="app-shell" data-nav="closed" id="shell" data-nav-id="none">
-      <aside class="sidebar" id="sidebar" aria-label="Primary"></aside>
+      <aside class="sidebar" id="sidebar" aria-label="${escapeHtml(tr("static.primary"))}"></aside>
       <div class="shell-main">
         <header class="topbar">
-          <button class="btn btn-ghost btn-icon nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar" aria-label="Open navigation">${icon("menu")}</button>
+          <button class="btn btn-ghost btn-icon nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="sidebar" aria-label="${escapeHtml(tr("static.openNavigation"))}">${icon("menu")}</button>
           <a class="topbar__brand" href="/">hanse</a>
-          <nav class="breadcrumb" id="breadcrumb-host" aria-label="Breadcrumb" data-nav-id="none"></nav>
+          <nav class="breadcrumb" id="breadcrumb-host" aria-label="${escapeHtml(tr("static.breadcrumb"))}" data-nav-id="none"></nav>
           <div class="topbar__actions"></div>
         </header>
         <main class="${pageClasses("page", options.pageClass)}" id="main" tabindex="-1">
@@ -388,7 +449,7 @@ export function spaShell(options: SpaShellOptions = {}): string {
       </div>
       <div class="scrim" data-nav-close></div>
     </div>
-    ${toastRegion()}`,
+    ${toastRegion(undefined, prefs)}`,
   });
 }
 
@@ -452,18 +513,22 @@ export interface RouteCardInput {
   foot?: string;
 }
 
-export function routeCard(input: RouteCardInput): string {
+export function routeCard(
+  input: RouteCardInput,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
   const glyph = icon(statusIcon(input.state));
   const foot = input.foot === undefined ? "" : `<div class="route-card__foot">${input.foot}</div>`;
+  const aria = tr(preferences, "common.routeCard.aria", { from: input.from, to: input.to });
   return `<article class="route-card" data-state="${input.state}">
     <div class="route-card__head">
       <span class="mono table__nowrap">${escapeHtml(input.id.slice(0, 8))}</span>
-      ${statusPill(input.state)}
+      ${statusPill(input.state, preferences)}
     </div>
-    <div class="route" aria-label="Handoff from ${escapeHtml(input.from)} to ${escapeHtml(input.to)}">
+    <div class="route" aria-label="${escapeHtml(aria)}">
       <span class="route__end">
         <span class="route__app">${escapeHtml(input.from)}</span>
-        <span class="route__meta">origin</span>
+        <span class="route__meta">${escapeHtml(tr(preferences, "common.routeCard.origin"))}</span>
       </span>
       <span class="route__track" aria-hidden="true">
         <span class="route__node"></span>
@@ -472,7 +537,7 @@ export function routeCard(input: RouteCardInput): string {
       </span>
       <span class="route__end route__end--to">
         <span class="route__app">${escapeHtml(input.to)}</span>
-        <span class="route__meta">target</span>
+        <span class="route__meta">${escapeHtml(tr(preferences, "common.routeCard.target"))}</span>
       </span>
     </div>
     <p class="route-card__summary">${escapeHtml(input.summary)}</p>
@@ -530,47 +595,67 @@ function sessionRef(href: string | null, id: string | null, emptyLabel: string):
     : `<a class="mono" href="${escapeHtml(href)}">${short}</a>`;
 }
 
-export function handoffDialog(input: HandoffDialogInput): string {
+export function handoffDialog(
+  input: HandoffDialogInput,
+  preferences: LocalePreference = DEFAULT_UI_PREFERENCES,
+): string {
   const dialogId = `h-${input.id}`;
   const safeDialogId = escapeHtml(dialogId);
   const safeTitleId = escapeHtml(`${dialogId}-title`);
-  const meta = `${input.id} / ${input.from} to ${input.to}`;
-  const title =
+  const meta = tr(preferences, "common.handoffDialog.meta", {
+    id: input.id,
+    from: input.from,
+    to: input.to,
+  });
+  const title = tr(
+    preferences,
     input.approvalKind === "reply"
-      ? "Review reply"
+      ? "common.handoffDialog.titleReviewReply"
       : input.approvalKind === "dispatch"
-        ? "Review handoff"
-        : "Handoff detail";
+        ? "common.handoffDialog.titleReviewHandoff"
+        : "common.handoffDialog.titleDetail",
+  );
 
   const source = sessionRef(
     input.sourceSessionHref,
     input.sourceSessionId,
-    input.origin === "operator"
-      ? "Operator-created (no source session)"
-      : "Not bound to a session yet",
+    tr(
+      preferences,
+      input.origin === "operator"
+        ? "common.handoffDialog.operatorCreated"
+        : "common.handoffDialog.noSourceSession",
+    ),
   );
-  const target = sessionRef(input.targetSessionHref, input.targetSessionId, "Not dispatched yet");
+  const target = sessionRef(
+    input.targetSessionHref,
+    input.targetSessionId,
+    tr(preferences, "common.handoffDialog.notDispatchedYet"),
+  );
 
   const error =
     input.error === null || input.error.length === 0
       ? ""
       : `<div class="error-state" role="alert">
           <span class="error-state__mark">${icon("alert-triangle")}</span>
-          <div><h3 class="error-state__title">Request failed</h3><p class="error-state__body">${escapeHtml(input.error)}</p></div>
+          <div><h3 class="error-state__title">${escapeHtml(tr(preferences, "common.handoffDialog.requestFailed"))}</h3><p class="error-state__body">${escapeHtml(input.error)}</p></div>
         </div>`;
+  const resultHeading =
+    input.outcome === null
+      ? tr(preferences, "common.handoffDialog.result")
+      : tr(preferences, "common.handoffDialog.resultWithOutcome", { outcome: input.outcome });
   const result =
     input.result === null || input.result.length === 0
       ? ""
       : `<div class="stack--tight">
-          <p class="overline">Result${input.outcome === null ? "" : ` (${escapeHtml(input.outcome)})`}</p>
+          <p class="overline">${escapeHtml(resultHeading)}</p>
           <div class="prose handoff-md" data-markdown>${escapeHtml(input.result)}</div>
         </div>`;
   const reply =
     input.replyState === "none"
       ? ""
       : `<div class="stack--tight">
-          <p class="overline">Reply</p>
-          <div class="cluster">${replyPill(input.replyState)}${input.deliveredVia === null ? "" : `<span class="mono">via ${escapeHtml(input.deliveredVia)}</span>`}</div>
+          <p class="overline">${escapeHtml(tr(preferences, "common.handoffDialog.reply"))}</p>
+          <div class="cluster">${replyPill(input.replyState, preferences)}${input.deliveredVia === null ? "" : `<span class="mono">${escapeHtml(tr(preferences, "common.handoffDialog.via", { via: input.deliveredVia }))}</span>`}</div>
           ${
             input.replyError === null || input.replyError.length === 0
               ? ""
@@ -579,35 +664,46 @@ export function handoffDialog(input: HandoffDialogInput): string {
           ${
             input.replyDeliveredAt === null
               ? ""
-              : `<p class="small">Delivered ${escapeHtml(absoluteTime(input.replyDeliveredAt))} to ${sessionRef(input.replyDeliveredHref, input.replyDeliveredSessionId, "session")}</p>`
+              : `<p class="small">${tr(preferences, "common.handoffDialog.delivered", {
+                  time: escapeHtml(absoluteTime(input.replyDeliveredAt, preferences)),
+                  session: sessionRef(
+                    input.replyDeliveredHref,
+                    input.replyDeliveredSessionId,
+                    tr(preferences, "common.handoffDialog.session"),
+                  ),
+                })}</p>`
           }
           ${
             input.operatorNote === null || input.operatorNote.length === 0
               ? ""
-              : `<div class="stack--tight"><p class="overline">Operator note</p><div class="prose handoff-md" data-markdown>${escapeHtml(input.operatorNote)}</div></div>`
+              : `<div class="stack--tight"><p class="overline">${escapeHtml(tr(preferences, "common.handoffDialog.operatorNote"))}</p><div class="prose handoff-md" data-markdown>${escapeHtml(input.operatorNote)}</div></div>`
           }
         </div>`;
 
-  const details = `${routeCard(input)}
+  const details = `${routeCard(input, preferences)}
     <div class="stack--tight">
-      <p class="overline">Policy</p>
-      <p class="small">Dispatch: <span class="mono">${escapeHtml(input.policyDispatchMode)}</span> · Reply: <span class="mono">${escapeHtml(input.policyReplyMode)}</span> · Origin: <span class="mono">${escapeHtml(input.origin)}</span></p>
+      <p class="overline">${escapeHtml(tr(preferences, "common.handoffDialog.policy"))}</p>
+      <p class="small">${tr(preferences, "common.handoffDialog.policyLine", {
+        dispatch: escapeHtml(input.policyDispatchMode),
+        reply: escapeHtml(input.policyReplyMode),
+        origin: escapeHtml(input.origin),
+      })}</p>
     </div>
     <div class="stack--tight">
-      <p class="overline">Sessions</p>
-      <p class="small">Source: ${source}</p>
-      <p class="small">Target: ${target}</p>
-      ${input.sourceSessionDeleted ? `<p class="field-error">${icon("alert-circle")}The source session was deleted; any reply will wait for an operator decision.</p>` : ""}
+      <p class="overline">${escapeHtml(tr(preferences, "common.handoffDialog.sessions"))}</p>
+      <p class="small">${tr(preferences, "common.handoffDialog.sourceLine", { source })}</p>
+      <p class="small">${tr(preferences, "common.handoffDialog.targetLine", { target })}</p>
+      ${input.sourceSessionDeleted ? `<p class="field-error">${icon("alert-circle")}${escapeHtml(tr(preferences, "common.handoffDialog.sourceDeleted"))}</p>` : ""}
     </div>
     <div class="stack--tight">
-      <p class="overline">Specification</p>
+      <p class="overline">${escapeHtml(tr(preferences, "common.handoffDialog.specification"))}</p>
       <div class="prose handoff-md" data-markdown>${escapeHtml(input.spec)}</div>
     </div>
     <div class="stack--tight">
-      <p class="overline">Attempts</p>
+      <p class="overline">${escapeHtml(tr(preferences, "common.handoffDialog.attempts"))}</p>
       <p class="mono">${input.attempts}</p>
-      <p class="mono">created ${escapeHtml(absoluteTime(input.createdAt))}</p>
-      <p class="mono">updated ${escapeHtml(absoluteTime(input.updatedAt))}</p>
+      <p class="mono">${escapeHtml(tr(preferences, "common.handoffDialog.created", { time: absoluteTime(input.createdAt, preferences) }))}</p>
+      <p class="mono">${escapeHtml(tr(preferences, "common.handoffDialog.updated", { time: absoluteTime(input.updatedAt, preferences) }))}</p>
     </div>
     ${error}
     ${result}
@@ -617,18 +713,32 @@ export function handoffDialog(input: HandoffDialogInput): string {
     input.approvalKind === null
       ? ""
       : `<div class="field">
-          <label class="label" for="${safeDialogId}-reason">Reason, optional</label>
-          <textarea class="textarea" id="${safeDialogId}-reason" name="reason" placeholder="Record why this is approved or rejected" aria-describedby="${safeDialogId}-reason-hint"></textarea>
-          <p class="hint" id="${safeDialogId}-reason-hint">The reason is written to the handoff audit trail.</p>
+          <label class="label" for="${safeDialogId}-reason">${escapeHtml(tr(preferences, "common.handoffDialog.reasonLabel"))}</label>
+          <textarea class="textarea" id="${safeDialogId}-reason" name="reason" placeholder="${escapeHtml(tr(preferences, "common.handoffDialog.reasonPlaceholder"))}" aria-describedby="${safeDialogId}-reason-hint"></textarea>
+          <p class="hint" id="${safeDialogId}-reason-hint">${escapeHtml(tr(preferences, "common.handoffDialog.reasonHint"))}</p>
         </div>`;
 
   if (input.approvalKind !== null) {
-    const approve = input.approvalKind === "reply" ? "Approve reply" : "Approve handoff";
-    const reject = input.approvalKind === "reply" ? "Reject reply" : "Reject handoff";
+    const approve = escapeHtml(
+      tr(
+        preferences,
+        input.approvalKind === "reply"
+          ? "common.handoffDialog.approveReply"
+          : "common.handoffDialog.approveHandoff",
+      ),
+    );
+    const reject = escapeHtml(
+      tr(
+        preferences,
+        input.approvalKind === "reply"
+          ? "common.handoffDialog.rejectReply"
+          : "common.handoffDialog.rejectHandoff",
+      ),
+    );
     return `<dialog class="dialog dialog--wide handoff-dialog" id="${safeDialogId}" aria-labelledby="${safeTitleId}">
       <div class="dialog__frame">
         <header class="dialog__head">
-          <h2 class="dialog__title" id="${safeTitleId}">${title}</h2>
+          <h2 class="dialog__title" id="${safeTitleId}">${escapeHtml(title)}</h2>
           <p class="dialog__meta">${escapeHtml(meta)}</p>
         </header>
         <form class="dialog__form" method="post" action="/api/handoffs/${encodeURIComponent(input.id)}/decision">
@@ -639,7 +749,7 @@ export function handoffDialog(input: HandoffDialogInput): string {
             <input type="hidden" name="return_to" value="${escapeHtml(input.returnTo)}" />
           </div>
           <footer class="dialog__foot">
-            <button class="btn btn-ghost" type="button" data-dialog-close>Cancel</button>
+            <button class="btn btn-ghost" type="button" data-dialog-close>${escapeHtml(tr(preferences, "common.cancel"))}</button>
             <button class="btn btn-primary" type="submit" name="decision" value="approved">${approve}</button>
             <button class="btn btn-danger" type="submit" name="decision" value="rejected">${reject}</button>
           </footer>
@@ -651,31 +761,31 @@ export function handoffDialog(input: HandoffDialogInput): string {
   const relaunch = input.canRelaunch
     ? `<form class="stack--tight" method="post" action="/api/handoffs/${encodeURIComponent(input.id)}/reply/relaunch">
         <div class="field">
-          <label class="label" for="${safeDialogId}-note">Operator note, optional</label>
-          <textarea class="textarea" id="${safeDialogId}-note" name="note" placeholder="Context for the new session"></textarea>
-          <p class="hint">The original request, the sibling reply, and this note are sent to a new ${escapeHtml(input.from)} session.</p>
+          <label class="label" for="${safeDialogId}-note">${escapeHtml(tr(preferences, "common.handoffDialog.relaunchNoteLabel"))}</label>
+          <textarea class="textarea" id="${safeDialogId}-note" name="note" placeholder="${escapeHtml(tr(preferences, "common.handoffDialog.relaunchNotePlaceholder"))}"></textarea>
+          <p class="hint">${escapeHtml(tr(preferences, "common.handoffDialog.relaunchHint", { app: input.from }))}</p>
         </div>
         <input type="hidden" name="return_to" value="${escapeHtml(input.returnTo)}" />
-        <div class="cluster"><button class="btn btn-primary" type="submit">Start in a new session</button></div>
+        <div class="cluster"><button class="btn btn-primary" type="submit">${escapeHtml(tr(preferences, "common.handoffDialog.startNewSession"))}</button></div>
       </form>`
     : "";
   const smallActions = [
     input.canRetryReply
       ? `<form method="post" action="/api/handoffs/${encodeURIComponent(input.id)}/reply/deliver">
           <input type="hidden" name="return_to" value="${escapeHtml(input.returnTo)}" />
-          <button class="btn btn-secondary btn-sm" type="submit">Retry reply delivery</button>
+          <button class="btn btn-secondary btn-sm" type="submit">${escapeHtml(tr(preferences, "common.handoffDialog.retryReplyDelivery"))}</button>
         </form>`
       : "",
     input.canCancelReply
       ? `<form method="post" action="/api/handoffs/${encodeURIComponent(input.id)}/reply/cancel">
           <input type="hidden" name="return_to" value="${escapeHtml(input.returnTo)}" />
-          <button class="btn btn-ghost btn-sm" type="submit">Cancel reply</button>
+          <button class="btn btn-ghost btn-sm" type="submit">${escapeHtml(tr(preferences, "common.handoffDialog.cancelReply"))}</button>
         </form>`
       : "",
     input.canCancel
       ? `<form method="post" action="/api/handoffs/${encodeURIComponent(input.id)}/cancel">
           <input type="hidden" name="return_to" value="${escapeHtml(input.returnTo)}" />
-          <button class="btn btn-danger btn-sm" type="submit">Cancel handoff</button>
+          <button class="btn btn-danger btn-sm" type="submit">${escapeHtml(tr(preferences, "common.handoffDialog.cancelHandoff"))}</button>
         </form>`
       : "",
   ]
@@ -689,7 +799,7 @@ export function handoffDialog(input: HandoffDialogInput): string {
   return `<dialog class="dialog dialog--wide handoff-dialog" id="${safeDialogId}" aria-labelledby="${safeTitleId}">
     <div class="dialog__frame">
       <header class="dialog__head">
-        <h2 class="dialog__title" id="${safeTitleId}">${title}</h2>
+        <h2 class="dialog__title" id="${safeTitleId}">${escapeHtml(title)}</h2>
         <p class="dialog__meta">${escapeHtml(meta)}</p>
       </header>
       <div class="dialog__body">
@@ -697,7 +807,7 @@ export function handoffDialog(input: HandoffDialogInput): string {
         ${actions}
       </div>
       <footer class="dialog__foot">
-        <button class="btn btn-ghost" type="button" data-dialog-close>Close</button>
+        <button class="btn btn-ghost" type="button" data-dialog-close>${escapeHtml(tr(preferences, "common.close"))}</button>
       </footer>
     </div>
   </dialog>`;

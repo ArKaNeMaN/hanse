@@ -1,9 +1,31 @@
 import type { Router } from "vue-router";
-import { matchPage, routeById, routeKey } from "../../src/shared/routes.js";
+import { matchPage, type RouteId, routeKey } from "../../src/shared/routes.js";
+import { translate } from "../i18n/index.js";
 import { useChromeStore } from "../stores/chrome.js";
 import { useShellStore } from "../stores/shell.js";
 
 export { announce } from "../announce.js";
+
+const ROUTE_LABEL_KEYS: Readonly<Record<RouteId, string>> = {
+  overview: "route.overview.label",
+  projects: "route.projects.label",
+  project: "route.project.label",
+  handoffs: "route.handoffs.label",
+  ssh: "route.ssh.label",
+  "settings-global": "route.settings.label",
+  "settings-project": "route.settings.label",
+  "settings-app": "route.settings.label",
+  "skills-global": "route.skills.label",
+  "skills-project": "route.skills.label",
+  "skills-app": "route.skills.label",
+  "skills-new": "route.newSkill.label",
+  "skills-detail": "route.skill.label",
+  app: "route.app.label",
+  terminal: "route.terminal.label",
+  chat: "route.chat.label",
+  login: "route.login.label",
+  "not-found": "route.notFound.label",
+};
 
 interface FocusDestination {
   readonly path?: string;
@@ -74,10 +96,7 @@ export function installChrome(router: Router): () => void {
     }
     const match = matchPage(to.path);
     if (match !== undefined) {
-      const definition = routeById(match.id);
-      if (definition !== undefined) {
-        chromeStore.setProvisionalTitle(definition.label);
-      }
+      chromeStore.setProvisionalTitle(translate(ROUTE_LABEL_KEYS[match.id]));
       chromeStore.setRouteKey(
         routeKey(match.id, match.params, queryForRouteKey(to.query as Record<string, unknown>)),
       );

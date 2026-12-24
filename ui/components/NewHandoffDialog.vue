@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import type { NewHandoffDialogProps } from "../project-types.js";
 import type { SelectorOption } from "../selector-types.js";
@@ -17,6 +18,7 @@ interface HandoffCreateResponse {
 const props = defineProps<{ dialog: NewHandoffDialogProps }>();
 const emit = defineEmits<{ saved: [] }>();
 
+const { t } = useI18n({ useScope: "global" });
 const toasts = useToastStore();
 const summaryInput = ref("");
 const specInput = ref("");
@@ -30,7 +32,9 @@ const appSelectOptions = computed<readonly SelectorOption[]>(() =>
   props.dialog.appOptions.map((appKey) => ({ value: appKey, label: appKey, icon: "dashboard" })),
 );
 const appSelectPlaceholder = computed(() =>
-  props.dialog.appOptions.length === 0 ? "No applications" : "Choose an application",
+  props.dialog.appOptions.length === 0
+    ? t("project.newHandoff.noApps")
+    : t("project.newHandoff.chooseApp"),
 );
 
 function onFromSelect(value: string): void {
@@ -91,8 +95,8 @@ function createHandoff(): void {
     .then((result) => {
       toasts.push(
         result.status === "awaiting_approval"
-          ? "Handoff created; awaiting operator approval."
-          : "Handoff created.",
+          ? t("project.newHandoff.toasts.awaitingApproval")
+          : t("project.newHandoff.toasts.created"),
         "success",
       );
       emit("saved");
@@ -100,7 +104,7 @@ function createHandoff(): void {
     })
     .catch((error: unknown) => {
       if (error instanceof ApiError && error.code === "handoff_exists") {
-        toasts.push("Handoff already exists.", "success");
+        toasts.push(t("project.newHandoff.toasts.exists"), "success");
         emit("saved");
         dialogEl.value?.close();
         return;
@@ -108,7 +112,7 @@ function createHandoff(): void {
       const message =
         error instanceof ApiError || error instanceof Error
           ? error.message
-          : "Could not create handoff.";
+          : t("project.newHandoff.errors.create");
       toasts.push(message, "error");
     })
     .finally(() => {
@@ -129,10 +133,16 @@ defineExpose({ open });
   >
     <div class="dialog__frame">
       <header class="dialog__head">
-        <h2 class="dialog__title" id="new-handoff-title">New handoff</h2>
+        <h2 class="dialog__title" id="new-handoff-title">{{ t("project.newHandoff.title") }}</h2>
         <p class="dialog__meta">
           {{ dialog.projectName }} /
-          {{ dialog.appOptions.length }} application{{ dialog.appOptions.length === 1 ? "" : "s" }}
+          {{
+            t(
+              "project.newHandoff.appCount",
+              { count: dialog.appOptions.length },
+              dialog.appOptions.length,
+            )
+          }}
         </p>
       </header>
       <form
@@ -143,7 +153,9 @@ defineExpose({ open });
       >
         <div class="dialog__body">
           <div class="field">
-            <label class="label" for="handoff-summary">Summary (required)</label>
+            <label class="label" for="handoff-summary">{{
+              t("project.newHandoff.summaryLabel")
+            }}</label>
             <input
               id="handoff-summary"
               v-model="summaryInput"
@@ -151,14 +163,16 @@ defineExpose({ open });
               name="summary"
               required
               autocomplete="off"
-              placeholder="Add an idempotency key to invoice sync"
+              :placeholder="t('project.newHandoff.summaryPlaceholder')"
               aria-describedby="handoff-summary-hint"
               :disabled="creating"
             >
-            <p class="hint" id="handoff-summary-hint">The receiving agent sees this first.</p>
+            <p class="hint" id="handoff-summary-hint">
+              {{ t("project.newHandoff.summaryHint") }}
+            </p>
           </div>
           <div class="field">
-            <label class="label" for="handoff-from">From application</label>
+            <label class="label" for="handoff-from">{{ t("project.newHandoff.fromLabel") }}</label>
             <TargetSelector
               id="handoff-from"
               :options="appSelectOptions"
@@ -170,7 +184,7 @@ defineExpose({ open });
             />
           </div>
           <div class="field">
-            <label class="label" for="handoff-to">To application</label>
+            <label class="label" for="handoff-to">{{ t("project.newHandoff.toLabel") }}</label>
             <TargetSelector
               id="handoff-to"
               :options="appSelectOptions"
@@ -182,18 +196,18 @@ defineExpose({ open });
             />
           </div>
           <div class="field">
-            <label class="label" for="handoff-spec">Specification</label>
+            <label class="label" for="handoff-spec">{{ t("project.newHandoff.specLabel") }}</label>
             <textarea
               id="handoff-spec"
               v-model="specInput"
               class="textarea"
               name="spec"
-              placeholder="Describe the change, constraints, and expected result"
+              :placeholder="t('project.newHandoff.specPlaceholder')"
               aria-describedby="handoff-spec-hint"
               :disabled="creating"
             ></textarea>
             <p class="hint" id="handoff-spec-hint">
-              Plain text. The target agent reads this as the task contract.
+              {{ t("project.newHandoff.specHint") }}
             </p>
           </div>
           <label class="check">
@@ -205,10 +219,10 @@ defineExpose({ open });
               value="1"
               :disabled="creating"
             >
-            <span>Require operator approval for this handoff</span>
+            <span>{{ t("project.newHandoff.requiresApproval") }}</span>
           </label>
           <p v-if="dialog.disabled" class="hint">
-            Add an application to this project before creating a handoff.
+            {{ t("project.newHandoff.disabledHint") }}
           </p>
           <input type="hidden" name="project" :value="dialog.projectId">
           <input type="hidden" name="return_to" :value="dialog.returnTo">
@@ -221,7 +235,7 @@ defineExpose({ open });
             :disabled="creating"
             @click="close"
           >
-            Cancel
+            {{ t("common.cancel") }}
           </button>
           <button
             class="btn btn-primary"
@@ -229,7 +243,8 @@ defineExpose({ open });
             :disabled="dialog.disabled || creating"
             :aria-busy="creating ? 'true' : undefined"
           >
-            <AppIcon name="branch" />{{ creating ? "Creating…" : "Create handoff" }}
+            <AppIcon name="branch" />
+            {{ creating ? t("project.newHandoff.creating") : t("project.newHandoff.submit") }}
           </button>
         </footer>
       </form>

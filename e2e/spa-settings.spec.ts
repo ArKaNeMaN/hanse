@@ -73,10 +73,16 @@ test("global target selector is hidden and the rail selects sections", async ({ 
   await expect(page.locator(".settings-scope__node.is-current")).toContainText("Global");
 
   const rail = page.locator(".settings-console__rail-item");
-  await expect(rail).toHaveCount(7);
+  await expect(rail).toHaveCount(8);
+  await expect(rail.filter({ hasText: "Interface" })).toHaveCount(1);
   await expect(page.locator('.settings-console__rail-item[aria-current="page"]')).toContainText(
     "Agent",
   );
+
+  await page.locator('.settings-console__rail-item[data-section="interface"]').click();
+  await expect(page.locator("#settings-interface")).toBeVisible();
+  await expect(page.locator("#settings-agent")).toBeHidden();
+  await page.locator('.settings-console__rail-item[data-section="agent"]').click();
 
   await page.locator('.settings-console__rail-item[data-section="git"]').click();
   await expect(page.locator('.settings-console__rail-item[aria-current="page"]')).toContainText(
@@ -315,6 +321,41 @@ test("provider picker merges catalog and custom providers and unlocks a keyed mo
     expect.objectContaining({ id: "e2e-model", name: "E2E Model", context: 100000, output: 8192 }),
   );
 
+  await settle(page);
+  expectNoPageErrors(errors);
+});
+
+test("saves interface language and code font preferences across a full reload", async ({
+  page,
+}) => {
+  const errors = collectPageErrors(page);
+  await signIn(page, "/settings");
+  try {
+    await page.locator('.settings-console__rail-item[data-section="interface"]').click();
+    await expect(page.locator("#settings-interface")).toBeVisible();
+    await chooseTargetValue(page, page.locator("#interface-locale"), "ru");
+    await chooseTargetValue(page, page.locator("#interface-code-font"), "fira-code");
+    await page.locator('input[name="code_ligatures"]').check();
+    await page.getByRole("button", { name: "Save interface preferences" }).click();
+
+    await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+    await expect(page.locator("html")).toHaveAttribute("data-code-font", "fira-code");
+    await expect(page.locator("html")).toHaveAttribute("data-code-ligatures", "on");
+    await expect(page.getByRole("heading", { name: "Настройки", exact: true })).toBeVisible();
+  } finally {
+    for (const [key, value] of [
+      ["ui.locale", "en"],
+      ["ui.fallback_locale", "en"],
+      ["ui.font_code", "current"],
+      ["ui.code_ligatures", false],
+    ] as const) {
+      const response = await page.request.post("/api/settings", {
+        headers: { ...UI_VERSION_HEADERS, "x-hanse-client": "spa" },
+        data: { scope: "global", key, action: "set", value },
+      });
+      expect(response.ok()).toBe(true);
+    }
+  }
   await settle(page);
   expectNoPageErrors(errors);
 });

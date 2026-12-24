@@ -604,3 +604,55 @@ describe("master and profile warnings", () => {
     expect(result?.header.description).toContain("Built-in Hanse assistant");
   });
 });
+
+describe("buildAppProps localization", () => {
+  it("localizes labels, settings, image, runtime, and dialog copy for Russian", () => {
+    const result = props(
+      makeApp({
+        buildConfigured: true,
+        imageStatus: "ready",
+        imageRef: "sha256:new",
+        imageBaseKind: "default",
+      }),
+      { locale: "ru", fallbackLocale: "en" },
+      {
+        runtime: new Map([["p:web", "running"]]),
+        pendingRestart: new Map([["p:web", true]]),
+        pendingRestartReasons: new Map([["p:web", ["settings_changed"]]]),
+      },
+    );
+
+    expect(result?.header.overline).toBe("Приложение");
+    expect(result?.runtime.label).toBe("Работает");
+    expect(result?.settings).toMatchObject({
+      label: "Требуется перезапуск",
+      copy: "Агент работает со старыми настройками.",
+    });
+    expect(result?.image).toMatchObject({
+      label: "Собран",
+      action: "Пересобрать образ",
+      base: { kindLabel: "По умолчанию" },
+      rollback: { action: "Откатить и перезапустить" },
+    });
+    expect(result?.restart).toMatchObject({
+      label: "Перезапустить агента",
+      dialogTitle: "Перезапустить web?",
+      dialogBody: "Активный ход будет прерван. Сессии сохранятся.",
+    });
+    expect(result?.stop.dialogTitle).toBe("Остановить web?");
+    expect(result?.delete.title).toBe("Удалить приложение?");
+  });
+
+  it("keeps the English default and honors the selected locale with a different fallback", () => {
+    expect(props(makeApp())?.runtime.label).toBe("Stopped");
+    expect(
+      props(
+        makeApp(),
+        { locale: "ru", fallbackLocale: "en" },
+        {
+          runtime: new Map([["p:web", "running"]]),
+        },
+      )?.runtime.label,
+    ).toBe("Работает");
+  });
+});

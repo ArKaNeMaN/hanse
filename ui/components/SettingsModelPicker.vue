@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiQuery } from "../api.js";
 import type {
   CatalogPickerModel,
@@ -34,6 +35,8 @@ const emit = defineEmits<{
   manual: [];
   close: [];
 }>();
+
+const { t } = useI18n({ useScope: "global" });
 
 const uid = nextPickerId("model-picker");
 const dialogId = `${uid}-dialog`;
@@ -85,7 +88,7 @@ const providersLoading = computed(
 const providersFailed = computed(() => providersQuery.isError.value);
 const providersFetching = computed(() => providersQuery.isFetching.value);
 const providersFailure = computed(() =>
-  failureMessage(providersQuery.error.value, "Could not load providers."),
+  failureMessage(providersQuery.error.value, t("settings.modelPicker.loadProvidersError")),
 );
 
 const selectedProvider = computed<CatalogPickerProvider | null>(
@@ -132,7 +135,7 @@ const modelsFailed = computed(
 );
 const modelsFetching = computed(() => modelsQuery.isFetching.value);
 const modelsFailure = computed(() =>
-  failureMessage(modelsQuery.error.value, "Could not load models."),
+  failureMessage(modelsQuery.error.value, t("settings.modelPicker.loadModelsError")),
 );
 
 const filteredModels = computed<readonly CatalogPickerModel[]>(() =>

@@ -1,5 +1,10 @@
 # Plans
 
+- [0063 - Multilingual WebUI and global language setting](./0063-multilingual-webui.md) - global
+  Interface language/fallback/font preferences, shared en/ru catalogs and server translator, full
+  WebUI/server/static/Telegram localization, a separate Telegram locale, and self-hosted Fira Code
+  code font with opt-in ligatures. Status: implemented and verified (journal 0077); design `oracle`
+  PASS WITH FIXES; plan `momus` OKAY WITH FIXES.
 - [0062 - Model catalog and credential-aware provider/model pickers](./0062-model-catalog-and-pickers.md) -
   coordinator-cached `models.dev` catalog merged with global custom model providers, three lazy
   cookie-only `/api/ui/*` read endpoints, credential-aware model dialog, provider-key suggestions,

@@ -9,6 +9,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
+import { useI18n } from "vue-i18n";
 import type { AttachmentView } from "../../../assets/chat-core.js";
 import { threadItemKey } from "../../chat/notice-groups.js";
 import {
@@ -26,6 +27,7 @@ import {
 import { computeTranscriptWindow, type TranscriptWindow } from "../../chat/transcript-window.js";
 import type { ChatMessagePartView, ChatThreadItem, InlineQuestionView } from "../../chat/types.js";
 import { absoluteTime, timeAgo } from "../../format.js";
+import { translate } from "../../i18n/index.js";
 import type { ProcessError, ProcessPhase, ProcessState } from "../../process/types.js";
 import { processPill, runtimePill } from "../../status.js";
 import AppIcon from "../AppIcon.vue";
@@ -43,6 +45,7 @@ const ACTIVATION_COUNT = 60;
 const ACTIVATION_VIEWPORTS = 8;
 const OVERSCAN_VIEWPORTS = 2;
 
+const { t } = useI18n({ useScope: "global" });
 const props = defineProps<{
   items: readonly ChatThreadItem[];
   appKey?: string;
@@ -84,7 +87,9 @@ const emit = defineEmits<{
 const sessionTitleText = computed(() => {
   const title = props.sessionTitle?.trim();
   if (title !== undefined && title.length > 0) return title;
-  return props.sessionId === null ? "Session" : `Session ${props.sessionId.slice(0, 8)}`;
+  return props.sessionId === null
+    ? t("chat.page.sessionFallback")
+    : t("chat.page.sessionFallbackId", { id: props.sessionId.slice(0, 8) });
 });
 const sessionShortId = computed(() =>
   props.sessionId === null ? "" : props.sessionId.slice(0, 8),
@@ -97,20 +102,31 @@ const turnStatus = computed(() => {
       ? Math.max(0, Math.floor(props.queuedCount))
       : 0;
   const truncated = props.queuedTruncated === true && count > 0;
-  const suffix = count > 0 ? ` · ${count}${truncated ? "+" : ""} queued` : "";
+  const plus = truncated ? "+" : "";
+  const queueText = count > 0 ? translate("chat.process.queuedText", { count, plus }, count) : "";
+  const suffix = queueText.length > 0 ? ` ${queueText}` : "";
   const label = suffix.length > 0 && full.endsWith(suffix) ? full.slice(0, -suffix.length) : full;
-  return { label, count, truncated };
+  return { label, count, truncated, plus };
 });
 const queueButtonLabel = computed(() => {
   const status = turnStatus.value;
-  if (status === null || status.count === 0) return "Queued messages";
-  const count = `${status.count}${status.truncated ? "+" : ""}`;
-  return `Show ${count} queued ${status.count === 1 ? "message" : "messages"}`;
+  if (status === null || status.count === 0) {
+    return t("chat.queue.title");
+  }
+  return translate(
+    "chat.process.showQueued",
+    { count: status.count, plus: status.plus },
+    status.count,
+  );
 });
 const queueButtonText = computed(() => {
   const status = turnStatus.value;
   if (status === null || status.count === 0) return "";
-  return `· ${status.count}${status.truncated ? "+" : ""} queued`;
+  return translate(
+    "chat.process.queuedText",
+    { count: status.count, plus: status.plus },
+    status.count,
+  );
 });
 const hasProcess = computed(() => props.processState !== undefined && props.processState !== null);
 const processStarting = computed(
@@ -131,13 +147,13 @@ const processPillSpec = computed(() => {
   return processPill("starting", props.processPhase ?? null, errorCode, null);
 });
 const processErrorTitle = computed(() =>
-  props.processError?.code === "oom_killed" ? "Agent ran out of memory" : "Agent failed to start",
+  props.processError?.code === "oom_killed"
+    ? t("chat.process.failedTitleOom")
+    : t("chat.process.failedTitle"),
 );
 const processErrorText = computed(() => {
   const message = props.processError?.message?.trim();
-  return message !== undefined && message.length > 0
-    ? message
-    : "The agent failed to start. No error details were recorded.";
+  return message !== undefined && message.length > 0 ? message : t("chat.process.failedBody");
 });
 const processErrorAt = computed(() => props.processError?.at ?? null);
 const processRetryDisabled = computed(
@@ -1174,7 +1190,7 @@ defineExpose({
 <template>
   <section
     class="chat-thread chat-thread--spa"
-    aria-label="Conversation"
+    :aria-label="t('chat.process.conversation')"
     data-chat-thread
     :data-chat-loaded-count="loadedCount"
     :data-chat-item-count="items.length"
@@ -1224,11 +1240,15 @@ defineExpose({
               @click="emit('load-earlier')"
             >
               <span v-if="loadingEarlier" class="spinner" aria-hidden="true" />
-              {{ loadingEarlier ? "Loading earlier messages…" : "Load earlier messages" }}
+              {{
+                loadingEarlier
+                  ? t("chat.process.loadEarlierLoading")
+                  : t("chat.process.loadEarlier")
+              }}
             </button>
           </div>
           <p v-else-if="items.length > 0" class="hint chat-history-start" data-chat-history-start>
-            Start of conversation
+            {{ t("chat.process.startOfConversation") }}
           </p>
 
           <p v-if="error !== null" class="form-error" role="alert">{{ error }}</p>
@@ -1242,13 +1262,10 @@ defineExpose({
             <span class="status" :data-state="processPillSpec.dataState">
               <AppIcon :name="processPillSpec.icon" />{{ processPillSpec.label }}
             </span>
-            <h3 class="chat-stopped__title">Starting agent…</h3>
-            <p class="chat-stopped__body">
-              The agent is starting. This panel updates automatically and the conversation is
-              preserved.
-            </p>
+            <h3 class="chat-stopped__title">{{ t("chat.process.startingTitle") }}</h3>
+            <p class="chat-stopped__body">{{ t("chat.process.startingBody") }}</p>
             <p v-if="processElapsedText.length > 0" class="caption mono" data-chat-process-elapsed>
-              {{ processElapsedText }} elapsed
+              {{ t("chat.process.elapsed", { elapsed: processElapsedText }) }}
             </p>
           </div>
           <div
@@ -1261,13 +1278,10 @@ defineExpose({
             <span class="status" :data-state="processPillSpec.dataState">
               <AppIcon :name="processPillSpec.icon" />{{ processPillSpec.label }}
             </span>
-            <h3 class="chat-stopped__title">Stopping agent…</h3>
-            <p class="chat-stopped__body">
-              The agent is shutting down. The conversation stays preserved and will reopen when the
-              process is available again.
-            </p>
+            <h3 class="chat-stopped__title">{{ t("chat.process.stoppedTitle") }}</h3>
+            <p class="chat-stopped__body">{{ t("chat.process.stoppedBody") }}</p>
             <p v-if="processElapsedText.length > 0" class="caption mono" data-chat-process-elapsed>
-              {{ processElapsedText }} elapsed
+              {{ t("chat.process.elapsed", { elapsed: processElapsedText }) }}
             </p>
           </div>
           <div
@@ -1299,7 +1313,7 @@ defineExpose({
                   :disabled="processRetryDisabled"
                   @click="emit('start')"
                 >
-                  <AppIcon name="refresh" />Retry
+                  <AppIcon name="refresh" />{{ t("chat.process.retry") }}
                 </button>
                 <a
                   v-if="processHistoryHref !== undefined"
@@ -1307,17 +1321,14 @@ defineExpose({
                   :href="processHistoryHref"
                   data-chat-process-history
                 >
-                  Process history
+                  {{ t("chat.process.processHistory") }}
                 </a>
               </div>
             </div>
           </div>
           <div v-else-if="stoppedPanel" class="empty-state" data-chat-stopped>
-            <h3 class="empty-state__title">Agent is not running</h3>
-            <p class="empty-state__body">
-              The conversation is preserved. Start the agent to read live updates; nothing starts
-              automatically.
-            </p>
+            <h3 class="empty-state__title">{{ t("chat.process.notRunningTitle") }}</h3>
+            <p class="empty-state__body">{{ t("chat.process.notRunningBody") }}</p>
             <div class="chat-stopped__actions">
               <button
                 class="btn btn-primary btn-sm"
@@ -1326,13 +1337,15 @@ defineExpose({
                 :disabled="processRetryDisabled"
                 @click="emit('start')"
               >
-                <AppIcon name="refresh" />{{ startingAgent === true ? "Starting…" : "Start agent" }}
+                <AppIcon name="refresh" />
+                {{
+                  startingAgent === true ? t("chat.process.starting") : t("chat.process.startAgent")
+                }}
               </button>
             </div>
           </div>
           <p v-else-if="empty" class="chat-empty" data-chat-empty>
-            Send the first message to start the agent. Its reply appears here, with tool calls in
-            place.
+            {{ t("chat.process.empty") }}
           </p>
 
           <div
@@ -1403,12 +1416,14 @@ defineExpose({
         data-chat-new-messages
         @click="onNewMessages"
       >
-        New messages ({{ unseen }})
+        {{ t("chat.process.newMessages", { count: unseen }) }}
       </button>
       <div v-if="loading" class="chat-loading" role="status" aria-live="polite" data-chat-loading>
         <span class="chat-loading__plate">
           <span class="spinner" aria-hidden="true" />
-          <span>{{ items.length > 0 ? "Refreshing conversation…" : "Loading conversation…" }}</span>
+          <span>{{
+            items.length > 0 ? t("chat.process.refreshing") : t("chat.process.loading")
+          }}</span>
         </span>
         <span
           v-if="items.length === 0"

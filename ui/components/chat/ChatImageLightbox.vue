@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Full-size chat image viewer using the native modal dialog primitive. */
 import { nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { safeAttachmentUrl } from "../../../assets/chat-core.js";
 import AppIcon from "../AppIcon.vue";
 
@@ -12,6 +13,7 @@ interface LightboxImage {
 }
 
 const props = defineProps<{ image: LightboxImage | null }>();
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{ close: [] }>();
 
 const dialog = ref<HTMLDialogElement | null>(null);
@@ -62,7 +64,7 @@ function close(): void {
           ref="closeButton"
           class="btn btn-ghost btn-icon lightbox__close"
           type="button"
-          aria-label="Close image"
+          :aria-label="t('chat.attachments.closeImage')"
           data-chat-lightbox-close
           @click="close"
         >
@@ -79,7 +81,7 @@ function close(): void {
           :download="image.name"
           data-chat-lightbox-download
         >
-          <AppIcon name="download" />Download
+          <AppIcon name="download" />{{ t("chat.attachments.download") }}
         </a>
       </div>
     </div>

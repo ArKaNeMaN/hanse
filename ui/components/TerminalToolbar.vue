@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
 import type { RuntimeState } from "../status.js";
 import { runtimePill } from "../status.js";
 import { TERMINAL_STATUS, type TerminalStatusKind } from "../terminal/socket.js";
@@ -20,6 +21,7 @@ defineEmits<{
   close: [];
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const runtime = computed(() => runtimePill(props.runtime));
 const status = computed(() => TERMINAL_STATUS[props.status]);
 </script>
@@ -48,32 +50,35 @@ const status = computed(() => TERMINAL_STATUS[props.status]);
         class="btn btn-ghost btn-sm"
         type="button"
         id="terminal-copy"
-        aria-label="Copy selection"
-        :title="copyEnabled ? 'Copy selection' : 'Select terminal text to copy'"
+        :aria-label="t('terminal.toolbar.copySelection')"
+        :title="
+          copyEnabled ? t('terminal.toolbar.copySelection') : t('terminal.toolbar.copyUnavailable')
+        "
         :disabled="!copyEnabled"
         @click="$emit('copy')"
       >
-        <AppIcon name="copy" /><span class="btn__label">Copy</span>
+        <AppIcon name="copy" /><span class="btn__label">{{ t("terminal.toolbar.copy") }}</span>
       </button>
       <button
         class="btn btn-secondary btn-sm"
         type="button"
         id="terminal-reconnect"
-        aria-label="Reconnect terminal"
-        title="Reconnect terminal"
+        :aria-label="t('terminal.toolbar.reconnectAria')"
+        :title="t('terminal.toolbar.reconnectAria')"
         @click="$emit('reconnect')"
       >
-        <AppIcon name="refresh" /><span class="btn__label">Reconnect</span>
+        <AppIcon name="refresh" />
+        <span class="btn__label">{{ t("terminal.toolbar.reconnect") }}</span>
       </button>
       <button
         class="btn btn-ghost btn-sm"
         type="button"
         id="terminal-close"
-        aria-label="Close terminal"
-        title="Close terminal"
+        :aria-label="t('terminal.toolbar.closeAria')"
+        :title="t('terminal.toolbar.closeAria')"
         @click="$emit('close')"
       >
-        <AppIcon name="x" /><span class="btn__label">Close</span>
+        <AppIcon name="x" /><span class="btn__label">{{ t("terminal.toolbar.close") }}</span>
       </button>
     </div>
   </div>

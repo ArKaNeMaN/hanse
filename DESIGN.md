@@ -175,17 +175,32 @@ and ceiling.
 
 ### 3.1 Families
 
-System stacks only. No external font or CDN request.
+No external font or CDN request. Current system stacks are the defaults. An optional self-hosted
+Fira Code variable font (SIL OFL-1.1, vendored under `assets/vendor/firacode/5.3.1/`, no network
+request to a third party) is available only for code surfaces when selected in Interface settings.
 
 | Token | Stack | Job |
 |---|---|---|
 | `--font-display` | `"Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, "DejaVu Serif", Georgia, serif` | Brand, page titles, dialog titles, empty-state headlines |
 | `--font-sans` | `Ubuntu, "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif` | All UI, body, labels, buttons |
-| `--font-mono` | `"Ubuntu Mono", "SFMono-Regular", "Cascadia Mono", "DejaVu Sans Mono", ui-monospace, monospace` | ids, paths, timestamps, counts, code, tool output |
+| `--font-mono` | `"Ubuntu Mono", "SFMono-Regular", "Cascadia Mono", "DejaVu Sans Mono", ui-monospace, monospace` | ids, paths, timestamps, counts, badges and metadata |
+| `--font-code` | `var(--font-mono)` by default; `"Fira Code Variable", "Fira Code", var(--font-mono)` when selected | code blocks, inline code, tool/diff output, logs, skill source/preview code, command previews, terminal family |
 
 Three families are justified by distinct jobs: serif for the ledger identity, sans for human reading
 and controls, mono for machine-owned data. Serif is never used for body copy, buttons, or controls.
 Mono is never used for prose.
+
+### 3.1a Font and ligature preferences
+
+Global Interface preferences set `html[data-ui-font]`, `html[data-code-font]`, and
+`html[data-code-ligatures]` before first paint; there is no localStorage font source of truth.
+`current` leaves the existing system stacks untouched. `system-ui` swaps `--font-sans` to
+`system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`. `fira-code`
+swaps `--font-code` to the self-hosted variable font (`font-display: optional` avoids a late swap);
+ligatures are opt-in with `data-code-ligatures="on"` only for Fira Code (default `off` sets
+`font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0` on code surfaces).
+Terminal (xterm) uses the selected code font family; xterm does not guarantee OpenType ligature
+drawing, so ligature behavior is guaranteed for HTML code surfaces.
 
 ### 3.2 Scale
 
@@ -1329,8 +1344,8 @@ Enter submits the non-destructive default, dialog focus returns to its trigger.
 
 | Item | Location | Why accepted | Owner / Exit |
 |---|---|---|---|
-| 3 font families (serif + sans + mono) | Global | Functional split: identity, UI, machine data. No webfonts allowed; system stacks vary by OS. | Design lead; revisit only if system stacks render poorly on the owner's LAN clients. |
-| System font rendering varies by OS | Global | Offline/LAN constraint forbids webfonts; Ubuntu/Palatino/DejaVu are the practical stacks. | Accepted for pre-alpha. |
+| 3 default font families (serif + sans + mono) plus optional self-hosted Fira Code | Global | No external/CDN webfonts; local Fira Code is an opt-in code-surface exception. System stacks remain defaults and vary by OS. | Design lead; revisit only if system stacks render poorly on the owner's LAN clients. |
+| System font rendering varies by OS | Global | Offline/LAN constraint forbids external webfonts; Ubuntu/Palatino/DejaVu are the practical stacks. Optional self-hosted Fira Code (OFL-1.1) is available for code when selected. | Accepted for pre-alpha. |
 | Chat session/context drawers do not trap focus | `ui/pages/ChatPage.vue` | Secondary panes stay reachable by Tab and close with Escape, scrim click, or an explicit close button; focus returns to the opener. Native dialogs elsewhere use trapped focus. | Revisit only if the drawers become destructive or modal. |
 | Embedded IDE is not themed | `/ide/` | Third-party code-server surface; hanse must not restyle it. | Permanently out of scope; compatibility checked by eye. |
 | Legacy compatibility classes remain | `src/http/styles.css` | The daisyUI-era product pages have been replaced; the aliases remain as a low-risk compatibility shim for old cached markup and are no longer used by new pages. daisyUI is not imported. | Remove in a dedicated cleanup with visual regression. |
@@ -1338,7 +1353,7 @@ Enter submits the non-destructive default, dialog focus returns to its trigger.
 | Chat markdown is a deliberate safe subset | `ui/components/chat/MarkdownBlock.vue` | Tables are rendered; author Markdown images, embeds, and raw HTML are not. Mermaid is the one inert-image exception: it renders inside the hidden sandboxed frame and the parent only creates a `data:image/svg+xml` `<img>`. Never switch the parent to innerHTML. | Extend the DOM renderer; keep the frame sandbox/CSP boundary. |
 | Chat session/message timestamps depend on opencode shapes | `ui/chat/*` | Relative/absolute times are derived from `session.time`, `session.updatedAt`, and `info.time.created` when present; missing times are omitted rather than fabricated. | Revisit if opencode changes its response schema. |
 | Showcase inline JS is excluded from Biome | `docs/design/showcase.html` | Static documentation harness with inline ES5 toggles, not product code. Product TypeScript and the capture script remain fully linted. | Remove the exclusion if the harness gains a build step. |
-| System display serif varies by OS | Global | DejaVu Serif on this Linux host; Iowan/Palatino/Georgia on macOS/Windows. No webfonts are permitted. | Accepted; the stack is documented and tested on the host. |
+| System display serif varies by OS | Global | DejaVu Serif on this Linux host; Iowan/Palatino/Georgia on macOS/Windows. No external webfonts are permitted; optional self-hosted Fira Code is code-only. | Accepted; the stack is documented and tested on the host. |
 | Theme control is two-state in the product shell | `ui/stores/theme.ts` | Dark is the default; `data-theme` toggles light/dark and persists in `localStorage["hanse-theme"]`. A system-follow third state is not implemented. | Add only if the owner asks for system-follow. |
 | Terminal reconnect starts a new shell | `ui/terminal/socket.ts` | PTYs are ephemeral Docker execs; there is no persistent multiplexer. | Add only as a separate feature. |
 | No terminal search or web-links addon | `assets/vendor/xterm/` | The base terminal is complete without them; adding them needs a new vendored bundle and licence/checksum review. | Add only with a separate allowlist review. |

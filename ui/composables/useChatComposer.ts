@@ -65,6 +65,7 @@ import {
   sessionsUrl,
 } from "../chat/send.js";
 import { useChatTurnStore } from "../chat/turn-state.js";
+import { translate } from "../i18n/index.js";
 import { useChatComposerStore } from "../stores/chat-composer.js";
 import { useChatFeedStore } from "../stores/chat-feed.js";
 
@@ -472,7 +473,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
         const failure = new Error(
           typeof body.error === "string" && body.error.length > 0
             ? body.error
-            : `Upload failed (${xhr.status}).`,
+            : translate("chat.composer.uploadFailedStatus", { status: xhr.status }),
         ) as Error & { status?: number; code?: string };
         failure.status = xhr.status;
         if (typeof body.code === "string") failure.code = body.code;
@@ -480,11 +481,11 @@ export function useChatComposer(options: UseChatComposerOptions) {
       });
       xhr.addEventListener("error", () => {
         xhrByKey.delete(key);
-        reject(new Error("Upload failed."));
+        reject(new Error(translate("chat.composer.uploadFailed")));
       });
       xhr.addEventListener("abort", () => {
         xhrByKey.delete(key);
-        reject(new Error("Upload cancelled."));
+        reject(new Error(translate("chat.composer.uploadCancelled")));
       });
       xhr.send(file);
     });
@@ -500,10 +501,13 @@ export function useChatComposer(options: UseChatComposerOptions) {
       let session = options.sessionID.value;
       if (session === null) {
         session = await createSession({
-          title: store.draft.trim().length === 0 ? "Attachment" : undefined,
+          title:
+            store.draft.trim().length === 0
+              ? translate("chat.composer.attachmentLabel")
+              : undefined,
           preserveAttachments: true,
         });
-        if (session === null) throw new Error("Session could not be created.");
+        if (session === null) throw new Error(translate("chat.composer.sessionCreate"));
       }
       if (!store.attachments.some((candidate) => candidate.key === key)) return;
       store.updateAttachment(key, { sessionID: session });
@@ -512,7 +516,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       const body =
         typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
       const view = normalizeAttachment(body.attachment);
-      if (view === null) throw new Error("The upload response was invalid.");
+      if (view === null) throw new Error(translate("chat.composer.uploadResponseInvalid"));
       const quota =
         typeof body.quota === "object" && body.quota !== null
           ? (body.quota as { percent?: unknown })
@@ -566,14 +570,14 @@ export function useChatComposer(options: UseChatComposerOptions) {
     const accepted: File[] = [];
     for (const file of selected) {
       if (file.size > MAX_ATTACHMENT_BYTES) {
-        options.onToast?.(`${file.name} is larger than 100 MB.`, "error");
+        options.onToast?.(translate("chat.composer.uploadTooLarge", { name: file.name }), "error");
         continue;
       }
       accepted.push(file);
     }
     if (accepted.length === 0) return;
     if (store.attachments.length + accepted.length > MAX_ATTACHMENTS) {
-      store.setError(`Attach at most ${MAX_ATTACHMENTS} files per message.`);
+      store.setError(translate("chat.composer.attachAtMost", { max: MAX_ATTACHMENTS }));
       return;
     }
     const chips = accepted.map((file) => {
@@ -654,7 +658,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       const body =
         typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
       const view = normalizeAttachment(body.attachment ?? data);
-      if (view === null) throw new Error("The attachment response was invalid.");
+      if (view === null) throw new Error(translate("chat.composer.attachmentResponseInvalid"));
       store.updateAttachment(key, {
         ...view,
         key,
@@ -864,15 +868,17 @@ export function useChatComposer(options: UseChatComposerOptions) {
       return false;
     }
     if (chatTextTooLarge(text)) {
-      store.setError(`This message is too large (maximum ${MAX_CHAT_TEXT_BYTES / 1024} KiB).`);
+      store.setError(
+        translate("chat.composer.messageTooLarge", { kib: MAX_CHAT_TEXT_BYTES / 1024 }),
+      );
       return false;
     }
     if (attachmentsBusy.value) {
-      store.setError("Wait for the attachments to finish uploading.");
+      store.setError(translate("chat.composer.attachmentsBusy"));
       return false;
     }
     if (attachmentsFailed.value) {
-      store.setError("Retry or remove failed attachments before sending.");
+      store.setError(translate("chat.composer.attachmentsFailed"));
       return false;
     }
     const sentViews = sentChips
@@ -943,7 +949,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       }
       const serverID = parseAcceptedMessageID(response);
       if (serverID === null) {
-        const unknown = new TypeError("Delivery unknown; checking…");
+        const unknown = new TypeError(translate("chat.composer.deliveryUnknownChecking"));
         throw unknown;
       }
       store.setServerID(serverID);
@@ -1034,7 +1040,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       return;
     }
     store.exposeRecovery(true);
-    store.setError("Delivery is still unknown. Retry after the agent reconnects.");
+    store.setError(translate("chat.composer.deliveryStillUnknown"));
   }
 
   function removeUnknown(): void {
@@ -1075,13 +1081,13 @@ export function useChatComposer(options: UseChatComposerOptions) {
       );
       if (result !== null && typeof result === "object" && result.rechecking === true) {
         schedulePendingPoll(session);
-        options.onToast?.("Checking delivery again.", "success");
+        options.onToast?.(translate("chat.composer.checkingDelivery"), "success");
         return;
       }
       options.onToast?.(
         result !== null && typeof result === "object" && result.confirmed === true
-          ? "The original message was delivered."
-          : "Message retried.",
+          ? translate("chat.composer.originalDelivered")
+          : translate("chat.composer.messageRetried"),
         "success",
       );
       await options.refreshMessages(session);
@@ -1108,7 +1114,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       );
       store.removePending(entry.id);
       if (settings.silent !== true) {
-        options.onToast?.("Pending message dismissed.", "success");
+        options.onToast?.(translate("chat.composer.pendingDismissed"), "success");
       }
       await loadDraft(session, { applyText: false });
     } catch (caught) {
@@ -1122,7 +1128,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
   async function restorePending(entry: PendingSendView): Promise<void> {
     handleInput(entry.text);
     await dismissPending(entry, { silent: true });
-    options.onToast?.("Failed message restored to the composer.", "success");
+    options.onToast?.(translate("chat.composer.failedRestored"), "success");
   }
 
   function settleAbort(session: string): void {
@@ -1150,7 +1156,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       }
       if (abortSettleTicks >= ABORT_SETTLE_MAX_TICKS) {
         settleAbort(session);
-        store.setError("Stopped; status is reconciling.");
+        store.setError(translate("chat.composer.stoppedReconciling"));
       }
     }, ABORT_SETTLE_INTERVAL_MS);
   }
@@ -1192,7 +1198,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       }
       store.setAbortPending(false);
       suppressAbortUntil.delete(session);
-      store.setError("The turn was already idle.");
+      store.setError(translate("chat.composer.alreadyIdle"));
     } catch (caught) {
       if (seq !== actionSeq) {
         return;
@@ -1202,7 +1208,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       store.setError(
         caught instanceof Error && caught.message.trim().length > 0
           ? caught.message
-          : "Could not stop the turn.",
+          : translate("chat.composer.couldNotStop"),
       );
     }
   }

@@ -5,7 +5,14 @@ import http, {
 } from "node:http";
 import net from "node:net";
 import type { Duplex } from "node:stream";
+import { escapeHtml, t as serverT } from "../i18n/server.js";
 import type { PreviewRecord } from "../preview/types.js";
+import {
+  DEFAULT_UI_LOCALE,
+  localeDir,
+  normalizeUiLocale,
+  type UiLocale,
+} from "../shared/i18n/locale.js";
 import type { HttpDeps } from "./handler.js";
 
 export interface PreviewTarget {
@@ -144,13 +151,46 @@ export function filterPreviewResponseHeaders(
   return filtered;
 }
 
-function standalonePage(title: string, body: string, action = ""): string {
+export type PreviewLocaleInput =
+  | UiLocale
+  | { readonly locale?: UiLocale; readonly fallbackLocale?: UiLocale };
+
+function resolvePreviewLocale(input?: PreviewLocaleInput): {
+  locale: UiLocale;
+  fallbackLocale: UiLocale;
+} {
+  if (typeof input === "string") {
+    return {
+      locale: normalizeUiLocale(input, DEFAULT_UI_LOCALE),
+      fallbackLocale: DEFAULT_UI_LOCALE,
+    };
+  }
+  return {
+    locale: normalizeUiLocale(input?.locale, DEFAULT_UI_LOCALE),
+    fallbackLocale: normalizeUiLocale(input?.fallbackLocale, DEFAULT_UI_LOCALE),
+  };
+}
+
+function escapeText(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+function standalonePage(options: {
+  readonly title: string;
+  readonly body: string;
+  readonly action?: { readonly href: string; readonly label: string };
+  readonly locale: UiLocale;
+}): string {
+  const action =
+    options.action === undefined
+      ? ""
+      : `<p><a href="${escapeHtml(options.action.href)}">${escapeText(options.action.label)}</a></p>`;
   return `<!doctype html>
-<html lang="en">
+<html lang="${options.locale}" dir="${localeDir(options.locale)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title>
+<title>${escapeText(options.title)}</title>
 <style>
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e6e8eb; font-family: system-ui, -apple-system, sans-serif; }
 main { max-width: 32rem; padding: 2rem; }
@@ -161,8 +201,8 @@ a { color: #8ab4f8; }
 </head>
 <body>
 <main>
-<h1>${title}</h1>
-<p>${body}</p>
+<h1>${escapeText(options.title)}</h1>
+<p>${escapeText(options.body)}</p>
 ${action}
 </main>
 </body>
@@ -171,20 +211,26 @@ ${action}
 }
 
 /** Minimal standalone 404 page for an unknown, expired, or mismatched preview. */
-export function previewNotFoundPage(): string {
-  return standalonePage(
-    "Preview not found",
-    "This preview has expired or was closed. Open it again from the agent's message.",
-  );
+export function previewNotFoundPage(input?: PreviewLocaleInput): string {
+  const { locale, fallbackLocale } = resolvePreviewLocale(input);
+  const tr = (key: string): string => serverT(locale, key, undefined, undefined, fallbackLocale);
+  return standalonePage({
+    title: tr("static.previewNotFound"),
+    body: tr("static.previewNotFoundMessage"),
+    locale,
+  });
 }
 
 /** Minimal standalone 502 page for a preview whose dev server is not answering. */
-export function previewUnavailablePage(): string {
-  return standalonePage(
-    "Preview unavailable",
-    "The dev server is not responding. Start it in the agent, then reload.",
-    '<p><a href="">Reload</a></p>',
-  );
+export function previewUnavailablePage(input?: PreviewLocaleInput): string {
+  const { locale, fallbackLocale } = resolvePreviewLocale(input);
+  const tr = (key: string): string => serverT(locale, key, undefined, undefined, fallbackLocale);
+  return standalonePage({
+    title: tr("static.previewUnavailable"),
+    body: tr("static.previewUnavailableMessage"),
+    action: { href: "", label: tr("static.previewReload") },
+    locale,
+  });
 }
 
 /** Reject a WebSocket upgrade with a bare status line and close the client socket. */
@@ -219,9 +265,11 @@ export function proxyPreviewHttp(
   response: ServerResponse,
   preview: PreviewRecord,
   resolveTarget?: (preview: PreviewRecord) => PreviewTarget,
+  localeInput?: PreviewLocaleInput,
 ): void {
   const target = resolvePreviewTarget(preview, resolveTarget);
   const basePath = basePathFor(preview);
+  const previewLocale = resolvePreviewLocale(localeInput);
 
   const upstream = http.request(
     {
@@ -248,8 +296,11 @@ export function proxyPreviewHttp(
   upstream.on("upgrade", (_upstreamResponse, upstreamSocket) => {
     upstreamSocket.destroy();
     if (!response.headersSent) {
-      response.writeHead(502, { "content-type": "text/html; charset=utf-8" });
-      response.end(previewUnavailablePage());
+      response.writeHead(502, {
+        "content-type": "text/html; charset=utf-8",
+        "content-language": previewLocale.locale,
+      });
+      response.end(previewUnavailablePage(previewLocale));
       return;
     }
     if (!response.writableEnded && !response.destroyed) {
@@ -259,8 +310,11 @@ export function proxyPreviewHttp(
 
   upstream.on("error", () => {
     if (!response.headersSent) {
-      response.writeHead(502, { "content-type": "text/html; charset=utf-8" });
-      response.end(previewUnavailablePage());
+      response.writeHead(502, {
+        "content-type": "text/html; charset=utf-8",
+        "content-language": previewLocale.locale,
+      });
+      response.end(previewUnavailablePage(previewLocale));
       return;
     }
     if (!response.writableEnded && !response.destroyed) {

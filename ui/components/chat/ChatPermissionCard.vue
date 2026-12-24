@@ -4,6 +4,7 @@
  * an explicit confirmation step so a click cannot silently widen the grant.
  */
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import type { NormalizedPermissionRequest } from "../../../src/opencode/prompts.js";
 import { permissionRisk, permissionRiskLabel, permissionTitle } from "../../chat/prompt-utils.js";
 import AppIcon from "../AppIcon.vue";
@@ -16,6 +17,7 @@ const props = defineProps<{
   queueCount?: number;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
   once: [];
   always: [];
@@ -70,16 +72,15 @@ function cancelConfirm(): void {
   >
     <header class="prompt-dock__head">
       <div class="prompt-dock__identity">
-        <span class="overline" :id="`permission-title-${request.key}`" tabindex="-1"
-          >Permission</span
-        >
+        <span class="overline" :id="`permission-title-${request.key}`" tabindex="-1">{{
+          t("chat.prompt.permission")
+        }}</span>
         <span class="risk-chip" :data-risk="risk" data-permission-risk>
           <AppIcon :name="risk === 'high' ? 'alert-triangle' : 'alert-circle'" />
           <span>{{ permissionRiskLabel(risk) }}</span>
         </span>
         <span v-if="queueCount !== undefined && queueCount > 0" class="prompt-dock__queue-count">
-          {{ queueCount }}
-          more waiting
+          {{ t("chat.prompt.moreWaiting", { count: queueCount }) }}
         </span>
       </div>
     </header>
@@ -88,14 +89,14 @@ function cancelConfirm(): void {
       <h3 class="prompt-dock__title">{{ title }}</h3>
       <div class="prompt-scope">
         <div class="prompt-scope__row">
-          <span class="prompt-scope__label">This request:</span>
+          <span class="prompt-scope__label">{{ t("chat.prompt.thisRequest") }}</span>
           <ul v-if="request.patterns.length > 0" class="prompt-scope__list">
             <li v-for="pattern in request.patterns" :key="pattern" class="mono">{{ pattern }}</li>
           </ul>
-          <span v-else class="caption">This request only.</span>
+          <span v-else class="caption">{{ t("chat.prompt.thisRequestOnly") }}</span>
         </div>
         <div v-if="canAlways" class="prompt-scope__row">
-          <span class="prompt-scope__label">Always grants:</span>
+          <span class="prompt-scope__label">{{ t("chat.prompt.alwaysGrants") }}</span>
           <ul class="prompt-scope__list">
             <li v-for="pattern in request.always" :key="pattern" class="mono">{{ pattern }}</li>
           </ul>
@@ -103,8 +104,8 @@ function cancelConfirm(): void {
         <p class="prompt-scope__note">
           {{
             request.source === "v2"
-              ? "Saved for this project until revoked."
-              : "For this app instance until restart."
+              ? t("chat.prompt.savedForProject")
+              : t("chat.prompt.appInstanceUntilRestart")
           }}
         </p>
         <button
@@ -114,7 +115,7 @@ function cancelConfirm(): void {
           data-permission-open-saved
           @click="emit('open-saved')"
         >
-          Saved permissions
+          {{ t("chat.prompt.savedPermissions") }}
         </button>
       </div>
 
@@ -122,32 +123,34 @@ function cancelConfirm(): void {
         <p class="prompt-confirm__text">
           {{
             request.source === "v2"
-              ? "Always allow is saved for this project until revoked."
-              : "Always allow applies to this app instance until it restarts."
+              ? t("chat.prompt.alwaysAllowSaved")
+              : t("chat.prompt.alwaysAllowApp")
           }}
         </p>
-        <p class="caption">This grants:</p>
+        <p class="caption">{{ t("chat.prompt.thisGrants") }}</p>
         <ul class="prompt-scope__list">
           <li v-for="pattern in request.always" :key="pattern" class="mono">{{ pattern }}</li>
         </ul>
         <div class="cluster">
-          <button class="btn btn-ghost btn-sm" type="button" @click="cancelConfirm">Cancel</button>
+          <button class="btn btn-ghost btn-sm" type="button" @click="cancelConfirm">
+            {{ t("chat.prompt.cancel") }}
+          </button>
           <button
             class="btn btn-primary btn-sm"
             type="button"
             data-permission-confirm-always
             @click="requestAlways"
           >
-            Always allow
+            {{ t("chat.prompt.alwaysAllow") }}
           </button>
         </div>
       </div>
       <div v-else-if="confirm === 'deny'" class="prompt-confirm">
-        <p class="prompt-confirm__text">Deny this request?</p>
-        <p class="caption">
-          Denying also rejects other pending permission requests in this session.
-        </p>
-        <label class="label" :for="`permission-feedback-${request.key}`">Feedback (optional)</label>
+        <p class="prompt-confirm__text">{{ t("chat.prompt.denyTitle") }}</p>
+        <p class="caption">{{ t("chat.prompt.denyNote") }}</p>
+        <label class="label" :for="`permission-feedback-${request.key}`">{{
+          t("chat.prompt.feedbackLabel")
+        }}</label>
         <textarea
           :id="`permission-feedback-${request.key}`"
           v-model="feedback"
@@ -156,14 +159,16 @@ function cancelConfirm(): void {
           maxlength="4000"
         />
         <div class="cluster">
-          <button class="btn btn-ghost btn-sm" type="button" @click="cancelConfirm">Cancel</button>
+          <button class="btn btn-ghost btn-sm" type="button" @click="cancelConfirm">
+            {{ t("chat.prompt.cancel") }}
+          </button>
           <button
             class="btn btn-danger btn-sm"
             type="button"
             data-permission-confirm-deny
             @click="requestDeny"
           >
-            Deny request
+            {{ t("chat.prompt.denyRequest") }}
           </button>
         </div>
       </div>
@@ -182,7 +187,7 @@ function cancelConfirm(): void {
           :disabled="busy"
           @click="requestDeny"
         >
-          Deny
+          {{ t("chat.prompt.deny") }}
         </button>
       </div>
       <div class="cluster">
@@ -194,7 +199,7 @@ function cancelConfirm(): void {
           :disabled="busy"
           @click="requestAlways"
         >
-          Always allow
+          {{ t("chat.prompt.alwaysAllow") }}
         </button>
         <button
           class="btn btn-primary btn-sm"
@@ -204,7 +209,13 @@ function cancelConfirm(): void {
           :aria-busy="busy"
           @click="requestOnce"
         >
-          {{ busy ? "Sending reply…" : error !== undefined ? "Try again" : "Allow once" }}
+          {{
+            busy
+              ? t("chat.prompt.sendingReply")
+              : error !== undefined
+                ? t("chat.prompt.tryAgain")
+                : t("chat.prompt.allowOnce")
+          }}
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiQuery } from "../api.js";
 import { absoluteTime, timeAgo } from "../format.js";
 import type {
@@ -19,6 +20,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ close: [] }>();
+const { t } = useI18n({ useScope: "global" });
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const previewKey = ref<string | null>(null);
@@ -58,7 +60,7 @@ const failure = computed(() => {
   const error = detail.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load the external skill.";
+    : t("skills.ui.external.loadError");
 });
 const unavailable = computed(
   () =>
@@ -70,12 +72,12 @@ const unavailable = computed(
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) {
-    return `${bytes} B`;
+    return `${bytes} ${t("settings.units.byte")}`;
   }
   if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / 1024).toFixed(1)} ${t("settings.units.kb")}`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} ${t("settings.units.mb")}`;
 }
 
 function skillBytes(value: SnapshotSkill): number {
@@ -83,7 +85,7 @@ function skillBytes(value: SnapshotSkill): number {
 }
 
 function when(iso: string | null): string {
-  return iso === null ? "Unknown" : timeAgo(iso);
+  return iso === null ? t("skills.ui.unknown") : timeAgo(iso);
 }
 
 function whenTitle(iso: string | null): string | undefined {
@@ -139,7 +141,7 @@ async function toggleFile(value: SnapshotSkill, path: string): Promise<void> {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not load the file.";
+        : t("skills.ui.fileLoadError");
     previews.value = { ...previews.value, [key]: { loading: false, error: message, data: null } };
   }
 }
@@ -195,12 +197,12 @@ function close(): void {
     <div class="dialog__frame source-drawer__frame">
       <header class="source-drawer__head">
         <div class="source-drawer__identity">
-          <p class="source-drawer__overline">External skill</p>
+          <p class="source-drawer__overline">{{ t("skills.ui.externalSkill") }}</p>
           <h2 class="dialog__title" id="external-skill-drawer-title">
-            {{ row?.name ?? "External skill" }}
+            {{ row?.name ?? t("skills.ui.externalSkill") }}
           </h2>
           <p class="dialog__meta mono">
-            <span class="badge"><AppIcon name="lock" />Read-only</span>
+            <span class="badge"><AppIcon name="lock" />{{ t("skills.ui.readOnly") }}</span>
             <span v-if="origin !== null"
               >{{ origin.sourceName }}
               · {{ origin.revision.slice(0, 7) }}</span
@@ -210,7 +212,7 @@ function close(): void {
         <button
           class="btn btn-ghost btn-icon"
           type="button"
-          aria-label="Close external skill details"
+          :aria-label="t('skills.ui.external.closeAria')"
           @click="close"
         >
           <AppIcon name="x" />
@@ -218,53 +220,50 @@ function close(): void {
       </header>
 
       <div class="source-drawer__body">
-        <p v-if="loading" class="hint" role="status" aria-live="polite">Loading skill…</p>
+        <p v-if="loading" class="hint" role="status" aria-live="polite">
+          {{ t("skills.ui.loadingSkill") }}
+        </p>
 
         <div v-else-if="unavailable" class="empty-state" role="status">
           <div class="empty-state__icon"><AppIcon name="alert-triangle" /></div>
-          <h3 class="empty-state__title">This skill is no longer in the active snapshot</h3>
+          <h3 class="empty-state__title">{{ t("skills.ui.external.unavailableTitle") }}</h3>
           <p class="empty-state__body">
-            {{
-              failed
-                ? failure
-                : "The source was disabled, synced, or no longer provides this skill."
-            }}
+            {{ failed ? failure : t("skills.ui.external.unavailableBody") }}
           </p>
           <SmartLink class="btn btn-secondary btn-sm" to="/settings#settings-sources">
-            Manage source
+            {{ t("skills.ui.external.manageSource") }}
           </SmartLink>
         </div>
 
         <template v-else-if="skill !== null && row !== null && origin !== null">
           <p class="source-drawer__banner">
             <AppIcon name="lock" />
-            This skill is provided by {{ origin.sourceName }}. Editing is disabled; manage the
-            source in Settings.
+            {{ t("skills.ui.external.providedBy", { source: origin.sourceName }) }}
           </p>
 
           <dl class="skill-source-summary">
             <div class="skill-source-summary__row">
-              <dt>Description</dt>
+              <dt>{{ t("skills.ui.description") }}</dt>
               <dd>{{ skill.description }}</dd>
             </div>
             <div class="skill-source-summary__row">
-              <dt>Source</dt>
+              <dt>{{ t("skills.ui.source") }}</dt>
               <dd class="mono">{{ origin.sourceName }} · {{ origin.bucket }}</dd>
             </div>
             <div class="skill-source-summary__row">
-              <dt>Revision</dt>
+              <dt>{{ t("skills.ui.revision") }}</dt>
               <dd class="mono">{{ origin.revision.slice(0, 7) }}</dd>
             </div>
             <div class="skill-source-summary__row">
-              <dt>Version</dt>
+              <dt>{{ t("skills.ui.version") }}</dt>
               <dd class="mono">{{ skill.version ?? "—" }}</dd>
             </div>
             <div class="skill-source-summary__row">
-              <dt>Files</dt>
+              <dt>{{ t("skills.ui.files") }}</dt>
               <dd class="mono">{{ skill.files.length }} · {{ formatBytes(skillBytes(skill)) }}</dd>
             </div>
             <div class="skill-source-summary__row">
-              <dt>Updated</dt>
+              <dt>{{ t("skills.ui.updated") }}</dt>
               <dd>
                 <time
                   :datetime="origin.publishedAt ?? row.updatedAt"
@@ -277,7 +276,9 @@ function close(): void {
           </dl>
 
           <section class="source-drawer__section" aria-labelledby="external-files-title">
-            <h3 class="source-drawer__subtitle" id="external-files-title">Files</h3>
+            <h3 class="source-drawer__subtitle" id="external-files-title">
+              {{ t("skills.ui.files") }}
+            </h3>
             <ul v-if="skill.files.length > 0" class="skill-source-file-list">
               <li v-for="file in skill.files" :key="file.path">
                 <button
@@ -298,7 +299,7 @@ function close(): void {
                     class="hint"
                     role="status"
                   >
-                    Loading file…
+                    {{ t("skills.ui.loadingFile") }}
                   </p>
                   <p
                     v-else-if="
@@ -332,40 +333,40 @@ function close(): void {
                         class="skill-source-preview__text mono"
                       >{{ previewOf(`${skill.bucket}/${skill.name}/${file.path}`).data?.text }}</pre>
                       <details v-if="isMarkdownPath(file.path)" class="skill-source-disclosure">
-                        <summary>Source</summary>
+                        <summary>{{ t("skills.ui.source") }}</summary>
                         <pre
                           class="skill-source-preview__text mono"
                         >{{ previewOf(`${skill.bucket}/${skill.name}/${file.path}`).data?.text }}</pre>
                       </details>
                     </template>
                     <p v-else class="hint mono">
-                      Binary file ·
                       {{
-                        formatBytes(
-                          previewOf(`${skill.bucket}/${skill.name}/${file.path}`).data?.size ??
-                            file.size,
-                        )
+                        t("skills.ui.binaryFile", {
+                          size: formatBytes(
+                            previewOf(`${skill.bucket}/${skill.name}/${file.path}`).data?.size ??
+                              file.size,
+                          ),
+                          hash: (
+                            previewOf(`${skill.bucket}/${skill.name}/${file.path}`).data?.sha256 ??
+                            file.sha256
+                          ).slice(0, 12),
+                        })
                       }}
-                      · sha256
-                      {{
-                        (
-                          previewOf(`${skill.bucket}/${skill.name}/${file.path}`).data?.sha256 ??
-                          file.sha256
-                        ).slice(0, 12)
-                      }}…
                     </p>
                   </template>
                 </div>
               </li>
             </ul>
-            <p v-else class="hint">This skill has no files.</p>
+            <p v-else class="hint">{{ t("skills.ui.external.noFiles") }}</p>
           </section>
 
           <div class="cluster">
             <SmartLink class="btn btn-secondary btn-sm" to="/settings#settings-sources">
-              Manage source
+              {{ t("skills.ui.external.manageSource") }}
             </SmartLink>
-            <button class="btn btn-ghost btn-sm" type="button" @click="close">Close</button>
+            <button class="btn btn-ghost btn-sm" type="button" @click="close">
+              {{ t("common.close") }}
+            </button>
           </div>
         </template>
       </div>

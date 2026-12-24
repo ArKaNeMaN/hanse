@@ -5,11 +5,14 @@
  * answer into the next one. Ctrl/Cmd+Enter submits from anywhere inside the card.
  */
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import type { NormalizedQuestion } from "../../../src/opencode/prompts.js";
 import { answersForQuestion, questionLabel, questionNeedsReview } from "../../chat/prompt-utils.js";
 import type { InlineQuestionView } from "../../chat/types.js";
+import { translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 
+const { t } = useI18n({ useScope: "global" });
 const props = defineProps<{
   view: InlineQuestionView;
   inline?: boolean;
@@ -50,7 +53,12 @@ const progressValue = computed(() =>
   atReview.value ? questions.value.length : Math.min(index.value + 1, questions.value.length),
 );
 const stepLabel = computed(() =>
-  atReview.value ? "Review" : `${progressValue.value} of ${questions.value.length}`,
+  atReview.value
+    ? t("chat.prompt.review")
+    : t("chat.prompt.step", {
+        current: progressValue.value,
+        total: questions.value.length,
+      }),
 );
 const progressPercent = computed(() =>
   questions.value.length === 0
@@ -283,17 +291,19 @@ defineExpose({ submit, reject, focusFirstControl });
   >
     <header class="prompt-dock__head">
       <div class="prompt-dock__identity">
-        <span class="overline" :id="`question-title-${view.key}`" tabindex="-1"> Question </span>
+        <span class="overline" :id="`question-title-${view.key}`" tabindex="-1">{{
+          t("chat.prompt.question")
+        }}</span>
         <span
           v-if="view.state === 'answered' && questions.length > 1"
           class="prompt-dock__step-label"
         >
-          {{ questions.length }}
-          questions
+          {{
+            translate("chat.prompt.questionCount", { count: questions.length }, questions.length)
+          }}
         </span>
         <span v-if="queueCount !== undefined && queueCount > 0" class="prompt-dock__queue-count">
-          {{ queueCount }}
-          more waiting
+          {{ t("chat.prompt.moreWaiting", { count: queueCount }) }}
         </span>
         <span
           v-if="view.stateLabel.length > 0"
@@ -308,7 +318,7 @@ defineExpose({ submit, reject, focusFirstControl });
         <div
           class="prompt-dock__progress-track"
           role="progressbar"
-          aria-label="Question progress"
+          :aria-label="t('chat.prompt.questionProgress')"
           aria-valuemin="0"
           :aria-valuemax="questions.length"
           :aria-valuenow="progressValue"
@@ -324,7 +334,7 @@ defineExpose({ submit, reject, focusFirstControl });
         v-if="showSteps && questions.length > 1"
         class="prompt-dock__tabs"
         role="tablist"
-        aria-label="Questions"
+        :aria-label="t('chat.prompt.questionsLabel')"
       >
         <button
           v-for="(question, position) in questions"
@@ -355,11 +365,11 @@ defineExpose({ submit, reject, focusFirstControl });
           @click="goTo(questions.length)"
           @keydown="onTabKeydown($event, questions.length)"
         >
-          Review
+          {{ t("chat.prompt.review") }}
         </button>
       </div>
       <template v-if="view.state === 'pending' || view.state === 'tooLarge'">
-        <p v-if="view.tooLarge" class="prompt-dock__title">This question is too large to answer.</p>
+        <p v-if="view.tooLarge" class="prompt-dock__title">{{ t("chat.prompt.tooLarge") }}</p>
         <p v-if="view.tooLarge && view.tooLargeReason !== undefined" class="prompt-dock__copy">
           {{ view.tooLargeReason }}
         </p>
@@ -383,7 +393,7 @@ defineExpose({ submit, reject, focusFirstControl });
                             custom[position] ?? "",
                             customSelected[position] === true,
                           ).join(", ")
-                        : "No answer"
+                        : t("chat.prompt.noAnswer")
                     }}
                   </span>
                 </div>
@@ -447,7 +457,7 @@ defineExpose({ submit, reject, focusFirstControl });
                       class="chat-question__custom-input"
                       type="text"
                       data-question-custom
-                      placeholder="Type a custom answer"
+                      :placeholder="t('chat.prompt.customPlaceholder')"
                       :value="custom[index] ?? ''"
                       :disabled="view.busy || disabled"
                       @focus="activateCustom(index)"
@@ -460,7 +470,7 @@ defineExpose({ submit, reject, focusFirstControl });
             </template>
           </div>
         </template>
-        <p v-else class="prompt-dock__copy">This question has no answer fields.</p>
+        <p v-else class="prompt-dock__copy">{{ t("chat.prompt.noFields") }}</p>
       </template>
 
       <template v-else-if="view.state === 'answered'">
@@ -475,22 +485,24 @@ defineExpose({ submit, reject, focusFirstControl });
           >
             <span class="chat-question__answer-label">{{ questionLabel(question, position) }}</span>
             <span class="chat-question__answer-value">
-              {{ (view.answers[position] ?? []).join(", ") || "No answer" }}
+              {{ (view.answers[position] ?? []).join(", ") || t("chat.prompt.noAnswer") }}
             </span>
           </div>
         </div>
-        <p v-else class="prompt-dock__copy">{{ view.stateLabel || "Answered" }}</p>
+        <p v-else class="prompt-dock__copy">{{ view.stateLabel || t("chat.prompt.answered") }}</p>
       </template>
 
       <p v-else class="prompt-dock__copy">
         {{
           view.stateLabel ||
-          (view.state === "dismissed" ? "Dismissed" : "Request no longer pending")
+          (view.state === "dismissed"
+            ? t("chat.prompt.dismissed")
+            : t("chat.prompt.noLongerPending"))
         }}
       </p>
 
       <div v-if="confirm === 'dismiss'" class="prompt-confirm">
-        <p class="prompt-confirm__text">Dismiss this question?</p>
+        <p class="prompt-confirm__text">{{ t("chat.prompt.dismissTitle") }}</p>
         <div class="cluster">
           <button
             class="btn btn-ghost btn-sm"
@@ -498,7 +510,7 @@ defineExpose({ submit, reject, focusFirstControl });
             data-question-cancel-dismiss
             @click="confirm = null"
           >
-            Cancel
+            {{ t("chat.prompt.cancel") }}
           </button>
           <button
             class="btn btn-danger btn-sm"
@@ -506,12 +518,12 @@ defineExpose({ submit, reject, focusFirstControl });
             data-question-confirm-dismiss
             @click="reject"
           >
-            Dismiss
+            {{ t("chat.prompt.dismiss") }}
           </button>
         </div>
       </div>
       <div v-else-if="confirm === 'empty'" class="prompt-confirm">
-        <p class="prompt-confirm__text">Some questions have no answer. Send anyway?</p>
+        <p class="prompt-confirm__text">{{ t("chat.prompt.someUnanswered") }}</p>
         <div class="cluster">
           <button
             class="btn btn-ghost btn-sm"
@@ -519,7 +531,7 @@ defineExpose({ submit, reject, focusFirstControl });
             data-question-cancel-empty
             @click="confirm = null"
           >
-            Review answers
+            {{ t("chat.prompt.reviewAnswers") }}
           </button>
           <button
             class="btn btn-primary btn-sm"
@@ -527,7 +539,7 @@ defineExpose({ submit, reject, focusFirstControl });
             data-question-confirm-empty
             @click="submit"
           >
-            Send without answering
+            {{ t("chat.prompt.sendWithoutAnswer") }}
           </button>
         </div>
       </div>
@@ -543,7 +555,7 @@ defineExpose({ submit, reject, focusFirstControl });
     >
       <div class="cluster">
         <button class="btn btn-ghost btn-sm" type="button" data-question-reject @click="reject">
-          Dismiss
+          {{ t("chat.prompt.dismiss") }}
         </button>
       </div>
       <div class="cluster">
@@ -555,7 +567,7 @@ defineExpose({ submit, reject, focusFirstControl });
           :disabled="view.busy"
           @click="advance(-1)"
         >
-          Prev
+          {{ t("chat.prompt.prev") }}
         </button>
         <button
           v-if="needsReview && !atReview"
@@ -565,7 +577,7 @@ defineExpose({ submit, reject, focusFirstControl });
           :disabled="view.busy"
           @click="advance(1)"
         >
-          {{ index === questions.length - 1 ? "Review" : "Next" }}
+          {{ index === questions.length - 1 ? t("chat.prompt.review") : t("chat.prompt.next") }}
         </button>
         <button
           v-if="!needsReview || atReview"
@@ -577,14 +589,18 @@ defineExpose({ submit, reject, focusFirstControl });
           @click="submit"
         >
           {{
-            view.busy ? "Sending answer…" : view.error !== undefined ? "Try again" : "Send answer"
+            view.busy
+              ? t("chat.prompt.sendingAnswer")
+              : view.error !== undefined
+                ? t("chat.prompt.tryAgain")
+                : t("chat.prompt.sendAnswer")
           }}
         </button>
       </div>
     </div>
     <div v-else-if="!view.readOnly && view.state === 'tooLarge'" class="prompt-dock__foot">
       <button class="btn btn-danger btn-sm" type="button" data-question-reject @click="reject">
-        Dismiss
+        {{ t("chat.prompt.dismiss") }}
       </button>
     </div>
   </article>

@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { humanFrom } from "./auth.js";
+import { httpTranslator } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -50,7 +51,7 @@ export function isLongLivedStreamPath(pathname: string): boolean {
 
 /** A `503` response for a mutation attempted while the coordinator is draining. */
 export function drainingResponse(
-  deps: Pick<HttpDeps, "drain">,
+  deps: Pick<HttpDeps, "drain" | "settings">,
   request: Pick<HttpRequest, "method" | "path">,
 ): HttpResponse | undefined {
   const drain = deps.drain;
@@ -60,10 +61,11 @@ export function drainingResponse(
   if (!isMutatingMethod(request.method) || isDeployRoute(request.path)) {
     return undefined;
   }
+  const tr = httpTranslator(deps.settings);
   return json(
     503,
     {
-      error: "coordinator is draining for a deployment; retry shortly",
+      error: tr("errors.deploy.draining"),
       code: "draining",
       draining: true,
       drainId: drain.state().drainId,
@@ -89,30 +91,31 @@ function revisionOf(): string {
 }
 
 export async function handleDeploy(
-  deps: Pick<HttpDeps, "db" | "drain">,
+  deps: Pick<HttpDeps, "db" | "drain" | "settings">,
   request: HttpRequest,
 ): Promise<HttpResponse | undefined> {
   if (!isDeployRoute(request.path)) {
     return undefined;
   }
+  const tr = httpTranslator(deps.settings);
   if (request.method !== "POST") {
-    return json(405, { error: "method not allowed" }, { ...NO_STORE, allow: "POST" });
+    return json(405, { error: tr("errors.api.methodNotAllowed") }, { ...NO_STORE, allow: "POST" });
   }
   if (!sameOrigin(request)) {
-    return json(403, { error: "cross-site request rejected", code: "cross_origin" }, NO_STORE);
+    return json(403, { error: tr("errors.api.crossSiteRejected"), code: "cross_origin" }, NO_STORE);
   }
   const principal = humanFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" }, NO_STORE);
+    return json(401, { error: tr("errors.api.signInRequired") }, NO_STORE);
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only the operator may control deployment draining" }, NO_STORE);
+    return json(403, { error: tr("errors.deploy.humanOnly") }, NO_STORE);
   }
   const drain = deps.drain;
   if (drain === undefined) {
     return json(
       503,
-      { error: "deployment drain is not configured", code: "drain_unavailable" },
+      { error: tr("errors.deploy.notConfigured"), code: "drain_unavailable" },
       NO_STORE,
     );
   }
@@ -125,11 +128,11 @@ export async function handleDeploy(
     try {
       payload = JSON.parse(request.body);
     } catch {
-      return json(400, { error: "invalid request", code: "invalid_body" }, NO_STORE);
+      return json(400, { error: tr("errors.api.invalidRequest"), code: "invalid_body" }, NO_STORE);
     }
   }
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-    return json(400, { error: "invalid request", code: "invalid_body" }, NO_STORE);
+    return json(400, { error: tr("errors.api.invalidRequest"), code: "invalid_body" }, NO_STORE);
   }
   const rawTimeout = (payload as Record<string, unknown>).timeoutSeconds;
   if (
@@ -138,7 +141,7 @@ export async function handleDeploy(
   ) {
     return json(
       400,
-      { error: "timeoutSeconds must be a non-negative number", code: "invalid_timeout" },
+      { error: tr("errors.deploy.invalidTimeout"), code: "invalid_timeout" },
       NO_STORE,
     );
   }

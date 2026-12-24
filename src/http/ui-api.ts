@@ -1,5 +1,6 @@
 import { verifyAgentToken } from "../mcp/agent-tokens.js";
 import { humanFromCookie } from "./auth.js";
+import { httpTranslator, type ServerTranslator } from "./errors.js";
 import { agentTokenFor, type HttpDeps, type HttpRequest, type HttpResponse } from "./handler.js";
 
 export function jsonResponse(
@@ -15,19 +16,20 @@ export function jsonResponse(
   };
 }
 
-export function agentForbidden(): HttpResponse {
+export function agentForbidden(tr: ServerTranslator = httpTranslator()): HttpResponse {
   return jsonResponse(
     403,
-    { error: "agent tokens may only call the MCP endpoint" },
+    { error: tr("errors.api.agentTokenForbidden") },
     { "cache-control": "no-store" },
   );
 }
 
 /** Shared cookie-only auth envelope for `/api/ui/*`: agent tokens and human bearers are rejected. */
 export function authorizeUiRead(deps: HttpDeps, request: HttpRequest): HttpResponse | undefined {
+  const tr = httpTranslator(deps.settings);
   const presented = agentTokenFor(request);
   if (presented !== undefined && verifyAgentToken(deps.db, presented) !== undefined) {
-    return agentForbidden();
+    return agentForbidden(tr);
   }
   if (humanFromCookie(deps, request) !== undefined) {
     return undefined;
@@ -36,7 +38,7 @@ export function authorizeUiRead(deps: HttpDeps, request: HttpRequest): HttpRespo
   if (authorization !== undefined && authorization.length > 0) {
     return jsonResponse(
       403,
-      { error: "cookie sign-in required", code: "cookie_required" },
+      { error: tr("errors.ui.cookieSignInRequired"), code: "cookie_required" },
       {
         "cache-control": "no-store",
       },
@@ -44,7 +46,7 @@ export function authorizeUiRead(deps: HttpDeps, request: HttpRequest): HttpRespo
   }
   return jsonResponse(
     401,
-    { error: "sign in required", code: "unauthenticated" },
+    { error: tr("errors.api.signInRequired"), code: "unauthenticated" },
     {
       "cache-control": "no-store",
     },

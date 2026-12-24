@@ -13,7 +13,7 @@ import {
 } from "../coordinator/policy.js";
 import { CoordinatorService } from "../coordinator/service.js";
 import { principalFrom } from "./auth.js";
-import { lifecycleErrorResponse } from "./errors.js";
+import { httpLocale, lifecycleErrorResponse } from "./errors.js";
 import type { HttpDeps, HttpRequest, HttpResponse } from "./handler.js";
 import { safeLocalPath } from "./ui.js";
 
@@ -109,17 +109,18 @@ export async function handleHandoffHttp(
 }
 
 function handlePolicy(deps: HttpDeps, request: HttpRequest, match: RegExpExecArray): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may manage handoff policy" });
+    return json(403, { error: tr("errors.handoff.humanOnlyPolicy") });
   }
   const projectId = safeDecode(match[1] ?? "");
   const project = deps.getProjects().find((candidate) => candidate.id === projectId);
   if (project === undefined) {
-    return json(404, { error: "project not found" });
+    return json(404, { error: tr("errors.api.projectNotFound") });
   }
   const returnTo = safeLocalPath(
     request.query?.return_to ?? parseForm(request.body).return_to,
@@ -133,7 +134,7 @@ function handlePolicy(deps: HttpDeps, request: HttpRequest, match: RegExpExecArr
     if (match[2] === "/delete") {
       deleteHandoffPolicy(deps.db, project.id, fields.from ?? "*", fields.to ?? "*");
       return wantsHtml(request)
-        ? redirectWithNotice(returnTo, "Handoff policy rule deleted.", "success")
+        ? redirectWithNotice(returnTo, tr("notices.handoff.policyRuleDeleted"), "success")
         : json(200, { ok: true });
     }
     const policy = setHandoffPolicy(deps.db, {
@@ -145,7 +146,7 @@ function handlePolicy(deps: HttpDeps, request: HttpRequest, match: RegExpExecArr
       updatedBy: principal.id,
     });
     return wantsHtml(request)
-      ? redirectWithNotice(returnTo, "Handoff policy saved.", "success")
+      ? redirectWithNotice(returnTo, tr("notices.handoff.policySaved"), "success")
       : json(200, { policy });
   } catch (error) {
     if (error instanceof HandoffPolicyError) {
@@ -157,20 +158,21 @@ function handlePolicy(deps: HttpDeps, request: HttpRequest, match: RegExpExecArr
 }
 
 function handleGrants(deps: HttpDeps, request: HttpRequest, match: RegExpExecArray): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may manage handoff grants" });
+    return json(403, { error: tr("errors.handoff.humanOnlyGrants") });
   }
   const projectId = safeDecode(match[1] ?? "");
   const project = deps.getProjects().find((candidate) => candidate.id === projectId);
   if (project === undefined) {
-    return json(404, { error: "project not found" });
+    return json(404, { error: tr("errors.api.projectNotFound") });
   }
   if (project.deleting === true) {
-    return json(409, { error: "project is being deleted" });
+    return json(409, { error: tr("errors.api.projectBeingDeleted") });
   }
   const returnTo = safeLocalPath(
     request.query?.return_to ?? parseForm(request.body).return_to,
@@ -182,7 +184,13 @@ function handleGrants(deps: HttpDeps, request: HttpRequest, match: RegExpExecArr
   const fields = parseForm(request.body);
   const targetProject = (fields.target_project ?? "").trim();
   if (targetProject.length === 0) {
-    return fail(request, returnTo, 400, "A target project is required.", "invalid_grant");
+    return fail(
+      request,
+      returnTo,
+      400,
+      tr("errors.handoff.targetProjectRequired"),
+      "invalid_grant",
+    );
   }
   const from = (fields.from ?? "").trim() || "*";
   const to = (fields.to ?? "").trim() || "*";
@@ -198,11 +206,11 @@ function handleGrants(deps: HttpDeps, request: HttpRequest, match: RegExpExecArr
       );
       if (!deleted) {
         return wantsHtml(request)
-          ? redirectWithNotice(returnTo, "Handoff grant not found.", "error")
+          ? redirectWithNotice(returnTo, tr("notices.handoff.grantNotFound"), "error")
           : json(404, { ok: false });
       }
       return wantsHtml(request)
-        ? redirectWithNotice(returnTo, "Handoff grant deleted.", "success")
+        ? redirectWithNotice(returnTo, tr("notices.handoff.grantDeleted"), "success")
         : json(200, { ok: true });
     }
     const grant = setHandoffGrant(deps.db, {
@@ -215,7 +223,7 @@ function handleGrants(deps: HttpDeps, request: HttpRequest, match: RegExpExecArr
       actor: principal.id,
     });
     return wantsHtml(request)
-      ? redirectWithNotice(returnTo, "Handoff grant saved.", "success")
+      ? redirectWithNotice(returnTo, tr("notices.handoff.grantSaved"), "success")
       : json(200, { grant });
   } catch (error) {
     if (error instanceof HandoffGrantError) {
@@ -231,18 +239,19 @@ function handleHandoffCancel(
   request: HttpRequest,
   match: RegExpExecArray,
 ): HttpResponse {
+  const { tr } = httpLocale(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may cancel a handoff" });
+    return json(403, { error: tr("errors.handoff.humanOnlyCancel") });
   }
   const fields = parseForm(request.body);
   const returnTo = safeLocalPath(fields.return_to, "/handoffs");
   const handoff = getHandoff(deps.db, safeDecode(match[1] ?? ""));
   if (handoff === undefined) {
-    return fail(request, returnTo, 404, "Handoff not found.");
+    return fail(request, returnTo, 404, tr("errors.handoff.notFound"));
   }
   try {
     const service = new CoordinatorService(
@@ -256,7 +265,7 @@ function handleHandoffCancel(
       service.cancelHandoff(handoff.id, principal);
     }
     return wantsHtml(request)
-      ? redirectWithNotice(returnTo, "Handoff cancelled.", "success")
+      ? redirectWithNotice(returnTo, tr("notices.handoff.cancelled"), "success")
       : json(200, { ok: true });
   } catch (error) {
     return fail(request, returnTo, 409, error instanceof Error ? error.message : String(error));
@@ -268,12 +277,13 @@ async function handleReplyAction(
   request: HttpRequest,
   match: RegExpExecArray,
 ): Promise<HttpResponse> {
+  const { tr } = httpLocale(deps.settings);
   const principal = principalFrom(deps, request);
   if (principal === undefined) {
-    return json(401, { error: "sign in required" });
+    return json(401, { error: tr("errors.api.signInRequired") });
   }
   if (principal.kind !== "human") {
-    return json(403, { error: "only a human principal may route a handoff reply" });
+    return json(403, { error: tr("errors.handoff.humanOnlyReply") });
   }
   const fields = parseForm(request.body);
   const returnTo = safeLocalPath(fields.return_to, "/handoffs");
@@ -281,45 +291,45 @@ async function handleReplyAction(
   const action = match[2];
   const handoff = getHandoff(deps.db, handoffId);
   if (handoff?.mode === "thread") {
-    return fail(request, returnTo, 409, "Thread replies are managed by the handoff queue.");
+    return fail(request, returnTo, 409, tr("errors.handoff.threadReplyManaged"));
   }
   if (deps.dispatcher === undefined) {
     return fail(
       request,
       returnTo,
       503,
-      "The handoff dispatcher is not configured.",
+      tr("errors.handoff.dispatcherNotConfigured"),
       "dispatcher_unavailable",
     );
   }
   const note = (fields.note ?? "").trim();
   if (Buffer.byteLength(note, "utf8") > MAX_NOTE_BYTES) {
-    return fail(request, returnTo, 400, "The note is too large.");
+    return fail(request, returnTo, 400, tr("errors.handoff.noteTooLarge"));
   }
   try {
     if (action === "relaunch") {
       const result = await deps.dispatcher.relaunchReply(handoffId, note);
       return wantsHtml(request)
-        ? redirectWithNotice(returnTo, "Reply started in a new session.", "success")
+        ? redirectWithNotice(returnTo, tr("notices.handoff.replyStarted"), "success")
         : json(200, { ok: true, ...result });
     }
     if (action === "deliver") {
       deps.dispatcher.retryReplyDelivery(handoffId);
       return wantsHtml(request)
-        ? redirectWithNotice(returnTo, "Reply delivery queued.", "success")
+        ? redirectWithNotice(returnTo, tr("notices.handoff.replyQueued"), "success")
         : json(200, { ok: true });
     }
     deps.dispatcher.cancelReply(handoffId);
     return wantsHtml(request)
-      ? redirectWithNotice(returnTo, "Reply delivery cancelled.", "success")
+      ? redirectWithNotice(returnTo, tr("notices.handoff.replyCancelled"), "success")
       : json(200, { ok: true });
   } catch (error) {
-    const mapped = lifecycleErrorResponse(error);
+    const mapped = lifecycleErrorResponse(error, tr);
     if (mapped !== undefined) {
       if (wantsHtml(request)) {
         return redirectWithNotice(
           returnTo,
-          error instanceof Error ? error.message : "The application image is not ready.",
+          error instanceof Error ? error.message : tr("errors.images.notReadyFallback"),
           "error",
         );
       }

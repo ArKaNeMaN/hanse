@@ -4,6 +4,7 @@ import type {
   NormalizedPermissionRequest,
   NormalizedQuestion,
 } from "../../src/opencode/prompts.js";
+import { translate } from "../i18n/index.js";
 import type { ChatMessagePartView } from "./types.js";
 
 export type PermissionRisk = "high" | "medium" | "low";
@@ -26,26 +27,29 @@ export function permissionRisk(request: NormalizedPermissionRequest): Permission
 }
 
 export function permissionRiskLabel(risk: PermissionRisk): string {
-  if (risk === "high") return "High risk";
-  if (risk === "low") return "Low risk";
-  return "Medium risk";
+  if (risk === "high") return translate("chat.prompt.risk.high");
+  if (risk === "low") return translate("chat.prompt.risk.low");
+  return translate("chat.prompt.risk.medium");
 }
 
 export function permissionTitle(permission: string): string {
   const titles: Readonly<Record<string, string>> = {
-    bash: "Allow the agent to run this command?",
-    edit: "Allow the agent to edit this file?",
-    write: "Allow the agent to write this file?",
-    apply_patch: "Allow the agent to apply this patch?",
-    read: "Allow the agent to read this file?",
-    glob: "Allow the agent to search these files?",
-    grep: "Allow the agent to search file contents?",
-    external_directory: "Allow the agent to reach outside the app?",
-    webfetch: "Allow the agent to fetch this URL?",
-    websearch: "Allow the agent to search the web?",
-    doom_loop: "Allow the agent to repeat this tool call?",
+    bash: "bash",
+    edit: "edit",
+    write: "write",
+    apply_patch: "apply_patch",
+    read: "read",
+    glob: "glob",
+    grep: "grep",
+    external_directory: "external_directory",
+    webfetch: "webfetch",
+    websearch: "websearch",
+    doom_loop: "doom_loop",
   };
-  return titles[permission] ?? `Allow the agent to use ${permission}?`;
+  const key = titles[permission];
+  return key === undefined
+    ? translate("chat.prompt.titles.generic", { permission })
+    : translate(`chat.prompt.titles.${key}`);
 }
 
 export function questionLabel(question: NormalizedQuestion, index: number): string {
@@ -53,7 +57,7 @@ export function questionLabel(question: NormalizedQuestion, index: number): stri
   if (text.length > 0) return text;
   const header = question.header.trim();
   if (header.length > 0) return header;
-  return `Question ${index + 1}`;
+  return translate("chat.prompt.questionFallback", { number: index + 1 });
 }
 
 export function answersForQuestion(

@@ -602,6 +602,19 @@ describe("preview error pages", () => {
     expect(unavailable).toContain('href=""');
     expect(unavailable).not.toContain("<script");
   });
+
+  it("localizes preview error pages and sets lang/dir", () => {
+    const notFound = previewNotFoundPage({ locale: "ru", fallbackLocale: "en" });
+    expect(notFound).toContain('<html lang="ru" dir="ltr">');
+    expect(notFound).toContain("<title>Предпросмотр не найден</title>");
+    expect(notFound).toContain("Срок действия предпросмотра истёк или он был закрыт.");
+
+    const unavailable = previewUnavailablePage("ru");
+    expect(unavailable).toContain('<html lang="ru" dir="ltr">');
+    expect(unavailable).toContain("<title>Предпросмотр недоступен</title>");
+    expect(unavailable).toContain("Dev-сервер не отвечает.");
+    expect(unavailable).toContain('<a href="">Обновить</a>');
+  });
 });
 
 describe("preview HTTP proxy", () => {

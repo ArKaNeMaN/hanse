@@ -12,7 +12,17 @@
     "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "types": ["vite/client"]
   },
-  "include": ["ui/**/*.ts", "ui/**/*.vue", "ui/**/*.d.ts", "src/shared/routes.ts", "assets/*.d.ts"]
+  "include": [
+    "ui/**/*.ts",
+    "ui/**/*.vue",
+    "ui/**/*.d.ts",
+    "src/shared/routes.ts",
+    "src/shared/i18n/**/*.ts",
+    "src/shared/i18n/**/*.json",
+    "src/shared/fonts.ts",
+    "assets/*.d.ts"
+  ]
 }

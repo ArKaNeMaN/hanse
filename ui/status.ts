@@ -6,6 +6,7 @@
  * straight through.
  */
 
+import { translate } from "./i18n/index.js";
 import type { ProcessPhase } from "./process/types.js";
 
 export type HandoffState =
@@ -38,62 +39,124 @@ export interface PillSpec {
   readonly label: string;
 }
 
-const STATUS: Record<HandoffState, PillSpec> = {
-  queued: { variant: "status", dataState: "queued", icon: "clock", label: "Queued" },
+interface StatusEntry {
+  readonly variant: "status" | "badge";
+  readonly dataState?: string;
+  readonly icon: string;
+  readonly key: string;
+}
+
+function pill(entry: StatusEntry): PillSpec {
+  return {
+    variant: entry.variant,
+    ...(entry.dataState === undefined ? {} : { dataState: entry.dataState }),
+    icon: entry.icon,
+    label: translate(entry.key),
+  };
+}
+
+const STATUS: Record<HandoffState, StatusEntry> = {
+  queued: { variant: "status", dataState: "queued", icon: "clock", key: "common.status.queued" },
   awaiting_approval: {
     variant: "status",
     dataState: "awaiting_approval",
     icon: "stamp",
-    label: "Awaiting approval",
+    key: "common.status.awaitingApproval",
   },
   dispatching: {
     variant: "status",
     dataState: "dispatching",
     icon: "send",
-    label: "Dispatching",
+    key: "common.status.dispatching",
   },
   in_progress: {
     variant: "status",
     dataState: "in_progress",
     icon: "activity",
-    label: "In progress",
+    key: "common.status.inProgress",
   },
-  delivered: { variant: "status", dataState: "delivered", icon: "check", label: "Delivered" },
-  rejected: { variant: "status", dataState: "rejected", icon: "x", label: "Rejected" },
-  failed: { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Failed" },
-  expired: { variant: "status", dataState: "expired", icon: "hourglass", label: "Expired" },
-  cancelled: { variant: "status", dataState: "cancelled", icon: "slash", label: "Cancelled" },
+  delivered: {
+    variant: "status",
+    dataState: "delivered",
+    icon: "check",
+    key: "common.status.delivered",
+  },
+  rejected: {
+    variant: "status",
+    dataState: "rejected",
+    icon: "x",
+    key: "common.status.rejected",
+  },
+  failed: {
+    variant: "status",
+    dataState: "failed",
+    icon: "alert-triangle",
+    key: "common.status.failed",
+  },
+  expired: {
+    variant: "status",
+    dataState: "expired",
+    icon: "hourglass",
+    key: "common.status.expired",
+  },
+  cancelled: {
+    variant: "status",
+    dataState: "cancelled",
+    icon: "slash",
+    key: "common.status.cancelled",
+  },
 };
 
-const REPLY_STATUS: Record<HandoffReplyState, PillSpec | null> = {
+const REPLY_STATUS: Record<HandoffReplyState, StatusEntry | null> = {
   none: null,
-  pending: { variant: "badge", icon: "clock", label: "Reply queued" },
-  awaiting_approval: { variant: "badge", icon: "stamp", label: "Reply approval" },
-  delivered: { variant: "badge", icon: "check", label: "Reply delivered" },
-  waiting_operator: { variant: "badge", icon: "inbox", label: "Reply waiting" },
-  failed: { variant: "badge", icon: "alert-triangle", label: "Reply failed" },
-  cancelled: { variant: "badge", icon: "slash", label: "Reply cancelled" },
+  pending: { variant: "badge", icon: "clock", key: "common.status.replyQueued" },
+  awaiting_approval: { variant: "badge", icon: "stamp", key: "common.status.replyApproval" },
+  delivered: { variant: "badge", icon: "check", key: "common.status.replyDelivered" },
+  waiting_operator: { variant: "badge", icon: "inbox", key: "common.status.replyWaiting" },
+  failed: { variant: "badge", icon: "alert-triangle", key: "common.status.replyFailed" },
+  cancelled: { variant: "badge", icon: "slash", key: "common.status.replyCancelled" },
 };
 
 export function statusPill(state: HandoffState): PillSpec {
-  return STATUS[state];
+  return pill(STATUS[state]);
 }
 
 export function replyPill(state: HandoffReplyState): PillSpec | undefined {
-  return REPLY_STATUS[state] ?? undefined;
+  const entry = REPLY_STATUS[state];
+  return entry === null ? undefined : pill(entry);
 }
 
 export function runtimePill(state: RuntimeState): PillSpec {
   if (state === "starting") {
-    return { variant: "status", dataState: "dispatching", icon: "loader", label: "Starting" };
+    return {
+      variant: "status",
+      dataState: "dispatching",
+      icon: "loader",
+      label: translate("common.status.starting"),
+    };
   }
   if (state === "running") {
-    return { variant: "status", dataState: "in_progress", icon: "activity", label: "Running" };
+    return {
+      variant: "status",
+      dataState: "in_progress",
+      icon: "activity",
+      label: translate("common.status.running"),
+    };
   }
   if (state === "error") {
-    return { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Error" };
+    return {
+      variant: "status",
+      dataState: "failed",
+      icon: "alert-triangle",
+      label: translate("common.status.error"),
+    };
   }
-  return { variant: "status", dataState: "queued", icon: "clock", label: "Stopped" };
+  return {
+    variant: "status",
+    dataState: "queued",
+    icon: "clock",
+    label: translate("common.status.stopped"),
+  };
 }
 
 /**
@@ -102,24 +165,24 @@ export function runtimePill(state: RuntimeState): PillSpec {
  */
 const PROCESS_PHASE: Record<
   ProcessPhase,
-  { readonly label: string; readonly dataState: string; readonly icon: string }
+  { readonly key: string; readonly dataState: string; readonly icon: string }
 > = {
-  requested: { label: "Requested", dataState: "queued", icon: "clock" },
-  preparing: { label: "Preparing", dataState: "dispatching", icon: "loader" },
-  creating: { label: "Creating", dataState: "dispatching", icon: "loader" },
-  waiting_ready: { label: "Waiting for readiness", dataState: "dispatching", icon: "loader" },
-  ready: { label: "Ready", dataState: "in_progress", icon: "activity" },
-  stopping: { label: "Stopping", dataState: "dispatching", icon: "loader" },
-  stopped: { label: "Stopped", dataState: "queued", icon: "clock" },
-  failed: { label: "Failed", dataState: "failed", icon: "alert-triangle" },
-  interrupted: { label: "Interrupted", dataState: "failed", icon: "alert-triangle" },
+  requested: { key: "common.status.requested", dataState: "queued", icon: "clock" },
+  preparing: { key: "common.status.preparing", dataState: "dispatching", icon: "loader" },
+  creating: { key: "common.status.creating", dataState: "dispatching", icon: "loader" },
+  waiting_ready: { key: "common.status.waitingReady", dataState: "dispatching", icon: "loader" },
+  ready: { key: "common.status.ready", dataState: "in_progress", icon: "activity" },
+  stopping: { key: "common.status.stopping", dataState: "dispatching", icon: "loader" },
+  stopped: { key: "common.status.stopped", dataState: "queued", icon: "clock" },
+  failed: { key: "common.status.failed", dataState: "failed", icon: "alert-triangle" },
+  interrupted: { key: "common.status.interrupted", dataState: "failed", icon: "alert-triangle" },
 };
 
 export function processPhaseLabel(phase: ProcessPhase | null | undefined): string {
   if (phase === null || phase === undefined) {
-    return "Starting";
+    return translate("common.status.starting");
   }
-  return PROCESS_PHASE[phase].label;
+  return translate(PROCESS_PHASE[phase].key);
 }
 
 /** Phase pill, or `undefined` when the server did not persist a phase (legacy rows). */
@@ -132,7 +195,7 @@ export function processPhasePill(phase: ProcessPhase | null | undefined): PillSp
     variant: "status",
     dataState: spec.dataState,
     icon: spec.icon,
-    label: spec.label,
+    label: translate(spec.key),
   };
 }
 
@@ -148,7 +211,7 @@ export function processPill(
       variant: "status",
       dataState: "failed",
       icon: "alert-triangle",
-      label: "Out of memory",
+      label: translate("common.status.outOfMemory"),
     };
   }
   return processPhasePill(phase ?? null) ?? runtimePill(state);

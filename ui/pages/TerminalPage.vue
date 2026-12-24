@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { ApiError, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
@@ -16,6 +17,7 @@ import type { TerminalPageProps, TerminalResponse } from "../terminal/types.js";
 
 const props = defineProps<{ boot: BootPayload }>();
 const route = useRoute();
+const { t } = useI18n({ useScope: "global" });
 
 useWorkspaceShell("page--terminal");
 
@@ -70,11 +72,11 @@ const notFound = computed(() => {
 const failure = computed(() => {
   const error = terminalQuery.error.value;
   if (notFound.value) {
-    return "This terminal does not exist. The application may have been deleted or renamed.";
+    return t("terminal.page.notFoundMessage");
   }
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load this terminal.";
+    : t("terminal.page.loadError");
 });
 
 const status = ref<TerminalStatusKind>("connecting");
@@ -120,27 +122,29 @@ function retryEngine(): void {
     <section v-if="failed" class="card section" aria-labelledby="terminal-error-title">
       <div class="card__head">
         <h2 class="card__title" id="terminal-error-title">
-          {{ notFound ? "Terminal not found" : "Terminal could not be loaded" }}
+          {{ notFound ? t("terminal.page.notFoundTitle") : t("terminal.page.errorTitle") }}
         </h2>
       </div>
       <div class="card__body stack--tight">
         <p class="form-error" role="alert">{{ failure }}</p>
         <div class="cluster">
           <button class="btn btn-secondary btn-sm" type="button" @click="terminalQuery.refetch()">
-            <AppIcon name="refresh" />Retry
+            <AppIcon name="refresh" />{{ t("common.retry") }}
           </button>
-          <a class="btn btn-ghost btn-sm" :href="appHref">Back to application</a>
+          <a class="btn btn-ghost btn-sm" :href="appHref">
+            {{ t("terminal.page.backToApplication") }}
+          </a>
         </div>
       </div>
     </section>
 
     <p v-else-if="view === undefined" class="hint" role="status" aria-live="polite">
-      {{ loading ? "Connecting to the application…" : "Terminal unavailable." }}
+      {{ loading ? t("terminal.page.connecting") : t("terminal.page.unavailable") }}
     </p>
 
     <section v-else class="terminal-shell" id="terminal" aria-labelledby="terminal-title">
       <TerminalToolbar
-        :title="`${view.app.appKey} / Operator terminal`"
+        :title="t('terminal.page.titleApp', { app: view.app.appKey })"
         :runtime="view.runtime.state"
         :status="status"
         :detail="detail"
@@ -156,16 +160,17 @@ function retryEngine(): void {
           <span class="empty-state__mark">
             <AppIcon name="terminal" class-name="icon--lg" />
           </span>
-          <h3 class="empty-state__title">Terminal engine unavailable</h3>
+          <h3 class="empty-state__title">{{ t("terminal.page.engineUnavailableTitle") }}</h3>
           <p class="empty-state__body">
-            The terminal engine did not load. Retry, or use the classic interface until this build
-            is reloaded.
+            {{ t("terminal.page.engineUnavailableBody") }}
           </p>
           <div class="cluster">
             <button class="btn btn-secondary" type="button" @click="retryEngine">
-              <AppIcon name="refresh" />Retry
+              <AppIcon name="refresh" />{{ t("common.retry") }}
             </button>
-            <a class="btn btn-ghost" :href="appHref">Back to application</a>
+            <a class="btn btn-ghost" :href="appHref">
+              {{ t("terminal.page.backToApplication") }}
+            </a>
           </div>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { chooseTargetOption } from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
 import type { BootPayload } from "../boot.js";
+import { applyUiLocale } from "../i18n/index.js";
 import type { SshApproval, SshGrant, SshHost, SshProps } from "../ssh-types.js";
 import { useToastStore } from "../stores/toasts.js";
 import SshPage from "./SshPage.vue";
@@ -791,5 +792,26 @@ describe("SshPage", () => {
       "/api/apps/a/ssh/approvals/approval-1/decision?project=p",
       { json: { decision: "reject" } },
     );
+  });
+
+  it("renders Russian pill labels, summary labels, and plural expiry copy", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-28T10:00:00.000Z"));
+    await applyUiLocale("ru", "en");
+    try {
+      const active = grant({ idleExpiresAt: "2026-10-28T12:00:00.000Z" });
+      const wrapper = await mountPage(
+        boot(props({ hosts: [host({ grant: active })], grants: [active] })),
+      );
+
+      expect(wrapper.get(".ssh-watch").text()).toContain("Хосты");
+      expect(wrapper.get("#ssh-host-host-1").text()).toContain("Не закреплён");
+      expect(wrapper.get("#ssh-host-host-1").text()).toContain("через 2 часа");
+      expect(wrapper.get("#ssh-audit").text()).toContain("Показано последних событий: 30.");
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+      await applyUiLocale("en", "en");
+    }
   });
 });

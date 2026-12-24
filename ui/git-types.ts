@@ -7,6 +7,7 @@
  */
 
 import type { AppGitSummaryProps } from "./app-types.js";
+import { translate } from "./i18n/index.js";
 
 export type GitRepoState = "ok" | "not_git" | "not_root" | "missing";
 export type GitFileGroup = "staged" | "unstaged" | "untracked" | "conflicted";
@@ -108,10 +109,18 @@ export const GIT_FILE_GROUPS: readonly GitFileGroup[] = [
 ];
 
 export const GIT_GROUP_LABEL: Record<GitFileGroup, string> = {
-  staged: "Staged",
-  unstaged: "Unstaged",
-  untracked: "Untracked",
-  conflicted: "Conflicted",
+  get staged() {
+    return translate("app.git.groups.staged");
+  },
+  get unstaged() {
+    return translate("app.git.groups.unstaged");
+  },
+  get untracked() {
+    return translate("app.git.groups.untracked");
+  },
+  get conflicted() {
+    return translate("app.git.groups.conflicted");
+  },
 };
 
 /** Mirror of `appGitSummary` in `src/http/props/app.ts`. */
@@ -177,13 +186,13 @@ export function gitControlRules(status: GitStatus | null): GitControlRules {
   const operation = typeof status.operation === "string" && status.operation.length > 0;
   const identity = status.identity?.configured === true;
   const commitReason = conflicts
-    ? "Resolve conflicts in the IDE before committing."
+    ? translate("app.git.commitReasons.conflicts")
     : operation
-      ? `Finish or abort the ${status.operation ?? "git"} in the IDE before committing.`
+      ? translate("app.git.commitReasons.operation", { operation: status.operation ?? "git" })
       : detached
-        ? "Detached HEAD. Switch to a branch before committing."
+        ? translate("app.git.commitReasons.detached")
         : !identity
-          ? "Set user.name and user.email in the repository or host git config before committing."
+          ? translate("app.git.commitReasons.identity")
           : null;
   return {
     detached,
@@ -206,34 +215,34 @@ export function gitControlRules(status: GitStatus | null): GitControlRules {
 /** Port of `actionsHint`; the disabled-action reason shown under the action row. */
 export function actionsHint(status: GitStatus, rules: GitControlRules): string {
   if (rules.noRemote) {
-    return "No remotes configured. Local commits still work.";
+    return translate("app.git.hints.noRemotes");
   }
   if (rules.detached) {
-    return "Detached HEAD. Switch to a branch before committing.";
+    return translate("app.git.commitReasons.detached");
   }
   if (rules.conflicts) {
-    return "Resolve conflicts in the IDE before committing.";
+    return translate("app.git.commitReasons.conflicts");
   }
   if (rules.operation) {
-    return "Finish or abort the operation in the IDE.";
+    return translate("app.git.hints.operation");
   }
   if (rules.unborn) {
-    return "No commits yet. Commit changes to create the first commit.";
+    return translate("app.git.hints.unborn");
   }
   if (rules.upstream === null && rules.hasOrigin) {
-    const branch = status.branch?.name ?? "the branch";
-    return `Pushes to origin/${branch} and sets the upstream.`;
+    const branch = status.branch?.name ?? translate("app.git.labels.theBranch");
+    return translate("app.git.hints.pushSetsUpstream", { branch });
   }
   if (rules.upstream === null) {
-    return "Set an upstream branch in git to update or push.";
+    return translate("app.git.hints.noUpstream");
   }
-  return "Fetch, update, push, or switch this branch.";
+  return translate("app.git.hints.default");
 }
 
 export function pushLabel(rules: GitControlRules): string {
   return !rules.unborn && rules.upstream === null && rules.hasOrigin
-    ? "Push and set upstream"
-    : "Push";
+    ? translate("app.git.actions.pushSetUpstream")
+    : translate("app.git.actions.push");
 }
 
 export function gitActionPath(action: GitMutation): string {
@@ -249,24 +258,31 @@ export function fallbackGitMessage(
 ): string {
   const next = data.status ?? previous;
   if (action === "fetch") {
-    return "Fetched all remotes.";
+    return translate("app.git.messages.fetched");
   }
   if (action === "update") {
     const head = next?.branch?.head ?? "";
-    return head.length >= 7 ? `Branch updated to ${head.slice(0, 7)}.` : "Branch updated.";
+    return head.length >= 7
+      ? translate("app.git.messages.updatedHash", { hash: head.slice(0, 7) })
+      : translate("app.git.messages.updated");
   }
   if (action === "push") {
-    const upstream = next?.upstream?.name ?? next?.branch?.name ?? "the remote";
-    return `Pushed to ${upstream}.`;
+    const upstream =
+      next?.upstream?.name ?? next?.branch?.name ?? translate("app.git.labels.theRemote");
+    return translate("app.git.messages.pushed", { upstream });
   }
   if (action === "commit") {
     const hash = data.commit?.shortHash ?? next?.lastCommit?.shortHash ?? "";
-    return hash.length > 0 ? `Committed as ${hash}.` : "Committed changes.";
+    return hash.length > 0
+      ? translate("app.git.messages.committedHash", { hash })
+      : translate("app.git.messages.committed");
   }
   if (action === "switch") {
-    return `Switched to ${body.branch ?? "the branch"}.`;
+    return translate("app.git.messages.switched", {
+      branch: body.branch ?? translate("app.git.labels.theBranch"),
+    });
   }
-  return "Action completed.";
+  return translate("app.git.messages.actionCompleted");
 }
 
 export interface GitErrorDetail {
@@ -280,113 +296,51 @@ export function gitErrorDetail(
   server: string,
   action: GitMutation,
 ): GitErrorDetail {
-  if (code === "busy") {
+  const codes: readonly string[] = [
+    "busy",
+    "git_locked",
+    "no_upstream",
+    "detached",
+    "conflicts",
+    "operation_in_progress",
+    "nothing_to_commit",
+    "branch_not_found",
+    "diverged",
+    "worktree_dirty",
+    "push_rejected",
+    "timeout",
+    "output_too_large",
+    "outside_workspace",
+    "network",
+  ];
+  if (code !== undefined && codes.includes(code)) {
     return {
-      title: "Another git operation is running",
-      message: "Another git operation is already running for this application.",
-    };
-  }
-  if (code === "git_locked") {
-    return {
-      title: "Repository is locked",
-      message:
-        "Another git process is using this repository. Wait for it to finish or remove a stale lock.",
-    };
-  }
-  if (code === "no_upstream") {
-    return {
-      title: "No upstream branch",
-      message: "Set an upstream branch in git to update or push.",
-    };
-  }
-  if (code === "detached") {
-    return { title: "Detached HEAD", message: "Switch to a branch before doing this." };
-  }
-  if (code === "conflicts") {
-    return { title: "Conflicts", message: "Resolve conflicts in the IDE before committing." };
-  }
-  if (code === "operation_in_progress") {
-    return {
-      title: "Git operation in progress",
-      message: "Finish or abort the operation in the IDE first.",
-    };
-  }
-  if (code === "nothing_to_commit") {
-    return {
-      title: "Nothing to commit",
-      message: "The working tree has no changes to commit.",
-    };
-  }
-  if (code === "branch_not_found") {
-    return {
-      title: "Branch not found",
-      message: "That branch no longer exists. Choose another branch.",
-    };
-  }
-  if (code === "diverged") {
-    return {
-      title: "Update stopped",
-      message: "The branch has diverged from its upstream. Reconcile it in the IDE.",
-    };
-  }
-  if (code === "worktree_dirty") {
-    return {
-      title: "Update stopped",
-      message: "Commit or discard the changes that would be overwritten, then update again.",
-    };
-  }
-  if (code === "push_rejected") {
-    return {
-      title: "Push rejected",
-      message:
-        "The remote has commits you do not have. Fetch and update the branch, then try again.",
+      title: translate(`app.git.errors.${code}.title`),
+      message: translate(`app.git.errors.${code}.message`),
     };
   }
   if (code === "auth_failed") {
     return {
-      title: "Authentication failed",
-      message: server.length > 0 ? server : "Git could not authenticate with the remote.",
-    };
-  }
-  if (code === "timeout") {
-    return {
-      title: "Timed out",
-      message: "The git operation timed out. Refresh status before retrying.",
-    };
-  }
-  if (code === "output_too_large") {
-    return {
-      title: "Output too large",
-      message: "Git produced too much output to read here. Use the IDE for this repository.",
+      title: translate("app.git.errors.auth_failed.title"),
+      message: server.length > 0 ? server : translate("app.git.errors.auth_failed.message"),
     };
   }
   if (code === "invalid_input") {
     return {
-      title: "Check the input",
-      message: server.length > 0 ? server : "The value was not accepted.",
-    };
-  }
-  if (code === "outside_workspace") {
-    return {
-      title: "Repository path outside the workspace",
-      message:
-        "Git actions are blocked because the registered path is outside the coordinator workspace.",
-    };
-  }
-  if (code === "network") {
-    return {
-      title: "Connection lost",
-      message:
-        "The coordinator could not be reached. Check the connection and refresh status before retrying.",
+      title: translate("app.git.errors.invalid_input.title"),
+      message: server.length > 0 ? server : translate("app.git.errors.invalid_input.message"),
     };
   }
   const title =
     action === "commit"
-      ? "Commit failed"
+      ? translate("app.git.errors.commitFailedTitle")
       : action === "switch"
-        ? "Could not switch branch"
-        : "Action failed";
-  return { title, message: server.length > 0 ? server : "The git operation failed." };
+        ? translate("app.git.errors.switchFailedTitle")
+        : translate("app.git.errors.actionFailedTitle");
+  return {
+    title,
+    message: server.length > 0 ? server : translate("app.git.errors.actionFailedMessage"),
+  };
 }
 
 /** Port of the repository-body empty states for non-`ok` statuses. */
@@ -402,8 +356,8 @@ export function gitRepoEmptyState(status: GitStatus): GitRepoEmptyState | null {
   if (status.state === "not_git") {
     return {
       icon: "branch",
-      title: "Not a git repository",
-      body: "This application path is not a git working tree. Git status and actions are unavailable.",
+      title: translate("app.git.empty.notGit.title"),
+      body: translate("app.git.empty.notGit.body"),
       detail: null,
       action: "ide",
     };
@@ -411,8 +365,8 @@ export function gitRepoEmptyState(status: GitStatus): GitRepoEmptyState | null {
   if (status.state === "not_root") {
     return {
       icon: "folder",
-      title: "Not a repository root",
-      body: "This application is inside a larger git repository. Git actions are only available when the application directory is the repository root.",
+      title: translate("app.git.empty.notRoot.title"),
+      body: translate("app.git.empty.notRoot.body"),
       detail: typeof status.root === "string" ? status.root : null,
       action: "ide",
     };
@@ -420,8 +374,8 @@ export function gitRepoEmptyState(status: GitStatus): GitRepoEmptyState | null {
   if (status.state === "missing") {
     return {
       icon: "folder",
-      title: "Application path not found",
-      body: "The registered path does not exist. Restore it or update the application manifest.",
+      title: translate("app.git.empty.missing.title"),
+      body: translate("app.git.empty.missing.body"),
       detail: null,
       action: "project",
     };
@@ -429,7 +383,7 @@ export function gitRepoEmptyState(status: GitStatus): GitRepoEmptyState | null {
   return status.message !== undefined && status.message.length > 0
     ? {
         icon: "alert-triangle",
-        title: "Repository status unavailable",
+        title: translate("app.git.empty.unavailable.title"),
         body: status.message,
         detail: null,
         action: null,
@@ -440,17 +394,17 @@ export function gitRepoEmptyState(status: GitStatus): GitRepoEmptyState | null {
 /** Port of `changeLabel` for the screen-reader file status text. */
 export function changeCodeLabel(code: string | undefined): string {
   const value = typeof code === "string" ? code.toUpperCase() : "";
-  if (value === "M") return "Modified";
-  if (value === "A") return "Added";
-  if (value === "D") return "Deleted";
-  if (value === "R") return "Renamed";
-  if (value === "C") return "Copied";
-  if (value === "T") return "Type changed";
-  if (value === "UU") return "Unmerged";
-  if (value === "AA") return "Both added";
-  if (value === "DD") return "Both deleted";
-  if (value.includes("U")) return "Unmerged";
-  if (value === "U") return "Unmerged";
-  if (value === "?") return "Untracked";
-  return "Changed";
+  if (value === "M") return translate("app.git.changeCodes.modified");
+  if (value === "A") return translate("app.git.changeCodes.added");
+  if (value === "D") return translate("app.git.changeCodes.deleted");
+  if (value === "R") return translate("app.git.changeCodes.renamed");
+  if (value === "C") return translate("app.git.changeCodes.copied");
+  if (value === "T") return translate("app.git.changeCodes.typeChanged");
+  if (value === "UU") return translate("app.git.changeCodes.unmerged");
+  if (value === "AA") return translate("app.git.changeCodes.bothAdded");
+  if (value === "DD") return translate("app.git.changeCodes.bothDeleted");
+  if (value.includes("U")) return translate("app.git.changeCodes.unmerged");
+  if (value === "U") return translate("app.git.changeCodes.unmerged");
+  if (value === "?") return translate("app.git.changeCodes.untracked");
+  return translate("app.git.changeCodes.changed");
 }

@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BootPayload } from "../boot.js";
+import { applyUiLocale } from "../i18n/index.js";
 import LoginPage from "./LoginPage.vue";
 
 const mocks = vi.hoisted(() => ({
@@ -83,5 +84,19 @@ describe("LoginPage", () => {
     expect(wrapper.get("#token").attributes("type")).toBe("password");
     await wrapper.get("[data-password-toggle]").trigger("click");
     expect(wrapper.get("#token").attributes("type")).toBe("text");
+  });
+
+  it("renders Russian copy and validation messages", async () => {
+    await applyUiLocale("ru", "en");
+    try {
+      const wrapper = mount(LoginPage, { props: { boot: boot("/projects") } });
+      expect(wrapper.get("#login-title").text()).toBe("Вход оператора");
+      expect(wrapper.get("label[for='token']").text()).toBe("Токен оператора (обязательно)");
+      expect(wrapper.get("button[type='submit']").text()).toContain("Войти");
+      await wrapper.get("form").trigger("submit");
+      expect(wrapper.get("#token-error").text()).toContain("Введите токен оператора.");
+    } finally {
+      await applyUiLocale("en", "en");
+    }
   });
 });

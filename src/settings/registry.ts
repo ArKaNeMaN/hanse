@@ -1,5 +1,13 @@
 import { z } from "zod";
 import { defaultAppMemoryMb } from "../config/app-resources.js";
+import {
+  CODE_FONTS,
+  DEFAULT_CODE_FONT,
+  DEFAULT_CODE_LIGATURES,
+  DEFAULT_INTERFACE_FONT,
+  INTERFACE_FONTS,
+} from "../shared/fonts.js";
+import { DEFAULT_UI_LOCALE, SUPPORTED_LOCALES, type UiLocale } from "../shared/i18n/locale.js";
 import type { WebToolConfig } from "../web/types.js";
 import { apiBaseUrlSchema, chatIdSchema, publicBaseUrlSchema } from "./telegram.js";
 import type { EffectiveValue, MergeStrategy, NotificationMode, SettingsScope } from "./types.js";
@@ -23,6 +31,8 @@ export interface SettingsKeyDefinition<T = unknown> {
   clearable: boolean;
   /** Effective value when no scope contributes; a function is evaluated per resolve. */
   defaultValue: T | (() => T);
+  /** Optional allowed scopes; absent means all scopes. */
+  scopes?: readonly SettingsScope[];
 }
 
 export const llmModelSchema = z
@@ -199,6 +209,61 @@ export const notificationsIncludeAnswerDefinition: SettingsKeyDefinition<boolean
   defaultValue: true,
 };
 
+const uiLocaleSchema = z.enum(SUPPORTED_LOCALES as unknown as [UiLocale, ...UiLocale[]]);
+
+export const uiLocaleDefinition: SettingsKeyDefinition<UiLocale> = {
+  key: "ui.locale",
+  schema: uiLocaleSchema,
+  merge: "replace",
+  clearable: false,
+  defaultValue: DEFAULT_UI_LOCALE,
+  scopes: ["global"],
+};
+
+export const uiFallbackLocaleDefinition: SettingsKeyDefinition<UiLocale> = {
+  key: "ui.fallback_locale",
+  schema: uiLocaleSchema,
+  merge: "replace",
+  clearable: false,
+  defaultValue: DEFAULT_UI_LOCALE,
+  scopes: ["global"],
+};
+
+export const uiFontInterfaceDefinition: SettingsKeyDefinition<string> = {
+  key: "ui.font_interface",
+  schema: z.enum(INTERFACE_FONTS as unknown as [string, ...string[]]),
+  merge: "replace",
+  clearable: false,
+  defaultValue: DEFAULT_INTERFACE_FONT,
+  scopes: ["global"],
+};
+
+export const uiFontCodeDefinition: SettingsKeyDefinition<string> = {
+  key: "ui.font_code",
+  schema: z.enum(CODE_FONTS as unknown as [string, ...string[]]),
+  merge: "replace",
+  clearable: false,
+  defaultValue: DEFAULT_CODE_FONT,
+  scopes: ["global"],
+};
+
+export const uiCodeLigaturesDefinition: SettingsKeyDefinition<boolean> = {
+  key: "ui.code_ligatures",
+  schema: z.boolean(),
+  merge: "replace",
+  clearable: false,
+  defaultValue: DEFAULT_CODE_LIGATURES,
+  scopes: ["global"],
+};
+
+export const notificationsTelegramLocaleDefinition: SettingsKeyDefinition<UiLocale> = {
+  key: "notifications.telegram.locale",
+  schema: uiLocaleSchema,
+  merge: "replace",
+  clearable: true,
+  defaultValue: DEFAULT_UI_LOCALE,
+};
+
 /** Production key registry. */
 export const KEY_DEFINITIONS: readonly SettingsKeyDefinition[] = [
   llmModelDefinition,
@@ -212,9 +277,15 @@ export const KEY_DEFINITIONS: readonly SettingsKeyDefinition[] = [
   notificationsModeDefinition,
   notificationsTelegramEnabledDefinition,
   notificationsTelegramChatIdDefinition,
+  notificationsTelegramLocaleDefinition,
   notificationsPublicBaseUrlDefinition,
   notificationsTelegramApiBaseUrlDefinition,
   notificationsIncludeAnswerDefinition,
+  uiLocaleDefinition,
+  uiFallbackLocaleDefinition,
+  uiFontInterfaceDefinition,
+  uiFontCodeDefinition,
+  uiCodeLigaturesDefinition,
 ];
 
 const DEFINITIONS_BY_KEY = new Map(

@@ -11,8 +11,10 @@
  */
 
 import type { Handoff, HandoffReplyState, HandoffState } from "../../coordinator/handoff.js";
+import { t as serverT } from "../../i18n/server.js";
 import { isMasterApp } from "../../master/constants.js";
 import type { PreviewView } from "../../preview/types.js";
+import type { UiLocale } from "../../shared/i18n/locale.js";
 import { appDir } from "../apps.js";
 import type { ProcessDetail, SiteModel } from "../dashboard.js";
 import { type Crumb, ideFolderUrl, type RuntimeState } from "../ui.js";
@@ -97,6 +99,8 @@ export interface BuildChatPropsInput {
   readonly projectId: string;
   readonly appKey: string;
   readonly previews?: readonly PreviewView[];
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
 }
 
 function encoded(value: string): string {
@@ -155,11 +159,15 @@ export function buildChatProps(input: BuildChatPropsInput): ChatProps | undefine
   const skillsHref = `${appHref}/skills`;
   const ideHref = ideFolderUrl(folder);
   const handoffs = contextHandoffs(input.site, app.id);
+  const locale = input.locale ?? "en";
+  const fallbackLocale = input.fallbackLocale ?? "en";
+  const tr = (key: string, params?: Readonly<Record<string, unknown>>): string =>
+    serverT(locale, key, params, undefined, fallbackLocale);
   const breadcrumb: Crumb[] = [
-    { label: "Projects", href: "/projects" },
+    { label: tr("chat.props.projects"), href: "/projects" },
     { label: project.name, href: `/projects/${encoded(project.id)}` },
     { label: app.appKey, href: appHref },
-    { label: "Chat" },
+    { label: tr("chat.props.chat") },
   ];
 
   return {
@@ -203,7 +211,7 @@ export function buildChatProps(input: BuildChatPropsInput): ChatProps | undefine
       pending: app.deleting || project.deleting,
     },
     breadcrumb,
-    title: `${app.appKey} chat`,
+    title: tr("chat.props.title", { app: app.appKey }),
     topbar: {
       ideHref,
       needsInputCount: 0,

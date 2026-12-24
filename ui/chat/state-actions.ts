@@ -5,6 +5,7 @@
  * No action writes the URL or performs network I/O.
  */
 
+import { translate } from "../i18n/index.js";
 import { useChatContextStore } from "../stores/chat-context.js";
 import { type NoticeView, useChatFeedStore } from "../stores/chat-feed.js";
 import { useChatSessionStore } from "../stores/chat-session.js";
@@ -48,7 +49,7 @@ function isActive(sessionID: string | undefined, activeSessionID: string | null)
 
 function errorMessageText(message: string): string {
   const trimmed = message.trim();
-  return trimmed.length > 0 ? trimmed : "The agent failed without an error message.";
+  return trimmed.length > 0 ? trimmed : translate("chat.message.agentFailedNoError");
 }
 
 function toastMessage(message: string): string {
@@ -160,7 +161,7 @@ export function applyChatActions(actions: readonly ChatAction[]): RenderIntent[]
             {
               type: "notice",
               tone: "warning",
-              message: "A live update used an unknown part type; refreshing from history.",
+              message: translate("chat.stream.unknownPart"),
             },
           );
         }
@@ -185,7 +186,7 @@ export function applyChatActions(actions: readonly ChatAction[]): RenderIntent[]
             {
               type: "notice",
               tone: "warning",
-              message: "A large live update was skipped; refreshing that part from history.",
+              message: translate("chat.stream.partOmitted"),
             },
             { type: "reconcile", reason: "part-omitted", delayMs: RECONCILE_MS },
             { type: "scroll", target: "bottom", reason: "part-omitted" },
@@ -219,7 +220,11 @@ export function applyChatActions(actions: readonly ChatAction[]): RenderIntent[]
         intents.push(
           { type: "turn-refresh", reason: "session-error" },
           { type: "dirty-message", messageID: errorID },
-          { type: "toast", tone: "error", message: `Agent error: ${toastMessage(message)}` },
+          {
+            type: "toast",
+            tone: "error",
+            message: translate("chat.message.agentErrorToast", { message: toastMessage(message) }),
+          },
           { type: "notice", tone: "error", message },
           { type: "scroll", target: "bottom", reason: "session-error" },
           { type: "refresh", targets: ["context"] },
@@ -230,8 +235,8 @@ export function applyChatActions(actions: readonly ChatAction[]): RenderIntent[]
         const active = action.sessionID === activeSessionID;
         context.markCompacted(active);
         intents.push(
-          { type: "toast", tone: "success", message: "Session compacted." },
-          { type: "notice", tone: "info", message: "Session compacted." },
+          { type: "toast", tone: "success", message: translate("chat.message.sessionCompacted") },
+          { type: "notice", tone: "info", message: translate("chat.message.sessionCompacted") },
           { type: "refresh", targets: ["context"] },
         );
         break;

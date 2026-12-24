@@ -5,9 +5,11 @@
  * ChatPage owns dispatch.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { resolveComposerCommand } from "../../../assets/chat-commands.js";
 import type { CommandEntry } from "../../../src/opencode/commands.js";
 import type { CommandConfirmRequest, CommandPaletteStatus } from "../../chat/types.js";
+import { translate } from "../../i18n/index.js";
 
 const props = defineProps<{
   open: boolean;
@@ -20,6 +22,7 @@ const props = defineProps<{
   master?: boolean;
 }>();
 
+const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
   select: [entry: CommandEntry];
   close: [];
@@ -42,9 +45,14 @@ const filtered = computed(() => {
 });
 const capped = computed(() => filtered.value.slice(0, PALETTE_RENDER_LIMIT));
 const groups = computed(() => [
-  { label: "Hanse", entries: capped.value.filter((entry) => entry.source === "hanse") },
   {
-    label: "Application commands",
+    key: "hanse",
+    label: t("chat.commands.groupHanse"),
+    entries: capped.value.filter((entry) => entry.source === "hanse"),
+  },
+  {
+    key: "application",
+    label: t("chat.commands.groupApplication"),
     entries: capped.value.filter((entry) => entry.source === "opencode"),
   },
 ]);
@@ -56,24 +64,24 @@ const enabledIndexes = computed(() =>
     .map((row) => row.index),
 );
 const statusText = computed(() => {
-  if (props.status === "loading") return "Loading commands…";
+  if (props.status === "loading") return t("chat.commands.loading");
   const total = filtered.value.length;
-  if (total === 0) return "No matching commands";
+  if (total === 0) return t("chat.commands.noMatches");
   if (total > PALETTE_RENDER_LIMIT) {
-    return `Showing ${PALETTE_RENDER_LIMIT} of ${total}. Refine your search.`;
+    return t("chat.commands.showing", { limit: PALETTE_RENDER_LIMIT, total });
   }
-  return `${total} command${total === 1 ? "" : "s"}`;
+  return translate("chat.commands.count", { count: total }, total);
 });
 const sourceNotice = computed(() => {
   if (props.warning !== undefined && props.warning !== null && props.warning.length > 0) {
     return props.warning;
   }
-  if (props.status === "stopped") return "Application commands load when the agent starts.";
+  if (props.status === "stopped") return t("chat.commands.stopped");
   if (props.status === "unavailable") {
-    return "Application commands are unavailable; Hanse commands still work.";
+    return t("chat.commands.unavailable");
   }
   if (props.status === "unconfigured") {
-    return "No agent runtime is configured; Hanse commands still work.";
+    return t("chat.commands.unconfigured");
   }
   return null;
 });
@@ -81,7 +89,7 @@ const shadowText = computed(() => {
   const names = props.shadowed ?? [];
   return names.length === 0
     ? null
-    : `Provided by the application: ${names.map((name) => `/${name}`).join(", ")}`;
+    : t("chat.commands.shadowed", { names: names.map((name) => `/${name}`).join(", ") });
 });
 const confirmOpen = computed(() => props.confirm !== undefined && props.confirm !== null);
 
@@ -90,17 +98,27 @@ function isDisabled(entry: CommandEntry): boolean {
   const resolved = resolveComposerCommand(props.commands, entry.name, {
     listAvailable: sourceReady.value,
     master: props.master === true,
+    t: translate,
   });
   return resolved.kind === "disabled";
 }
 
 function unavailableReason(entry: CommandEntry): string {
-  if (entry.unavailableReason !== undefined) return entry.unavailableReason;
   const resolved = resolveComposerCommand(props.commands, entry.name, {
     listAvailable: sourceReady.value,
     master: props.master === true,
+    t: translate,
   });
-  return resolved.kind === "disabled" ? resolved.reason : "";
+  return resolved.kind === "disabled" ? resolved.reason : (entry.unavailableReason ?? "");
+}
+
+function displayDescription(entry: CommandEntry): string {
+  if (entry.source === "hanse" && entry.action !== undefined) {
+    const key = `chat.commands.description.${entry.action}`;
+    const translated = translate(key);
+    if (translated !== key) return translated;
+  }
+  return entry.description ?? "";
 }
 
 function firstEnabled(): number {
@@ -220,12 +238,12 @@ onBeforeUnmount(uninstall);
 <template>
   <div v-if="open" class="command-palette" data-command-palette>
     <div class="command-palette__head">
-      <span class="overline">Commands</span>
+      <span class="overline">{{ t("chat.commands.header") }}</span>
       <span class="command-palette__status" role="status" aria-live="polite" aria-atomic="true">
         {{ statusText }}
       </span>
     </div>
-    <div class="command-palette__list" role="listbox" aria-label="Slash commands">
+    <div class="command-palette__list" role="listbox" :aria-label="t('chat.commands.listLabel')">
       <!-- biome-ignore lint/a11y/useSemanticElements: listbox group semantics match the legacy palette -->
       <div
         v-for="group in groups"
@@ -238,13 +256,13 @@ onBeforeUnmount(uninstall);
         <p
           v-if="
             group.entries.length === 0 &&
-            group.label === 'Application commands' &&
+            group.key === 'application' &&
             filter.trim().length === 0 &&
             sourceReady
           "
           class="command-palette__empty"
         >
-          No application commands
+          {{ t("chat.commands.emptyApplication") }}
         </p>
         <button
           v-for="entry in group.entries"
@@ -271,11 +289,11 @@ onBeforeUnmount(uninstall);
         >
           <span class="command-palette__name mono">/{{ entry.name }}</span>
           <span
-            v-if="entry.description !== undefined"
+            v-if="displayDescription(entry).length > 0"
             class="command-palette__desc"
-            :title="entry.description"
+            :title="displayDescription(entry)"
           >
-            {{ entry.description }}
+            {{ displayDescription(entry) }}
           </span>
           <span v-if="isDisabled(entry)" class="command-palette__reason">
             {{ unavailableReason(entry) }}
@@ -314,7 +332,7 @@ onBeforeUnmount(uninstall);
           data-command-confirm-cancel
           @click="emit('confirm-result', false)"
         >
-          {{ confirm.cancelLabel ?? "Cancel" }}
+          {{ confirm.cancelLabel ?? t("common.cancel") }}
         </button>
         <button
           class="btn btn-danger btn-sm"
@@ -322,7 +340,7 @@ onBeforeUnmount(uninstall);
           data-command-confirm-accept
           @click="emit('confirm-result', true)"
         >
-          {{ confirm.confirmLabel ?? "Confirm" }}
+          {{ confirm.confirmLabel ?? t("chat.commands.confirm") }}
         </button>
       </footer>
     </div>

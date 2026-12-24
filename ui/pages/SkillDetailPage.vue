@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
@@ -25,6 +26,7 @@ const route = useRoute();
 const router = useRouter();
 const toasts = useToastStore();
 const queryClient = useQueryClient();
+const { t } = useI18n({ useScope: "global" });
 
 function queryString(value: unknown): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -77,7 +79,7 @@ const failure = computed(() => {
   const error = detailQuery.error.value;
   return error instanceof ApiError || error instanceof Error
     ? error.message
-    : "Could not load the skill.";
+    : t("skills.ui.loadSkillError");
 });
 
 /* ------------------------------------------------------------------------- */
@@ -201,12 +203,15 @@ async function save(): Promise<void> {
     markSkillsMutated();
     queryClient.removeQueries({ queryKey: ["skills-inventory"] });
     await refreshDetail();
-    toasts.push(draft.value.enabled ? "Skill saved." : "Skill disabled here.", "success");
+    toasts.push(
+      draft.value.enabled ? t("skills.ui.detail.toastSaved") : t("skills.ui.detail.toastDisabled"),
+      "success",
+    );
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "The skill could not be saved.";
+        : t("skills.ui.detail.saveError");
     clientError.value = { message, field: null };
     toasts.push(message, "error");
   } finally {
@@ -221,7 +226,7 @@ function discard(): void {
   }
   draft.value = draftFromView(value);
   clientError.value = null;
-  toasts.push("Changes discarded.", "success");
+  toasts.push(t("skills.ui.detail.toastDiscarded"), "success");
 }
 
 function confirmAction(form: SkillActionFormProps): boolean {
@@ -250,13 +255,16 @@ async function runAction(form: SkillActionFormProps, enabled: "1" | "0"): Promis
     });
     markSkillsMutated();
     queryClient.removeQueries({ queryKey: ["skills-inventory"] });
-    toasts.push(enabled === "0" ? "Skill disabled here." : "Skill overridden here.", "success");
+    toasts.push(
+      enabled === "0" ? t("skills.ui.detail.toastDisabled") : t("skills.ui.detail.toastOverridden"),
+      "success",
+    );
     void router.push(form.returnTo);
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "The skill action failed.";
+        : t("skills.ui.detail.actionError");
     toasts.push(message, "error");
   } finally {
     submitting.value = false;
@@ -272,13 +280,13 @@ async function revert(form: SkillActionFormProps): Promise<void> {
     await apiMutation(form.action, { json: { return_to: form.returnTo } });
     markSkillsMutated();
     queryClient.removeQueries({ queryKey: ["skills-inventory"] });
-    toasts.push("Skill reverted to inherited.", "success");
+    toasts.push(t("skills.ui.detail.toastReverted"), "success");
     void router.push(form.returnTo);
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "The skill could not be reverted.";
+        : t("skills.ui.detail.revertError");
     toasts.push(message, "error");
   } finally {
     submitting.value = false;
@@ -292,7 +300,7 @@ async function removeSkill(danger: SkillDangerProps): Promise<void> {
   }
   deleteError.value = null;
   if (!danger.invalidName && confirmName.value !== danger.expectedName) {
-    deleteError.value = "The confirmation name does not match this skill.";
+    deleteError.value = t("skills.ui.detail.confirmMismatch");
     return;
   }
   submitting.value = true;
@@ -305,13 +313,16 @@ async function removeSkill(danger: SkillDangerProps): Promise<void> {
     });
     markSkillsMutated();
     queryClient.removeQueries({ queryKey: ["skills-inventory"] });
-    toasts.push(value.row.enabled ? "Skill deleted." : "Skill reverted to inherited.", "success");
+    toasts.push(
+      value.row.enabled ? t("skills.ui.detail.toastDeleted") : t("skills.ui.detail.toastReverted"),
+      "success",
+    );
     void router.push(danger.returnTo);
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "The skill could not be deleted.";
+        : t("skills.ui.detail.deleteError");
     deleteError.value = message;
     toasts.push(message, "error");
   } finally {
@@ -333,15 +344,15 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
     await refreshDetail();
     toasts.push(
       result.restarted === false
-        ? "Agent is not running; skills apply on next start."
-        : "Agent restarted.",
+        ? t("skills.ui.detail.restartNotRunning")
+        : t("skills.ui.detail.restarted"),
       "success",
     );
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "The agent could not be restarted.";
+        : t("skills.ui.detail.restartError");
     toasts.push(message, "error");
   } finally {
     submitting.value = false;
@@ -352,8 +363,10 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
 <template>
   <header class="page-header">
     <div class="page-header__main">
-      <p class="overline">{{ view?.header.overline ?? "Skill" }}</p>
-      <h1 class="page-title">{{ view?.header.title ?? "Skill" }}</h1>
+      <p class="overline">
+        {{ view?.header.overline ?? t("skills.labels.detailTitle") }}
+      </p>
+      <h1 class="page-title">{{ view?.header.title ?? t("skills.labels.detailTitle") }}</h1>
       <p class="page-description">{{ view?.header.description ?? "" }}</p>
       <div v-if="view !== undefined" class="page-meta">
         <span v-for="entry in view.header.meta" :key="entry" class="mono">{{ entry }}</span>
@@ -447,18 +460,18 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
       role="status"
       aria-live="polite"
     >
-      Updating skill…
+      {{ t("skills.ui.detail.updating") }}
     </p>
 
     <section v-if="failed && view === undefined" class="card">
       <div class="card__head">
         <h2 class="card__title">
-          {{ notFound ? "Skill not found" : "Skill could not be loaded" }}
+          {{ notFound ? t("skills.ui.detail.notFound") : t("skills.ui.detail.couldNotLoad") }}
         </h2>
       </div>
       <div class="card__body stack--tight">
         <p class="form-error" role="alert">
-          {{ notFound ? "This skill does not exist or was deleted." : failure }}
+          {{ notFound ? t("skills.ui.detail.notFoundBody") : failure }}
         </p>
         <div class="cluster">
           <button
@@ -467,15 +480,17 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
             type="button"
             @click="detailQuery.refetch()"
           >
-            <AppIcon name="refresh" />Retry
+            <AppIcon name="refresh" />{{ t("common.retry") }}
           </button>
-          <RouterLink class="btn btn-secondary btn-sm" to="/skills">Global skills</RouterLink>
+          <RouterLink class="btn btn-secondary btn-sm" to="/skills">
+            {{ t("skills.ui.globalSkills") }}
+          </RouterLink>
         </div>
       </div>
     </section>
 
     <p v-else-if="view === undefined" class="hint" role="status" aria-live="polite">
-      Loading skill…
+      {{ t("skills.ui.loadingSkill") }}
     </p>
 
     <template v-else>
@@ -486,13 +501,13 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
         </span>
         <SmartLink class="small" :to="view.contextPage">{{ view.labels.backToSkills }}</SmartLink>
         <span class="hint">
-          Source:
+          {{ t("skills.ui.sourceColon") }}
           <strong class="mono">{{
             view.row.scope === "app"
-              ? "Application"
+              ? t("skills.scope.app")
               : view.row.scope === "project"
-                ? "Project"
-                : "Global"
+                ? t("skills.scope.project")
+                : t("skills.scope.global")
           }}</strong>
           · {{ view.state.note }}
         </span>
@@ -504,7 +519,9 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
         role="status"
         data-skill-restart-banner
       >
-        <p class="settings-warning__title"><AppIcon name="refresh" />Restart required</p>
+        <p class="settings-warning__title">
+          <AppIcon name="refresh" />{{ t("skills.ui.restartRequired") }}
+        </p>
         <p class="small">{{ view.restart.hint }}</p>
         <div v-for="entry in view.restart.entries" :key="entry.appKey" class="cluster">
           <SmartLink class="small" :to="entry.href">{{ entry.appKey }}</SmartLink>
@@ -514,7 +531,7 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
             :disabled="submitting"
             @click="restart(entry)"
           >
-            <AppIcon name="refresh" />Restart agent
+            <AppIcon name="refresh" />{{ t("skills.ui.restartAgent") }}
           </button>
         </div>
       </section>
@@ -543,11 +560,15 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
         role="alert"
         data-skill-issues
       >
-        <p class="settings-warning__title"><AppIcon name="alert-triangle" />Issues</p>
+        <p class="settings-warning__title">
+          <AppIcon name="alert-triangle" />{{ t("skills.ui.detail.issues") }}
+        </p>
         <ul class="stack--tight">
           <li v-for="issue in view.issues" :key="`${issue.code}-${issue.message}`">
             {{ issue.message }}
-            <a v-if="issue.anchor !== null" class="small" :href="issue.anchor">Repair</a>
+            <a v-if="issue.anchor !== null" class="small" :href="issue.anchor">
+              {{ t("skills.ui.detail.repair") }}
+            </a>
           </li>
         </ul>
       </section>
@@ -565,7 +586,9 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
           <input type="hidden" name="return_to" :value="view.form?.returnTo">
           <div class="skill-editbar" data-skill-editbar>
             <p class="hint" data-skill-status role="status">
-              {{ submitting ? "Saving…" : "All changes saved" }}
+              {{
+                submitting ? t("skills.ui.detail.saving") : t("skills.ui.detail.allChangesSaved")
+              }}
             </p>
             <button
               class="btn btn-primary"
@@ -593,10 +616,20 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
               <AppIcon name="alert-triangle" />{{ displayedError.message }}
             </p>
           </div>
-          <p v-if="view.conflict !== null" class="field-error" role="alert" data-skill-conflict>
-            This name already exists at this scope.
-            <SmartLink :to="view.conflict.href">Open the existing skill</SmartLink>.
-          </p>
+          <i18n-t
+            v-if="view.conflict !== null"
+            keypath="skills.ui.detail.conflict"
+            tag="p"
+            class="field-error"
+            role="alert"
+            data-skill-conflict
+          >
+            <template #link>
+              <SmartLink :to="view.conflict.href">
+                {{ t("skills.ui.detail.openExistingSkill") }}
+              </SmartLink>
+            </template>
+          </i18n-t>
 
           <SkillBundleEditor
             ref="editor"
@@ -611,13 +644,13 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
 
         <section v-if="view.danger !== null" class="card skill-danger" data-skill-danger>
           <div class="card__head">
-            <h2 class="card__title">Danger zone</h2>
+            <h2 class="card__title">{{ t("skills.ui.detail.dangerZone") }}</h2>
           </div>
           <div class="card__body stack">
             <p class="small">{{ view.danger.explanation }}</p>
             <div v-if="!view.danger.invalidName" class="field">
               <label class="label" for="skill-confirm-name">
-                Type the exact skill name to confirm
+                {{ t("skills.ui.detail.confirmNameLabel") }}
               </label>
               <input
                 id="skill-confirm-name"
@@ -670,7 +703,7 @@ async function restart(entry: SkillPendingAppProps): Promise<void> {
           data-skill-danger
         >
           <div class="card__head">
-            <h2 class="card__title">Danger zone</h2>
+            <h2 class="card__title">{{ t("skills.ui.detail.dangerZone") }}</h2>
           </div>
           <div class="card__body stack">
             <p class="small">{{ view.danger.explanation }}</p>

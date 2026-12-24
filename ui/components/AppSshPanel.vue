@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type {
   AppSshAllowlistResponse,
@@ -26,12 +27,28 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ changed: [] }>();
+const { t } = useI18n({ useScope: "global" });
 const toasts = useToastStore();
 
 const GRANT_PILLS: Record<AppSshGrantState, PillSpec> = {
-  active: { variant: "status", dataState: "delivered", icon: "check", label: "Active" },
-  expired: { variant: "status", dataState: "expired", icon: "hourglass", label: "Expired" },
-  revoked: { variant: "status", dataState: "cancelled", icon: "slash", label: "Revoked" },
+  active: {
+    variant: "status",
+    dataState: "delivered",
+    icon: "check",
+    label: t("app.ssh.grantStates.active"),
+  },
+  expired: {
+    variant: "status",
+    dataState: "expired",
+    icon: "hourglass",
+    label: t("app.ssh.grantStates.expired"),
+  },
+  revoked: {
+    variant: "status",
+    dataState: "cancelled",
+    icon: "slash",
+    label: t("app.ssh.grantStates.revoked"),
+  },
 };
 
 const APPROVAL_PILLS: Record<AppSshApprovalStatus, PillSpec> = {
@@ -39,20 +56,65 @@ const APPROVAL_PILLS: Record<AppSshApprovalStatus, PillSpec> = {
     variant: "status",
     dataState: "awaiting_approval",
     icon: "stamp",
-    label: "Pending",
+    label: t("app.ssh.approvalStates.pending"),
   },
-  approved: { variant: "status", dataState: "delivered", icon: "check", label: "Approved" },
-  rejected: { variant: "status", dataState: "rejected", icon: "x", label: "Rejected" },
-  expired: { variant: "status", dataState: "expired", icon: "hourglass", label: "Expired" },
-  superseded: { variant: "status", dataState: "cancelled", icon: "slash", label: "Superseded" },
+  approved: {
+    variant: "status",
+    dataState: "delivered",
+    icon: "check",
+    label: t("app.ssh.approvalStates.approved"),
+  },
+  rejected: {
+    variant: "status",
+    dataState: "rejected",
+    icon: "x",
+    label: t("app.ssh.approvalStates.rejected"),
+  },
+  expired: {
+    variant: "status",
+    dataState: "expired",
+    icon: "hourglass",
+    label: t("app.ssh.approvalStates.expired"),
+  },
+  superseded: {
+    variant: "status",
+    dataState: "cancelled",
+    icon: "slash",
+    label: t("app.ssh.approvalStates.superseded"),
+  },
 };
 
 const OUTCOME_PILLS: Record<string, PillSpec> = {
-  running: { variant: "status", dataState: "in_progress", icon: "loader", label: "Running" },
-  error: { variant: "status", dataState: "failed", icon: "alert-triangle", label: "Error" },
-  ok: { variant: "status", dataState: "delivered", icon: "check", label: "OK" },
-  exit: { variant: "status", dataState: "rejected", icon: "x", label: "Exit" },
-  recorded: { variant: "status", dataState: "queued", icon: "clock", label: "Recorded" },
+  running: {
+    variant: "status",
+    dataState: "in_progress",
+    icon: "loader",
+    label: t("app.ssh.outcomes.running"),
+  },
+  error: {
+    variant: "status",
+    dataState: "failed",
+    icon: "alert-triangle",
+    label: t("app.ssh.outcomes.error"),
+  },
+  ok: {
+    variant: "status",
+    dataState: "delivered",
+    icon: "check",
+    label: t("app.ssh.outcomes.ok"),
+  },
+  exit: {
+    variant: "status",
+    dataState: "rejected",
+    icon: "x",
+    label: t("app.ssh.outcomes.exit"),
+  },
+  recorded: {
+    variant: "status",
+    dataState: "queued",
+    icon: "clock",
+    label: t("app.ssh.outcomes.recorded"),
+  },
 };
 
 const hosts = ref<readonly AppSshHostProps[]>([]);
@@ -99,10 +161,6 @@ function auditPill(entry: AppSshAuditProps): PillSpec {
   return OUTCOME_PILLS[entry.outcome] ?? OUTCOME_PILLS.recorded ?? APPROVAL_PILLS.pending;
 }
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
 function isAllowed(hostId: string): boolean {
   return allowed.value.includes(hostId);
 }
@@ -127,7 +185,7 @@ async function loadHosts(): Promise<void> {
     allowed.value = scoped.hosts.map((host) => host.id);
     hostsLoaded.value = true;
   } catch (error) {
-    hostsError.value = errorMessage(error, "Could not load the SSH allowlist.");
+    hostsError.value = errorMessage(error, t("app.ssh.errors.loadAllowlist"));
   } finally {
     hostsLoading.value = false;
   }
@@ -142,10 +200,10 @@ async function saveAllowlist(): Promise<void> {
     });
     hostsLoaded.value = false;
     await loadHosts();
-    toasts.push("Allowlist saved", "success");
+    toasts.push(t("app.ssh.toasts.allowlistSaved"), "success");
     emit("changed");
   } catch (error) {
-    toasts.push(errorMessage(error, "Could not save the SSH allowlist."), "error");
+    toasts.push(errorMessage(error, t("app.ssh.errors.saveAllowlist")), "error");
   } finally {
     busy.value = null;
   }
@@ -158,10 +216,10 @@ async function revokeGrant(grant: AppSshGrantProps): Promise<void> {
     await apiMutation(`${allowedUrl.value}/grants/${encodeURIComponent(grant.id)}/revoke`, {
       json: {},
     });
-    toasts.push("Grant revoked", "success");
+    toasts.push(t("app.ssh.toasts.grantRevoked"), "success");
     emit("changed");
   } catch (error) {
-    toasts.push(errorMessage(error, "Could not revoke the grant."), "error");
+    toasts.push(errorMessage(error, t("app.ssh.errors.revokeGrant")), "error");
   } finally {
     busy.value = null;
   }
@@ -178,10 +236,10 @@ async function decide(
       `/api/apps/${encodeURIComponent(props.appKey)}/ssh/approvals/${encodeURIComponent(approval.id)}/decision?project=${encodeURIComponent(props.projectId)}`,
       { json: { decision } },
     );
-    toasts.push("Approval recorded", "success");
+    toasts.push(t("app.ssh.toasts.approvalRecorded"), "success");
     emit("changed");
   } catch (error) {
-    toasts.push(errorMessage(error, "Could not record the approval."), "error");
+    toasts.push(errorMessage(error, t("app.ssh.errors.recordApproval")), "error");
   } finally {
     busy.value = null;
   }
@@ -193,9 +251,9 @@ async function refreshAudit(): Promise<void> {
   try {
     const data = await apiQuery<AppSshAuditResponse>(auditUrl.value);
     auditRows.value = data.audit;
-    toasts.push("Audit refreshed.", "success");
+    toasts.push(t("app.ssh.toasts.auditRefreshed"), "success");
   } catch (error) {
-    toasts.push(errorMessage(error, "Could not refresh the SSH audit."), "error");
+    toasts.push(errorMessage(error, t("app.ssh.errors.refreshAudit")), "error");
   } finally {
     busy.value = null;
   }
@@ -210,35 +268,46 @@ function onManageToggle(event: Event): void {
 <template>
   <section class="card section" id="ssh-panel" aria-labelledby="ssh-panel-title">
     <div class="card__head">
-      <h2 class="card__title" id="ssh-panel-title">SSH access</h2>
+      <h2 class="card__title" id="ssh-panel-title">{{ t("app.ssh.title") }}</h2>
       <a class="btn btn-ghost btn-sm" id="ssh-manage" :href="ssh.href">
-        <AppIcon name="terminal" />Manage
+        <AppIcon name="terminal" />{{ t("app.ssh.manage") }}
       </a>
     </div>
     <div class="card__body stack--tight">
-      <p class="small">{{ plural(ssh.hosts, "allowed host") }}</p>
+      <p class="small">
+        {{ t("app.ssh.summary.allowedHosts", { count: ssh.hosts }, ssh.hosts) }}
+      </p>
       <p v-if="ssh.pendingApprovals > 0" class="cluster">
         <span class="status" data-state="awaiting_approval">
-          <AppIcon name="stamp" />{{ plural(ssh.pendingApprovals, "pending approval") }}
+          <AppIcon name="stamp" />
+          {{
+            t(
+              "app.ssh.summary.pendingApprovals",
+              { count: ssh.pendingApprovals },
+              ssh.pendingApprovals,
+            )
+          }}
         </span>
       </p>
-      <p v-else-if="ssh.available" class="small">No pending approvals.</p>
+      <p v-else-if="ssh.available" class="small">{{ t("app.ssh.noPending") }}</p>
       <p v-if="!ssh.available" class="hint" id="ssh-unavailable">
-        SSH access is unavailable. Open the SSH console to configure hosts.
+        {{ t("app.ssh.unavailable") }}
       </p>
     </div>
 
     <template v-if="ssh.available">
       <details class="disclosure" id="ssh-access-manage" @toggle="onManageToggle">
         <summary>
-          Manage allowed hosts<AppIcon name="chevron-down" class-name="disclosure__chevron" />
+          {{ t("app.ssh.allowlist.summary") }}
+          <AppIcon name="chevron-down" class-name="disclosure__chevron" />
         </summary>
         <div class="card__body stack--tight">
           <p class="hint">
-            Only checked hosts are available to this application. Unchecking a host revokes its
-            active grant.
+            {{ t("app.ssh.allowlist.hint") }}
           </p>
-          <p v-if="hostsLoading" class="hint" role="status">Loading hosts…</p>
+          <p v-if="hostsLoading" class="hint" role="status">
+            {{ t("app.ssh.allowlist.loading") }}
+          </p>
           <p v-if="hostsError !== null" class="field-error" role="alert">{{ hostsError }}</p>
           <ul v-if="hostsLoaded" class="stack--tight" id="ssh-allowlist">
             <li v-for="host in hosts" :key="host.id" class="cluster">
@@ -265,52 +334,57 @@ function onManageToggle(event: Event): void {
               :aria-busy="busy === 'allowlist' ? 'true' : undefined"
               @click="saveAllowlist"
             >
-              <AppIcon name="check" />{{ busy === "allowlist" ? "Saving…" : "Save allowlist" }}
+              <AppIcon name="check" />
+              {{
+                busy === "allowlist" ? t("app.ssh.allowlist.saving") : t("app.ssh.allowlist.save")
+              }}
             </button>
           </div>
         </div>
       </details>
 
       <div class="card__head">
-        <h3 class="card__title" id="ssh-grants-title">Active grants</h3>
+        <h3 class="card__title" id="ssh-grants-title">{{ t("app.ssh.grants.title") }}</h3>
         <span class="mono">{{ ssh.grants.length }}</span>
       </div>
       <div class="card__body" :class="{ 'card__body--flush': ssh.grants.length > 0 }">
-        <p v-if="ssh.grants.length === 0" class="hint">No app-scoped grants.</p>
+        <p v-if="ssh.grants.length === 0" class="hint">{{ t("app.ssh.grants.empty") }}</p>
         <div v-else class="table-wrap">
           <table class="table table--stack" id="ssh-grants" aria-labelledby="ssh-grants-title">
             <thead>
               <tr>
-                <th scope="col">Host</th>
-                <th scope="col">State</th>
-                <th scope="col">Granted</th>
-                <th scope="col">Last used</th>
-                <th scope="col">Idle expires</th>
-                <th scope="col">Actions</th>
+                <th scope="col">{{ t("app.ssh.columns.host") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.state") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.granted") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.lastUsed") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.idleExpires") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.actions") }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="grant in ssh.grants" :key="grant.id">
-                <td data-label="Host">
+                <td :data-label="t('app.ssh.columns.host')">
                   <span class="mono">{{ grant.hostName }}</span>
                 </td>
-                <td data-label="State"><StatusPill :pill="grantPill(grant)" /></td>
-                <td data-label="Granted">
+                <td :data-label="t('app.ssh.columns.state')">
+                  <StatusPill :pill="grantPill(grant)" />
+                </td>
+                <td :data-label="t('app.ssh.columns.granted')">
                   <time :datetime="grant.grantedAt" :title="absoluteTime(grant.grantedAt)">
                     {{ timeAgo(grant.grantedAt) }}
                   </time>
                 </td>
-                <td data-label="Last used">
+                <td :data-label="t('app.ssh.columns.lastUsed')">
                   <time :datetime="grant.lastUsedAt" :title="absoluteTime(grant.lastUsedAt)">
                     {{ timeAgo(grant.lastUsedAt) }}
                   </time>
                 </td>
-                <td data-label="Idle expires">
+                <td :data-label="t('app.ssh.columns.idleExpires')">
                   <time :datetime="grant.idleExpiresAt" :title="absoluteTime(grant.idleExpiresAt)">
                     {{ absoluteTime(grant.idleExpiresAt) }}
                   </time>
                 </td>
-                <td data-label="Actions">
+                <td :data-label="t('app.ssh.columns.actions')">
                   <button
                     v-if="grant.state !== 'revoked'"
                     class="btn btn-ghost btn-sm"
@@ -319,7 +393,7 @@ function onManageToggle(event: Event): void {
                     :aria-busy="busy === `revoke:${grant.id}` ? 'true' : undefined"
                     @click="revokeGrant(grant)"
                   >
-                    Revoke
+                    {{ t("app.ssh.grants.revoke") }}
                   </button>
                 </td>
               </tr>
@@ -329,11 +403,11 @@ function onManageToggle(event: Event): void {
       </div>
 
       <div class="card__head">
-        <h3 class="card__title" id="ssh-approvals-title">Pending approvals</h3>
+        <h3 class="card__title" id="ssh-approvals-title">{{ t("app.ssh.approvals.title") }}</h3>
         <span class="mono">{{ ssh.approvals.length }}</span>
       </div>
       <div class="card__body" :class="{ 'card__body--flush': ssh.approvals.length > 0 }">
-        <p v-if="ssh.approvals.length === 0" class="hint">No pending approvals.</p>
+        <p v-if="ssh.approvals.length === 0" class="hint">{{ t("app.ssh.noPending") }}</p>
         <div v-else class="table-wrap">
           <table
             class="table table--stack"
@@ -342,30 +416,34 @@ function onManageToggle(event: Event): void {
           >
             <thead>
               <tr>
-                <th scope="col">Host</th>
-                <th scope="col">Action</th>
-                <th scope="col">Command</th>
-                <th scope="col">State</th>
-                <th scope="col">Expires</th>
-                <th scope="col">Actions</th>
+                <th scope="col">{{ t("app.ssh.columns.host") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.action") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.command") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.state") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.expires") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.actions") }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="approval in ssh.approvals" :key="approval.id">
-                <td data-label="Host"><span class="mono">{{ approval.hostName }}</span></td>
-                <td data-label="Action">
+                <td :data-label="t('app.ssh.columns.host')">
+                  <span class="mono">{{ approval.hostName }}</span>
+                </td>
+                <td :data-label="t('app.ssh.columns.action')">
                   <span class="badge badge--mono">{{ approval.action }}</span>
                 </td>
-                <td data-label="Command">
+                <td :data-label="t('app.ssh.columns.command')">
                   <span class="mono">{{ approval.commandPreview }}</span>
                 </td>
-                <td data-label="State"><StatusPill :pill="approvalPill(approval)" /></td>
-                <td data-label="Expires">
+                <td :data-label="t('app.ssh.columns.state')">
+                  <StatusPill :pill="approvalPill(approval)" />
+                </td>
+                <td :data-label="t('app.ssh.columns.expires')">
                   <time :datetime="approval.expiresAt" :title="absoluteTime(approval.expiresAt)">
                     {{ absoluteTime(approval.expiresAt) }}
                   </time>
                 </td>
-                <td data-label="Actions">
+                <td :data-label="t('app.ssh.columns.actions')">
                   <button
                     class="btn btn-primary btn-sm"
                     type="button"
@@ -373,7 +451,7 @@ function onManageToggle(event: Event): void {
                     :aria-busy="busy === `decision:${approval.id}:approve` ? 'true' : undefined"
                     @click="decide(approval, 'approve')"
                   >
-                    Approve
+                    {{ t("app.ssh.approvals.approve") }}
                   </button>
                   <button
                     class="btn btn-ghost btn-sm"
@@ -382,7 +460,7 @@ function onManageToggle(event: Event): void {
                     :aria-busy="busy === `decision:${approval.id}:reject` ? 'true' : undefined"
                     @click="decide(approval, 'reject')"
                   >
-                    Reject
+                    {{ t("app.ssh.approvals.reject") }}
                   </button>
                 </td>
               </tr>
@@ -392,15 +470,15 @@ function onManageToggle(event: Event): void {
       </div>
 
       <div class="card__head">
-        <h3 class="card__title" id="ssh-audit-title">Recent audit</h3>
+        <h3 class="card__title" id="ssh-audit-title">{{ t("app.ssh.audit.title") }}</h3>
         <div class="cluster">
           <span class="mono">{{ auditRows.length }}</span>
           <button
             class="btn btn-ghost btn-icon btn-sm"
             id="ssh-audit-refresh"
             type="button"
-            aria-label="Refresh SSH audit"
-            title="Refresh SSH audit"
+            :aria-label="t('app.ssh.audit.refresh')"
+            :title="t('app.ssh.audit.refresh')"
             :disabled="busy !== null"
             @click="refreshAudit"
           >
@@ -409,29 +487,33 @@ function onManageToggle(event: Event): void {
         </div>
       </div>
       <div class="card__body" :class="{ 'card__body--flush': auditRows.length > 0 }">
-        <p v-if="auditRows.length === 0" class="hint">No audit entries.</p>
+        <p v-if="auditRows.length === 0" class="hint">{{ t("app.ssh.audit.empty") }}</p>
         <div v-else class="table-wrap">
           <table class="table table--stack" id="ssh-audit" aria-labelledby="ssh-audit-title">
             <thead>
               <tr>
-                <th scope="col">Host</th>
-                <th scope="col">Action</th>
-                <th scope="col">Command</th>
-                <th scope="col">Outcome</th>
-                <th scope="col">Started</th>
+                <th scope="col">{{ t("app.ssh.columns.host") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.action") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.command") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.outcome") }}</th>
+                <th scope="col">{{ t("app.ssh.columns.started") }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="entry in auditRows" :key="entry.id">
-                <td data-label="Host"><span class="mono">{{ entry.hostName }}</span></td>
-                <td data-label="Action">
+                <td :data-label="t('app.ssh.columns.host')">
+                  <span class="mono">{{ entry.hostName }}</span>
+                </td>
+                <td :data-label="t('app.ssh.columns.action')">
                   <span class="badge badge--mono">{{ entry.action }}</span>
                 </td>
-                <td data-label="Command">
+                <td :data-label="t('app.ssh.columns.command')">
                   <span class="mono">{{ entry.commandPreview ?? "—" }}</span>
                 </td>
-                <td data-label="Outcome"><StatusPill :pill="auditPill(entry)" /></td>
-                <td data-label="Started">
+                <td :data-label="t('app.ssh.columns.outcome')">
+                  <StatusPill :pill="auditPill(entry)" />
+                </td>
+                <td :data-label="t('app.ssh.columns.started')">
                   <time :datetime="entry.startedAt" :title="absoluteTime(entry.startedAt)">
                     {{ timeAgo(entry.startedAt) }}
                   </time>

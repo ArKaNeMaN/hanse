@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 
 const props = defineProps<{
   open: boolean;
@@ -9,6 +10,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ submit: [token: string]; cancel: [] }>();
+const { t } = useI18n({ useScope: "global" });
 
 const dialogEl = ref<HTMLDialogElement | null>(null);
 const token = ref("");
@@ -46,7 +48,7 @@ function onSubmit(): void {
     return;
   }
   if (token.value.trim().length === 0) {
-    error.value = "Enter the new token.";
+    error.value = t("skills.ui.sourceToken.enterToken");
     return;
   }
   const value = token.value;
@@ -74,16 +76,22 @@ function onCancel(): void {
       <form class="dialog__form" @submit.prevent="onSubmit">
         <div class="dialog__head">
           <h2 class="dialog__title" id="skill-source-token-title">
-            {{ mode === "replace" ? "Replace token?" : "Clear token?" }}
+            {{
+              mode === "replace"
+                ? t("skills.ui.sourceToken.replaceTitle")
+                : t("skills.ui.sourceToken.clearTitle")
+            }}
           </h2>
           <p class="dialog__meta mono">{{ sourceName }}</p>
         </div>
 
         <div class="dialog__body">
           <template v-if="mode === 'replace'">
-            <p>The current token is never shown. Replacing it takes effect for the next sync.</p>
+            <p>{{ t("skills.ui.sourceToken.replaceBody") }}</p>
             <div class="field">
-              <label class="label" for="skill-source-new-token">New token</label>
+              <label class="label" for="skill-source-new-token">
+                {{ t("skills.ui.sourceToken.newToken") }}
+              </label>
               <input
                 id="skill-source-new-token"
                 v-model="token"
@@ -97,13 +105,13 @@ function onCancel(): void {
             <p v-if="error !== null" class="field-error" role="alert">{{ error }}</p>
           </template>
           <p v-else>
-            Background sync will fail until a new token is set. Cached skills remain available.
+            {{ t("skills.ui.sourceToken.clearBody") }}
           </p>
         </div>
 
         <div class="dialog__foot">
           <button class="btn btn-ghost" type="button" :disabled="busy" @click="onCancel">
-            Cancel
+            {{ t("common.cancel") }}
           </button>
           <button
             class="btn"
@@ -111,7 +119,7 @@ function onCancel(): void {
             type="submit"
             :disabled="busy"
           >
-            {{ mode === "replace" ? "Replace token" : "Clear token" }}
+            {{ mode === "replace" ? t("skills.ui.replaceToken") : t("skills.ui.clearToken") }}
           </button>
         </div>
       </form>

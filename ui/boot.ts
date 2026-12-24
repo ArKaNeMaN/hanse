@@ -1,3 +1,4 @@
+import { isUiLocale, type UiLocale } from "../src/shared/i18n/locale.js";
 import { type PageMatch, routeById } from "../src/shared/routes.js";
 
 /** The active navigation id emitted by `ChromeData`; kept structural to avoid importing server code. */
@@ -71,6 +72,8 @@ export interface BootPayload {
   readonly props: unknown;
   readonly chrome: ChromeData;
   readonly routeKey: string;
+  readonly locale?: UiLocale;
+  readonly fallbackLocale?: UiLocale;
   readonly operator?: BootOperator;
   readonly topbar: BootTopbar;
   readonly notice?: BootNotice;
@@ -200,6 +203,8 @@ export function readBoot(doc: Document = document): BootPayload | undefined {
     props: parsed.props ?? {},
     chrome: parsed.chrome,
     routeKey: parsed.routeKey,
+    locale: isUiLocale(parsed.locale) ? parsed.locale : "en",
+    fallbackLocale: isUiLocale(parsed.fallbackLocale) ? parsed.fallbackLocale : "en",
     ...(parsed.operator === undefined ? {} : { operator: parsed.operator }),
     topbar: parsed.topbar,
     ...(parsed.notice === undefined ? {} : { notice: parsed.notice }),

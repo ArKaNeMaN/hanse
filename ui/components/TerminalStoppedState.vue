@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import AppIcon from "./AppIcon.vue";
 
 defineProps<{ chatHref: string }>();
 defineEmits<{ reconnect: [] }>();
+
+const { t } = useI18n({ useScope: "global" });
 </script>
 
 <template>
@@ -10,15 +13,16 @@ defineEmits<{ reconnect: [] }>();
     <span class="empty-state__mark">
       <AppIcon name="terminal" class-name="icon--lg" />
     </span>
-    <h3 class="empty-state__title">Agent is not running</h3>
+    <h3 class="empty-state__title">{{ t("terminal.stopped.title") }}</h3>
     <p class="empty-state__body">
-      The terminal attaches to the running application container. Open chat to start the agent, then
-      reconnect.
+      {{ t("terminal.stopped.body") }}
     </p>
     <div class="cluster">
-      <a class="btn btn-secondary" data-terminal-chat :href="chatHref">Open chat</a>
+      <a class="btn btn-secondary" data-terminal-chat :href="chatHref">
+        {{ t("terminal.stopped.openChat") }}
+      </a>
       <button class="btn btn-ghost" type="button" data-terminal-retry @click="$emit('reconnect')">
-        Reconnect
+        {{ t("terminal.toolbar.reconnect") }}
       </button>
     </div>
   </div>

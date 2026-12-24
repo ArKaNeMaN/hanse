@@ -155,6 +155,28 @@ function asNumber(value) {
 }
 
 /**
+ * Translate an optional injected callback while preserving the standalone English default.
+ * @param {unknown} t
+ * @param {string} key
+ * @param {string} fallback
+ * @param {Record<string, unknown>} [params]
+ * @param {number} [count]
+ * @returns {string}
+ */
+function localize(t, key, fallback, params, count) {
+  if (typeof t === "function") {
+    const value =
+      count === undefined
+        ? params === undefined
+          ? t(key)
+          : t(key, params)
+        : t(key, params ?? {}, count);
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return fallback;
+}
+
+/**
  * @param {Record<string, unknown>} part
  * @returns {Record<string, unknown>}
  */
@@ -393,12 +415,12 @@ export function attachmentSupportsInlineMode(kind) {
  * @param {unknown} kind
  * @returns {Array<{ value: "auto" | "inline" | "file", label: string }>}
  */
-export function attachmentModeOptions(kind) {
+export function attachmentModeOptions(kind, t) {
   if (!attachmentSupportsInlineMode(kind)) return [];
   return [
-    { value: "auto", label: "Auto" },
-    { value: "inline", label: "Send to model" },
-    { value: "file", label: "File only" },
+    { value: "auto", label: localize(t, "chat.attachments.auto", "Auto") },
+    { value: "inline", label: localize(t, "chat.attachments.sendToModel", "Send to model") },
+    { value: "file", label: localize(t, "chat.attachments.fileOnly", "File only") },
   ];
 }
 
@@ -420,11 +442,11 @@ export function attachmentModeValue(kind, value) {
  * @param {unknown} mode
  * @returns {string}
  */
-export function attachmentModeLabel(kind, mode) {
-  if (!attachmentSupportsInlineMode(kind)) return "File only";
-  if (mode === "inline") return "Inline";
-  if (mode === "file") return "File only";
-  return "Auto";
+export function attachmentModeLabel(kind, mode, t) {
+  if (!attachmentSupportsInlineMode(kind)) return localize(t, "chat.attachments.fileOnly", "File only");
+  if (mode === "inline") return localize(t, "chat.attachments.inline", "Inline");
+  if (mode === "file") return localize(t, "chat.attachments.fileOnly", "File only");
+  return localize(t, "chat.attachments.auto", "Auto");
 }
 
 /**
@@ -458,7 +480,7 @@ export function attachmentSendPayload(value) {
  * @param {unknown} value
  * @returns {Array<{ code: string, message: string, downgrade: boolean }>}
  */
-export function normalizeAttachmentWarnings(value) {
+export function normalizeAttachmentWarnings(value, t) {
   if (!Array.isArray(value)) return [];
   const out = [];
   const seen = new Set();
@@ -468,10 +490,15 @@ export function normalizeAttachmentWarnings(value) {
     seen.add(code);
     const supplied =
       isRecord(raw) && typeof raw.message === "string" ? raw.message.trim() : "";
+    const fallbackWarning = ATTACHMENT_WARNING_TEXT[code];
     const message =
       supplied.length > 0
         ? supplied
-        : (ATTACHMENT_WARNING_TEXT[code] ?? `Attachment warning: ${code}.`);
+        : fallbackWarning !== undefined
+          ? localize(t, `chat.attachments.warnings.${code}`, fallbackWarning)
+          : localize(t, "chat.attachments.warningFallback", `Attachment warning: ${code}.`, {
+              code,
+            });
     const downgrade =
       (isRecord(raw) && raw.downgrade === true) || ATTACHMENT_DOWNGRADE_CODES.has(code);
     out.push({ code, message, downgrade });
@@ -528,15 +555,22 @@ export function attachmentViewFromFilePart(value) {
  * @param {unknown} value
  * @returns {{ code: string, message: string, limit: boolean, sessionID?: string } | null}
  */
-export function normalizeStreamWarning(value) {
+export function normalizeStreamWarning(value, t) {
   if (!isRecord(value)) return null;
   const code = asString(value.code);
   if (code === undefined || code.length === 0) return null;
   const supplied = asString(value.message);
+  const fallbackWarning = STREAM_WARNING_TEXT[code];
   const message =
     supplied !== undefined && supplied.trim().length > 0
       ? supplied.trim()
-      : (STREAM_WARNING_TEXT[code] ?? "Live updates were interrupted; refreshing from history.");
+      : fallbackWarning !== undefined
+        ? localize(t, `chat.stream.warnings.${code}`, fallbackWarning)
+        : localize(
+            t,
+            "chat.stream.streamWarningFallback",
+            "Live updates were interrupted; refreshing from history.",
+          );
   const sessionID = asString(value.sessionID);
   return {
     code,
@@ -614,9 +648,16 @@ export function safeAttachmentUrl(value) {
  * @param {unknown} value
  * @returns {string}
  */
-export function formatAttachmentSize(value) {
+export function formatAttachmentSize(value, locale) {
   const bytes = typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
-  if (bytes < 1024) return `${bytes} B`;
+  const number = (amount, digits) =>
+    typeof locale === "string"
+      ? new Intl.NumberFormat(locale, {
+          maximumFractionDigits: digits,
+          useGrouping: false,
+        }).format(amount)
+      : String(amount);
+  if (bytes < 1024) return `${number(bytes, 0)} B`;
   const units = ["KB", "MB", "GB", "TB"];
   let size = bytes / 1024;
   let index = 0;
@@ -625,7 +666,7 @@ export function formatAttachmentSize(value) {
     index += 1;
   }
   const rounded = size >= 10 ? Math.round(size) : Math.round(size * 10) / 10;
-  return `${rounded} ${units[index]}`;
+  return `${number(rounded, 1)} ${units[index]}`;
 }
 
 /**
@@ -1105,12 +1146,19 @@ export function mergeFeedOrder(messageOrder, messages, notices) {
  * @param {boolean} historyComplete True when no older message page remains.
  * @returns {string}
  */
-export function messageCountLabel(count, historyComplete) {
+export function messageCountLabel(count, historyComplete, t) {
   const value = typeof count === "number" && Number.isFinite(count) && count > 0
     ? Math.floor(count)
     : 0;
   const suffix = historyComplete === false ? "+" : "";
-  return `${value}${suffix} ${value === 1 ? "message" : "messages"}`;
+  const fallback = `${value}${suffix} ${value === 1 ? "message" : "messages"}`;
+  return localize(
+    t,
+    "chat.process.messageCount",
+    fallback,
+    { count: value, plus: suffix },
+    value,
+  );
 }
 
 const NOTICE_LABELS = Object.freeze({
@@ -1142,15 +1190,55 @@ const NOTICE_REASONS = Object.freeze({
  * @param {{ kind?: unknown, reason?: unknown } | Record<string, unknown> | undefined} notice
  * @returns {{ label: string, reason: string }}
  */
-export function noticeLabel(notice) {
-  if (!isRecord(notice)) return { label: "Agent notice", reason: "" };
+const NOTICE_LABEL_KEYS = Object.freeze({
+  agent_stopped: "agentStopped",
+  subagent_interrupted: "subagentInterrupted",
+  resume_started: "resumeStarted",
+  resume_failed: "resumeFailed",
+  resume_completed: "resumeCompleted",
+  resume_unavailable: "resumeUnavailable",
+});
+
+const NOTICE_REASON_KEYS = Object.freeze({
+  process_exit: "processExit",
+  operator_restart: "operatorRestart",
+  operator_stop: "operatorStop",
+  auto_stop: "autoStop",
+  auto_update: "autoUpdate",
+  deletion: "deletion",
+  deployment: "deployment",
+  unknown_restart: "unknownRestart",
+  operator_abort: "operatorAbort",
+  subagent_abort: "subagentAbort",
+  unknown: "unknown",
+});
+
+export function noticeLabel(notice, t) {
+  if (!isRecord(notice)) {
+    return { label: localize(t, "chat.notice.agentNotice", "Agent notice"), reason: "" };
+  }
   const kind = asString(notice.kind) ?? "";
   const rawReason = asString(notice.reason) ?? "";
   if (kind === "resume_failed" && rawReason === "ambiguous") {
-    return { label: "Agent resume unconfirmed", reason: "Outcome unknown" };
+    return {
+      label: localize(
+        t,
+        "chat.notice.agentResumeUnconfirmed",
+        "Agent resume unconfirmed",
+      ),
+      reason: localize(t, "chat.notice.outcomeUnknown", "Outcome unknown"),
+    };
   }
-  const label = NOTICE_LABELS[kind] ?? "Agent notice";
-  const reason = NOTICE_REASONS[rawReason] ?? rawReason.replaceAll("_", " ").trim();
+  const labelKey = NOTICE_LABEL_KEYS[kind];
+  const label =
+    labelKey === undefined
+      ? localize(t, "chat.notice.agentNotice", "Agent notice")
+      : localize(t, `chat.notice.label.${labelKey}`, NOTICE_LABELS[kind]);
+  const reasonKey = NOTICE_REASON_KEYS[rawReason];
+  const reason =
+    reasonKey === undefined
+      ? rawReason.replaceAll("_", " ").trim()
+      : localize(t, `chat.notice.reason.${reasonKey}`, NOTICE_REASONS[rawReason]);
   return { label, reason };
 }
 
@@ -2626,22 +2714,42 @@ export function parseMarkdownTable(lines, startIndex) {
   return { headers, rows, truncated, nextIndex: index };
 }
 
-function unknownChip() {
-  return { state: "cancelled", icon: "slash", label: "Unknown" };
+function unknownChip(t) {
+  return {
+    state: "cancelled",
+    icon: "slash",
+    label: localize(t, "chat.tool.status.unknown", "Unknown"),
+  };
 }
 
-export function runtimeChip(state) {
+export function runtimeChip(state, t) {
   switch (state === "failed" ? "error" : state) {
     case "starting":
-      return { state: "dispatching", icon: "loader", label: "Starting" };
+      return {
+        state: "dispatching",
+        icon: "loader",
+        label: localize(t, "chat.tool.status.starting", "Starting"),
+      };
     case "running":
-      return { state: "in_progress", icon: "activity", label: "Running" };
+      return {
+        state: "in_progress",
+        icon: "activity",
+        label: localize(t, "chat.tool.status.running", "Running"),
+      };
     case "stopped":
-      return { state: "queued", icon: "clock", label: "Stopped" };
+      return {
+        state: "queued",
+        icon: "clock",
+        label: localize(t, "chat.tool.status.stopped", "Stopped"),
+      };
     case "error":
-      return { state: "failed", icon: "alert-triangle", label: "Error" };
+      return {
+        state: "failed",
+        icon: "alert-triangle",
+        label: localize(t, "chat.tool.status.error", "Error"),
+      };
     default:
-      return unknownChip();
+      return unknownChip(t);
   }
 }
 
@@ -2695,11 +2803,14 @@ const HANSE_TOOL_LABELS = {
   write_file: "Write file",
 };
 
-export function toolDisplayName(tool) {
+export function toolDisplayName(tool, t) {
   const raw = String(tool ?? "tool");
   if (!isHanseTool(raw)) return raw;
   const name = normalizeToolName(raw);
-  return HANSE_TOOL_LABELS[name] ?? name.replaceAll("_", " ");
+  const label = HANSE_TOOL_LABELS[name];
+  return label !== undefined
+    ? localize(t, `chat.tool.display.${name}`, label)
+    : name.replaceAll("_", " ");
 }
 
 export function parseToolJsonOutput(output) {
@@ -2722,9 +2833,16 @@ export function toolFailure(value) {
   return { code, message };
 }
 
-export function formatByteCount(value) {
+export function formatByteCount(value, locale) {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "";
-  if (value < 1024) return `${Math.round(value)} B`;
+  const number = (amount, digits) =>
+    typeof locale === "string"
+      ? new Intl.NumberFormat(locale, {
+          maximumFractionDigits: digits,
+          useGrouping: false,
+        }).format(amount)
+      : String(amount);
+  if (value < 1024) return `${number(Math.round(value), 0)} B`;
   const units = ["KiB", "MiB", "GiB", "TiB"];
   let amount = value / 1024;
   let index = 0;
@@ -2733,7 +2851,7 @@ export function formatByteCount(value) {
     index += 1;
   }
   const rounded = amount >= 10 ? Math.round(amount) : Math.round(amount * 10) / 10;
-  return `${rounded} ${units[index]}`;
+  return `${number(rounded, 1)} ${units[index]}`;
 }
 
 export function shortIdentifier(value, length = 8) {
@@ -2749,7 +2867,7 @@ function outputArray(value, key) {
   return isRecord(value) && Array.isArray(value[key]) ? value[key] : null;
 }
 
-export function toolSummaryText(tool, input, output) {
+export function toolSummaryText(tool, input, output, t) {
   const name = normalizeToolName(tool);
   const out = isRecord(output) ? output : null;
   const skill = out !== null && isRecord(out.skill) ? out.skill : null;
@@ -2758,7 +2876,11 @@ export function toolSummaryText(tool, input, output) {
   switch (name) {
     case "ssh_exec": {
       const command = inputString(input, "command");
-      return command.length > 0 ? withHost(command) : host.length > 0 ? `on ${host}` : null;
+      return command.length > 0
+        ? withHost(command)
+        : host.length > 0
+          ? localize(t, "chat.tool.summary.onHost", `on ${host}`, { host })
+          : null;
     }
     case "ssh_upload": {
       const local = inputString(input, "local_path");
@@ -2773,8 +2895,17 @@ export function toolSummaryText(tool, input, output) {
       return withHost(`${remote || "?"} → ${local || "?"}`);
     }
     case "ssh_list_hosts": {
-      if (Array.isArray(output)) return `${output.length} host${output.length === 1 ? "" : "s"}`;
-      return "SSH hosts";
+      if (Array.isArray(output)) {
+        const count = output.length;
+        return localize(
+          t,
+          "chat.tool.summary.hosts",
+          `${count} host${count === 1 ? "" : "s"}`,
+          { count },
+          count,
+        );
+      }
+      return localize(t, "chat.tool.summary.sshHosts", "SSH hosts");
     }
     case "request_sibling_change": {
       const to = inputString(input, "to");
@@ -2784,7 +2915,17 @@ export function toolSummaryText(tool, input, output) {
     }
     case "list_apps": {
       const apps = out === null ? null : outputArray(out, "apps");
-      return apps === null ? "Applications" : `${apps.length} application${apps.length === 1 ? "" : "s"}`;
+      if (apps === null) {
+        return localize(t, "chat.tool.summary.applicationsTitle", "Applications");
+      }
+      const count = apps.length;
+      return localize(
+        t,
+        "chat.tool.summary.applications",
+        `${count} application${count === 1 ? "" : "s"}`,
+        { count },
+        count,
+      );
     }
     case "handoff_status": {
       const handoff = out !== null && isRecord(out.handoff) ? out.handoff : null;
@@ -2806,19 +2947,37 @@ export function toolSummaryText(tool, input, output) {
     case "override_skill": {
       if (skill !== null && typeof skill.name === "string" && skill.name.length > 0) return skill.name;
       const id = inputString(input, "skill_id") || inputString(input, "source_skill_id");
-      return id.length > 0 ? `skill #${id}` : null;
+      return id.length > 0
+        ? localize(t, "chat.tool.summary.skillId", `skill #${id}`, { id })
+        : null;
     }
     case "list_skills": {
       const effective = out === null ? null : outputArray(out, "effective");
-      return effective === null
-        ? "Skills"
-        : `${effective.length} skill${effective.length === 1 ? "" : "s"}`;
+      if (effective === null) {
+        return localize(t, "chat.tool.summary.skillsTitle", "Skills");
+      }
+      const count = effective.length;
+      return localize(
+        t,
+        "chat.tool.summary.skills",
+        `${count} skill${count === 1 ? "" : "s"}`,
+        { count },
+        count,
+      );
     }
     case "preview_list": {
       const previews = out === null ? null : outputArray(out, "previews");
-      return previews === null
-        ? "Previews"
-        : `${previews.length} preview${previews.length === 1 ? "" : "s"}`;
+      if (previews === null) {
+        return localize(t, "chat.tool.summary.previewsTitle", "Previews");
+      }
+      const count = previews.length;
+      return localize(
+        t,
+        "chat.tool.summary.previews",
+        `${count} preview${count === 1 ? "" : "s"}`,
+        { count },
+        count,
+      );
     }
     case "web_search":
       return (out !== null && typeof out.query === "string" ? out.query : "") || inputString(input, "query") || null;
@@ -2826,9 +2985,17 @@ export function toolSummaryText(tool, input, output) {
       return (out !== null && typeof out.url === "string" ? out.url : "") || inputString(input, "url") || null;
     case "list_projects": {
       const projects = out === null ? null : outputArray(out, "projects");
-      return projects === null
-        ? "Projects"
-        : `${projects.length} project${projects.length === 1 ? "" : "s"}`;
+      if (projects === null) {
+        return localize(t, "chat.tool.summary.projectsTitle", "Projects");
+      }
+      const count = projects.length;
+      return localize(
+        t,
+        "chat.tool.summary.projects",
+        `${count} project${count === 1 ? "" : "s"}`,
+        { count },
+        count,
+      );
     }
     case "get_app": {
       const app = out !== null && isRecord(out.app) ? out.app : null;
@@ -2837,7 +3004,11 @@ export function toolSummaryText(tool, input, output) {
         : inputString(input, "app_key") || inputString(input, "project_id") || null;
     }
     case "get_settings":
-      return inputString(input, "app_key") || inputString(input, "project_id") || "Settings";
+      return (
+        inputString(input, "app_key") ||
+        inputString(input, "project_id") ||
+        localize(t, "chat.tool.summary.settings", "Settings")
+      );
     case "set_setting":
     case "inherit_setting":
       return inputString(input, "key") || null;
@@ -2857,7 +3028,10 @@ export function toolSummaryText(tool, input, output) {
         : inputString(input, "app_key") || inputString(input, "name") || null;
     }
     case "list_dir":
-      return inputString(input, "path") || "workspace";
+      return (
+        inputString(input, "path") ||
+        localize(t, "chat.tool.summary.workspace", "workspace")
+      );
     case "read_file":
     case "write_file":
       return inputString(input, "path") || null;
@@ -2866,18 +3040,34 @@ export function toolSummaryText(tool, input, output) {
   }
 }
 
-export function toolStatusChip(status) {
+export function toolStatusChip(status, t) {
   switch (status) {
     case "running":
-      return { state: "in_progress", icon: "activity", label: "Running" };
+      return {
+        state: "in_progress",
+        icon: "activity",
+        label: localize(t, "chat.tool.status.running", "Running"),
+      };
     case "completed":
-      return { state: "delivered", icon: "check", label: "Completed" };
+      return {
+        state: "delivered",
+        icon: "check",
+        label: localize(t, "chat.tool.status.completed", "Completed"),
+      };
     case "error":
-      return { state: "failed", icon: "alert-triangle", label: "Error" };
+      return {
+        state: "failed",
+        icon: "alert-triangle",
+        label: localize(t, "chat.tool.status.error", "Error"),
+      };
     case "pending":
-      return { state: "queued", icon: "clock", label: "Pending" };
+      return {
+        state: "queued",
+        icon: "clock",
+        label: localize(t, "chat.tool.status.pending", "Pending"),
+      };
     default:
-      return unknownChip();
+      return unknownChip(t);
   }
 }
 
@@ -2903,34 +3093,62 @@ export function toolStatusChip(status) {
  * }} [input]
  * @returns {string | null}
  */
-export function generationLabel(input) {
+export function generationLabel(input, t) {
   const state = input === null || typeof input !== "object" ? {} : input;
   if (state.waiting === true || state.paused === true) return null;
-  if (state.sending === true) return "Sending";
-  if (state.unknown === true) return "Delivery unknown";
+  if (state.sending === true) {
+    return localize(t, "chat.generation.sending", "Sending");
+  }
+  if (state.unknown === true) {
+    return localize(t, "chat.generation.deliveryUnknown", "Delivery unknown");
+  }
   const count =
     typeof state.queuedCount === "number" && Number.isFinite(state.queuedCount)
       ? Math.max(0, Math.floor(state.queuedCount))
       : 0;
-  const suffix = count > 0 ? ` · ${count}${state.queuedTruncated === true ? "+" : ""} queued` : "";
-  if (state.statusType === "retry") return `Retrying${suffix}`;
+  const plus = state.queuedTruncated === true ? "+" : "";
+  const suffix = count > 0 ? ` · ${count}${plus} queued` : "";
+  const withQueue = (label) =>
+    count > 0
+      ? localize(
+          t,
+          "chat.generation.withQueue",
+          `${label}${suffix}`,
+          { label, count, plus },
+          count,
+        )
+      : label;
+  if (state.statusType === "retry") {
+    return withQueue(localize(t, "chat.generation.retrying", "Retrying"));
+  }
   if (
     state.statusType === "busy" &&
     typeof state.runningTool === "string" &&
     state.runningTool.length > 0
   ) {
-    return `Running ${state.runningTool}${suffix}`;
+    return withQueue(
+      localize(
+        t,
+        "chat.generation.runningTool",
+        `Running ${state.runningTool}`,
+        { tool: state.runningTool },
+      ),
+    );
   }
   if (state.statusType === "busy") {
-    if (state.unsealedReasoning === true) return `Thinking${suffix}`;
-    if (state.unsealedText === true) return `Working${suffix}`;
-    return `Thinking${suffix}`;
+    if (state.unsealedReasoning === true) {
+      return withQueue(localize(t, "chat.generation.thinking", "Thinking"));
+    }
+    if (state.unsealedText === true) {
+      return withQueue(localize(t, "chat.generation.working", "Working"));
+    }
+    return withQueue(localize(t, "chat.generation.thinking", "Thinking"));
   }
   if (state.statusType === "idle" && state.settling !== true) {
     if (typeof state.subagent === "string" && state.subagent.length > 0) {
-      return `${state.subagent}${suffix}`;
+      return withQueue(state.subagent);
     }
-    return count > 0 ? `Ready${suffix}` : null;
+    return count > 0 ? withQueue(localize(t, "chat.generation.ready", "Ready")) : null;
   }
   return null;
 }
@@ -3065,14 +3283,17 @@ export function chatTextTooLarge(text) {
  * @param {{ hasText?: unknown, attachmentCount?: unknown, emptyDraft?: unknown } | null} draft
  * @returns {{ label: string, dot: boolean }}
  */
-export function sessionDraftBadge(draft) {
+export function sessionDraftBadge(draft, t) {
   if (draft === null || typeof draft !== "object") return { label: "", dot: false };
   const hasText = draft.hasText === true;
   const hasAttachments =
     typeof draft.attachmentCount === "number" && draft.attachmentCount > 0;
   const present = hasText || hasAttachments;
   return {
-    label: present && draft.emptyDraft === true ? "Draft" : "",
+    label:
+      present && draft.emptyDraft === true
+        ? localize(t, "chat.composer.draft", "Draft")
+        : "",
     dot: present,
   };
 }
@@ -3116,13 +3337,13 @@ export function normalizePendingSends(value) {
  * @param {unknown} state
  * @returns {{ readOnly: boolean, canRetry: boolean, canRestore: boolean, retryLabel: string, force: boolean }}
  */
-export function pendingSendActions(state) {
+export function pendingSendActions(state, t) {
   if (state === "failed") {
     return {
       readOnly: false,
       canRetry: true,
       canRestore: true,
-      retryLabel: "Retry",
+      retryLabel: localize(t, "common.retry", "Retry"),
       force: false,
     };
   }
@@ -3131,7 +3352,7 @@ export function pendingSendActions(state) {
       readOnly: false,
       canRetry: true,
       canRestore: false,
-      retryLabel: "Retry anyway",
+      retryLabel: localize(t, "chat.composer.retryAnyway", "Retry anyway"),
       force: true,
     };
   }
@@ -3150,7 +3371,7 @@ export function pendingSendActions(state) {
  * @param {{ state?: unknown, text?: unknown } | null} entry
  * @returns {string}
  */
-export function pendingSendLabel(entry) {
+export function pendingSendLabel(entry, t) {
   const state = entry === null || typeof entry !== "object" ? "sending" : entry.state;
   const raw = entry !== null && typeof entry === "object" && typeof entry.text === "string"
     ? entry.text.trim().replace(/\s+/g, " ")
@@ -3169,11 +3390,26 @@ export function pendingSendLabel(entry) {
         : 0;
   let preview = raw.length === 0 ? "" : `: ${raw.slice(0, 120)}`;
   if (preview.length === 0 && count > 0) {
-    preview = `: ${count} ${count === 1 ? "attachment" : "attachments"}`;
+    preview = `: ${localize(
+      t,
+      "chat.composer.attachmentsCount",
+      `${count} ${count === 1 ? "attachment" : "attachments"}`,
+      { count },
+      count,
+    )}`;
   }
-  if (state === "failed") return `Failed to send${preview}`;
-  if (state === "unknown") return `Delivery unknown${preview}`;
-  return `Sending${preview}`;
+  if (state === "failed") {
+    return localize(t, "chat.composer.failedToSend", `Failed to send${preview}`, { preview });
+  }
+  if (state === "unknown") {
+    return localize(
+      t,
+      "chat.composer.deliveryUnknownPreview",
+      `Delivery unknown${preview}`,
+      { preview },
+    );
+  }
+  return localize(t, "chat.composer.sendingPreview", `Sending${preview}`, { preview });
 }
 
 /**
@@ -3378,8 +3614,16 @@ function snapshotPercent(snapshot) {
  * @param {number} value
  * @returns {string}
  */
-function formatScaled(value) {
-  if (value < 10) return value.toFixed(1).replace(/\.0$/, "");
+function formatScaled(value, locale) {
+  if (value < 10) {
+    if (typeof locale === "string") {
+      return new Intl.NumberFormat(locale, {
+        maximumFractionDigits: 1,
+        useGrouping: false,
+      }).format(value);
+    }
+    return value.toFixed(1).replace(/\.0$/, "");
+  }
   return String(Math.round(value));
 }
 
@@ -3387,8 +3631,11 @@ function formatScaled(value) {
  * @param {number} value
  * @returns {string}
  */
-function formatFullNumber(value) {
+function formatFullNumber(value, locale) {
   const rounded = Math.round(value);
+  if (typeof locale === "string") {
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(rounded);
+  }
   const sign = rounded < 0 ? "-" : "";
   return `${sign}${String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 }
@@ -3413,15 +3660,23 @@ function contextModelLabel(model) {
  * @param {number | null | undefined} value
  * @returns {string}
  */
-export function formatTokenCount(value) {
+export function formatTokenCount(value, locale) {
   if (!isFiniteNumber(value) || value < 0) return "—";
   const rounded = Math.round(value);
-  if (rounded < 1000) return String(rounded);
+  if (rounded < 1000) {
+    if (typeof locale === "string") {
+      return new Intl.NumberFormat(locale, {
+        maximumFractionDigits: 0,
+        useGrouping: false,
+      }).format(rounded);
+    }
+    return String(rounded);
+  }
   if (rounded < 1_000_000) {
     const thousands = rounded / 1000;
-    if (thousands < 999.5) return `${formatScaled(thousands)}k`;
+    if (thousands < 999.5) return `${formatScaled(thousands, locale)}k`;
   }
-  return `${formatScaled(rounded / 1_000_000)}m`;
+  return `${formatScaled(rounded / 1_000_000, locale)}m`;
 }
 
 /**
@@ -3443,14 +3698,28 @@ export function contextMeterPercent(snapshot) {
  * @param {ContextSnapshot | null | undefined} snapshot
  * @returns {string}
  */
-export function contextChipLabel(snapshot) {
+export function contextChipLabel(snapshot, t, locale) {
   const value = asSnapshot(snapshot);
-  if (value.state === "compacting") return "Compacting";
-  if (value.state === "unknown") return "Context —";
+  if (value.state === "compacting") {
+    return localize(t, "chat.context.chip.compacting", "Compacting");
+  }
+  if (value.state === "unknown") {
+    return localize(t, "chat.context.chip.none", "Context —");
+  }
   const percent = snapshotPercent(value);
-  if (percent !== null) return `Context ${Math.round(percent)}%`;
-  if (isFiniteNumber(value.used)) return `Context ${formatTokenCount(value.used)}`;
-  return "Context —";
+  if (percent !== null) {
+    return localize(
+      t,
+      "chat.context.chip.percent",
+      `Context ${Math.round(percent)}%`,
+      { percent: Math.round(percent) },
+    );
+  }
+  if (isFiniteNumber(value.used)) {
+    const tokens = formatTokenCount(value.used, locale);
+    return localize(t, "chat.context.chip.tokens", `Context ${tokens}`, { tokens });
+  }
+  return localize(t, "chat.context.chip.none", "Context —");
 }
 
 /**
@@ -3477,14 +3746,24 @@ export function contextStateClass(snapshot) {
  * @param {ContextSnapshot | null | undefined} snapshot
  * @returns {string}
  */
-export function contextSummary(snapshot) {
+export function contextSummary(snapshot, t, locale) {
   const value = asSnapshot(snapshot);
   if (value.state === "unknown") return "—";
   const percent = snapshotPercent(value);
   if (percent !== null && isFiniteNumber(value.limit) && value.limit > 0) {
-    return `${Math.round(percent)}% of ${formatTokenCount(value.limit)}`;
+    const rounded = Math.round(percent);
+    const limit = formatTokenCount(value.limit, locale);
+    return localize(
+      t,
+      "chat.context.chip.summaryPercent",
+      `${rounded}% of ${limit}`,
+      { percent: rounded, limit },
+    );
   }
-  if (isFiniteNumber(value.used)) return `${formatTokenCount(value.used)} tokens`;
+  if (isFiniteNumber(value.used)) {
+    const tokens = formatTokenCount(value.used, locale);
+    return localize(t, "chat.context.chip.summaryTokens", `${tokens} tokens`, { tokens });
+  }
   return "—";
 }
 
@@ -3494,12 +3773,19 @@ export function contextSummary(snapshot) {
  * @param {ContextSnapshot | null | undefined} snapshot
  * @returns {string}
  */
-export function contextDetail(snapshot) {
+export function contextDetail(snapshot, t, locale) {
   const value = asSnapshot(snapshot);
   if (value.state === "unknown" || !isFiniteNumber(value.used)) return "—";
-  let tokens = `${formatFullNumber(value.used)} tokens`;
+  const used = formatFullNumber(value.used, locale);
+  let tokens = localize(t, "chat.context.chip.detailSingle", `${used} tokens`, { used });
   if (isFiniteNumber(value.limit) && value.limit > 0) {
-    tokens = `${formatFullNumber(value.used)} / ${formatFullNumber(value.limit)} tokens`;
+    const limit = formatFullNumber(value.limit, locale);
+    tokens = localize(
+      t,
+      "chat.context.chip.detailTokens",
+      `${used} / ${limit} tokens`,
+      { used, limit },
+    );
   }
   const model = contextModelLabel(value.model);
   return model === null ? tokens : `${tokens} · ${model}`;
@@ -3511,14 +3797,22 @@ export function contextDetail(snapshot) {
  * @param {ContextSnapshot | null | undefined} snapshot
  * @returns {string}
  */
-export function autoCompactText(snapshot) {
+export function autoCompactText(snapshot, t) {
   const value = asSnapshot(snapshot);
   const auto = value.autoCompact;
   if (auto === null || auto === undefined || typeof auto !== "object" || auto.enabled !== true) {
-    return "Auto-compact off";
+    return localize(t, "chat.context.chip.autoOff", "Auto-compact off");
   }
-  if (isFiniteNumber(auto.percent)) return `Auto-compact at ${Math.round(auto.percent)}%`;
-  return "Auto-compact on";
+  if (isFiniteNumber(auto.percent)) {
+    const percent = Math.round(auto.percent);
+    return localize(
+      t,
+      "chat.context.chip.autoAt",
+      `Auto-compact at ${percent}%`,
+      { percent },
+    );
+  }
+  return localize(t, "chat.context.chip.autoOn", "Auto-compact on");
 }
 
 const CONTEXT_ERROR_TEXT = {
@@ -3533,11 +3827,17 @@ const CONTEXT_ERROR_TEXT = {
  * @param {string | null | undefined} code
  * @returns {string}
  */
-export function contextErrorText(code) {
+const CONTEXT_ERROR_KEYS = {
+  compaction_failed: "errorFailed",
+  compaction_timeout: "errorTimeout",
+  compaction_unavailable: "errorUnavailable",
+};
+
+export function contextErrorText(code, t) {
   if (typeof code === "string" && Object.hasOwn(CONTEXT_ERROR_TEXT, code)) {
-    return CONTEXT_ERROR_TEXT[code];
+    return localize(t, `chat.context.chip.${CONTEXT_ERROR_KEYS[code]}`, CONTEXT_ERROR_TEXT[code]);
   }
-  return "Compaction failed.";
+  return localize(t, "chat.context.chip.errorFallback", "Compaction failed.");
 }
 
 /**
@@ -3746,7 +4046,7 @@ export function activeSubagents(tree, statusBySession, sessionId) {
  * @param {{ count?: number, firstTitle?: string | null } | null | undefined} summary
  * @returns {string | null}
  */
-export function subagentStatusLabel(summary) {
+export function subagentStatusLabel(summary, t) {
   const count =
     typeof summary?.count === "number" && Number.isFinite(summary.count)
       ? Math.max(0, Math.floor(summary.count))
@@ -3757,7 +4057,15 @@ export function subagentStatusLabel(summary) {
       ? summary.firstTitle.trim()
       : "agent";
   const title = raw.length > 32 ? `${raw.slice(0, 32)}…` : raw;
-  return `Subagent: ${title}${count > 1 ? ` +${count - 1}` : ""}`;
+  if (count > 1) {
+    return localize(
+      t,
+      "chat.generation.subagentPlus",
+      `Subagent: ${title} +${count - 1}`,
+      { title, extra: count - 1 },
+    );
+  }
+  return localize(t, "chat.generation.subagent", `Subagent: ${title}`, { title });
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -3862,30 +4170,40 @@ export function imageGateFromView(view) {
  * @param {ImageStateView | null | undefined} view
  * @returns {ImageCard | null}
  */
-export function imageCardFromView(view) {
+export function imageCardFromView(view, t) {
   const gate = imageGateFromView(view);
   if (!gate.blocked) return null;
   switch (gate.state) {
     case "not_ready":
       return {
-        title: "Image not built",
-        body: "Build the image to start the agent.",
+        title: localize(t, "chat.image.notBuiltTitle", "Image not built"),
+        body: localize(t, "chat.image.notBuiltBody", "Build the image to start the agent."),
         action: "build_start",
-        actionLabel: imageActionLabel("build_start"),
+        actionLabel: imageActionLabel("build_start", t),
       };
     case "building":
       return {
-        title: "Building image",
-        body: "The image is being built. This page updates when the build finishes.",
+        title: localize(t, "chat.image.buildingTitle", "Building image"),
+        body: localize(
+          t,
+          "chat.image.buildingBody",
+          "The image is being built. This page updates when the build finishes.",
+        ),
         action: "none",
         actionLabel: "",
       };
     case "build_error":
       return {
-        title: "Image build failed",
-        body: boundedImageError(view?.error) ?? "The image build failed. Retry to build again.",
+        title: localize(t, "chat.image.buildFailedTitle", "Image build failed"),
+        body:
+          boundedImageError(view?.error) ??
+          localize(
+            t,
+            "chat.image.buildFailedFallback",
+            "The image build failed. Retry to build again.",
+          ),
         action: "build_start",
-        actionLabel: "Retry build and start",
+        actionLabel: localize(t, "chat.image.retryBuildStart", "Retry build and start"),
       };
     default:
       return null;
@@ -3901,7 +4219,7 @@ export function imageCardFromView(view) {
  * @param {ImageStateView | null | undefined} view
  * @returns {ImageWarning | null}
  */
-export function imageWarningFromView(view) {
+export function imageWarningFromView(view, t) {
   if (!isRecord(view)) return null;
   const state = imageStateOf(view);
   if (view.running === true) {
@@ -3909,37 +4227,57 @@ export function imageWarningFromView(view) {
       case "restart_required":
         return {
           tone: "warning",
-          title: "Image updated",
-          body: "Restart the agent to use the new image.",
+          title: localize(t, "chat.image.updatedTitle", "Image updated"),
+          body: localize(
+            t,
+            "chat.image.updatedBody",
+            "Restart the agent to use the new image.",
+          ),
           action: "restart",
         };
       case "rebuild_required":
         return {
           tone: "warning",
-          title: "Image out of date",
-          body: "Rebuild and restart, or rebuild only to apply later.",
+          title: localize(t, "chat.image.outOfDateTitle", "Image out of date"),
+          body: localize(
+            t,
+            "chat.image.outOfDateBody",
+            "Rebuild and restart, or rebuild only to apply later.",
+          ),
           action: "rebuild_restart",
           secondaryAction: "rebuild",
         };
       case "not_ready":
         return {
           tone: "error",
-          title: "Image missing",
-          body: "Rebuild the image and restart the agent.",
+          title: localize(t, "chat.image.missingTitle", "Image missing"),
+          body: localize(
+            t,
+            "chat.image.missingBody",
+            "Rebuild the image and restart the agent.",
+          ),
           action: "rebuild_restart",
         };
       case "build_error":
         return {
           tone: "error",
-          title: "Image build failed",
-          body: "The last build failed. Retry to rebuild and restart the agent.",
+          title: localize(t, "chat.image.buildFailedTitle", "Image build failed"),
+          body: localize(
+            t,
+            "chat.image.lastBuildFailedBody",
+            "The last build failed. Retry to rebuild and restart the agent.",
+          ),
           action: "rebuild_restart",
         };
       case "building":
         return {
           tone: "info",
-          title: "Building image",
-          body: "The running agent keeps its current image.",
+          title: localize(t, "chat.image.buildingTitle", "Building image"),
+          body: localize(
+            t,
+            "chat.image.buildingRunningBody",
+            "The running agent keeps its current image.",
+          ),
           action: "none",
         };
       default:
@@ -3949,8 +4287,12 @@ export function imageWarningFromView(view) {
   if (view.buildConfigured !== true && view.targetImageId === null && state === "unknown") {
     return {
       tone: "error",
-      title: "Default image unavailable",
-      body: "Pull the default agent image and restart the coordinator.",
+      title: localize(t, "chat.image.defaultUnavailableTitle", "Default image unavailable"),
+      body: localize(
+        t,
+        "chat.image.defaultUnavailableBody",
+        "Pull the default agent image and restart the coordinator.",
+      ),
       action: "none",
     };
   }
@@ -3992,16 +4334,16 @@ export function imagePollDelay(elapsedMs) {
  * @param {ImageGateAction | ImageWarningAction | string} action
  * @returns {string}
  */
-export function imageActionLabel(action) {
+export function imageActionLabel(action, t) {
   switch (action) {
     case "build_start":
-      return "Build and start";
+      return localize(t, "chat.image.actionBuildStart", "Build and start");
     case "rebuild_restart":
-      return "Rebuild & restart";
+      return localize(t, "chat.image.actionRebuildRestart", "Rebuild & restart");
     case "rebuild":
-      return "Rebuild only";
+      return localize(t, "chat.image.actionRebuild", "Rebuild only");
     case "restart":
-      return "Restart";
+      return localize(t, "chat.image.actionRestart", "Restart");
     default:
       return "";
   }

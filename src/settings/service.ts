@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import type { RunSshKeygen } from "../git/credentials.js";
 import type { ContextPolicy } from "../opencode/context.js";
+import {
+  type CodeFont,
+  type InterfaceFont,
+  normalizeCodeFont,
+  normalizeInterfaceFont,
+} from "../shared/fonts.js";
+import { DEFAULT_UI_LOCALE, normalizeUiLocale, type UiLocale } from "../shared/i18n/locale.js";
+import type { UiPreferences } from "../shared/i18n/preferences.js";
 import type { SqliteDatabase } from "../store/index.js";
 import type { WebToolConfig } from "../web/types.js";
 import { type GitAuthResolution, GitAuthStore } from "./git-auth.js";
@@ -150,6 +158,25 @@ function requireDefinition(key: string) {
   return definition;
 }
 
+function assertDefinitionScope(
+  definition: { key: string; scopes?: readonly SettingsScope[] },
+  scope: SettingsScope,
+): void {
+  if (definition.scopes !== undefined && !definition.scopes.includes(scope)) {
+    throw new SettingsValidationError(`"${definition.key}" is only available at global scope`);
+  }
+}
+
+function scopesForDefinition(
+  definition: { scopes?: readonly SettingsScope[] },
+  scopes: readonly SettingsScope[],
+): readonly SettingsScope[] {
+  if (definition.scopes === undefined) {
+    return scopes;
+  }
+  return scopes.filter((scope) => definition.scopes?.includes(scope));
+}
+
 function validateProvider(provider: unknown): string {
   if (typeof provider !== "string") {
     throw new SettingsValidationError("provider must be a non-empty string");
@@ -221,12 +248,12 @@ function resolverRowsFor(
 }
 
 /**
- * Effective settings without the live `context` or `notifications` groups. Launch hashing uses
- * this projection so those changes never mark a running agent as needing a restart.
+ * Effective settings without the live `context`, `notifications`, or `ui` groups. Launch hashing
+ * uses this projection so those changes never mark a running agent as needing a restart.
  */
 export function launchEffectiveSettings(
   effective: EffectiveSettings,
-): Omit<EffectiveSettings, "context" | "notifications"> {
+): Omit<EffectiveSettings, "context" | "notifications" | "ui"> {
   return {
     llm: effective.llm,
     web: effective.web,
@@ -361,6 +388,7 @@ export class SettingsService {
   ): void {
     const location = scopeLocation(scope, target);
     const definition = requireDefinition(key);
+    assertDefinitionScope(definition, location.scope);
     const parsed = definition.schema.safeParse(value);
     if (!parsed.success) {
       const fields = parsed.error.issues
@@ -375,6 +403,7 @@ export class SettingsService {
   clear(scope: SettingsScope, target: SettingsTarget, key: string, actor: string): void {
     const location = scopeLocation(scope, target);
     const definition = requireDefinition(key);
+    assertDefinitionScope(definition, location.scope);
     if (!definition.clearable) {
       throw new SettingsValidationError(`"${key}" is not clearable; use inherit instead`);
     }
@@ -383,12 +412,42 @@ export class SettingsService {
 
   inherit(scope: SettingsScope, target: SettingsTarget, key: string): void {
     const location = scopeLocation(scope, target);
-    requireDefinition(key);
+    const definition = requireDefinition(key);
+    assertDefinitionScope(definition, location.scope);
     this.#db
       .prepare(
         "DELETE FROM settings WHERE scope = ? AND project_id = ? AND app_key = ? AND key = ?",
       )
       .run(location.scope, location.projectId, location.appKey, key);
+  }
+
+  /** Lightweight global UI preferences read; never resolves providers/auth/telegram secrets. */
+  uiPreferences(): UiPreferences {
+    const { rows } = this.#readSettings({});
+    const byKey = new Map<string, unknown>();
+    for (const row of rows) {
+      if (row.scope === "global") {
+        byKey.set(row.key, row.value);
+      }
+    }
+    const resolve = <T>(key: string, fallback: T): T => {
+      const definition = requireDefinition(key);
+      const value = byKey.get(key);
+      if (value === undefined || value === null) {
+        return fallback;
+      }
+      const parsed = definition.schema.safeParse(value);
+      return parsed.success ? (parsed.data as T) : fallback;
+    };
+    const locale = resolve<unknown>("ui.locale", DEFAULT_UI_LOCALE);
+    const fallbackLocale = resolve<unknown>("ui.fallback_locale", DEFAULT_UI_LOCALE);
+    return {
+      locale: normalizeUiLocale(locale, DEFAULT_UI_LOCALE),
+      fallbackLocale: normalizeUiLocale(fallbackLocale, DEFAULT_UI_LOCALE),
+      fontInterface: normalizeInterfaceFont(resolve<unknown>("ui.font_interface", "current")),
+      fontCode: normalizeCodeFont(resolve<unknown>("ui.font_code", "current")),
+      codeLigatures: resolve<boolean>("ui.code_ligatures", false),
+    };
   }
 
   setProviderKey(
@@ -590,7 +649,8 @@ export class SettingsService {
     const scoped: Record<string, ScopedValue<unknown>> = {};
     const resolverRows = new Map<string, ResolverRow[]>();
     for (const definition of listKeyDefinitions()) {
-      for (const scope of scopes) {
+      const definitionScopes = scopesForDefinition(definition, scopes);
+      for (const scope of definitionScopes) {
         const row = rowByScopeKey.get(`${scope}:${definition.key}`);
         if (row === undefined) {
           scoped[`${scope}:${definition.key}`] = { state: "absent", value: null };
@@ -605,7 +665,10 @@ export class SettingsService {
           ? { state: "set", value: parsed.data }
           : { state: "set", value: row.value };
       }
-      resolverRows.set(definition.key, resolverRowsFor(scopes, rowByScopeKey, definition.key));
+      resolverRows.set(
+        definition.key,
+        resolverRowsFor(definitionScopes, rowByScopeKey, definition.key),
+      );
     }
 
     const values = new Map<string, EffectiveValue<unknown>>();
@@ -640,10 +703,18 @@ export class SettingsService {
         telegram: {
           enabled: effectiveFor<boolean>(values, "notifications.telegram.enabled"),
           chatId: effectiveFor<string>(values, "notifications.telegram.chat_id"),
+          locale: effectiveFor<UiLocale>(values, "notifications.telegram.locale"),
           apiBaseUrl: effectiveFor<string>(values, "notifications.telegram.api_base_url"),
         },
         publicBaseUrl: effectiveFor<string>(values, "notifications.public_base_url"),
         includeAnswer: effectiveFor<boolean>(values, "notifications.include_answer"),
+      },
+      ui: {
+        locale: effectiveFor<UiLocale>(values, "ui.locale"),
+        fallbackLocale: effectiveFor<UiLocale>(values, "ui.fallback_locale"),
+        fontInterface: effectiveFor<InterfaceFont>(values, "ui.font_interface"),
+        fontCode: effectiveFor<CodeFont>(values, "ui.font_code"),
+        codeLigatures: effectiveFor<boolean>(values, "ui.code_ligatures"),
       },
     };
 

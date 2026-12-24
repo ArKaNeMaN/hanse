@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
 import type { AddAppDialogProps } from "../project-types.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -13,6 +14,7 @@ interface AddAppResponse {
 const props = defineProps<{ dialog: AddAppDialogProps }>();
 const emit = defineEmits<{ saved: [] }>();
 
+const { t } = useI18n({ useScope: "global" });
 const toasts = useToastStore();
 const nameInput = ref("");
 const pathInput = ref("");
@@ -63,14 +65,14 @@ async function addApplication(): Promise<void> {
       form.remote = remote;
     }
     await apiMutation<AddAppResponse>(props.dialog.action, { form });
-    toasts.push("Application added.", "success");
+    toasts.push(t("project.addApp.toastAdded"), "success");
     emit("saved");
     dialogEl.value?.close();
   } catch (error) {
     const message =
       error instanceof ApiError || error instanceof Error
         ? error.message
-        : "Could not add application.";
+        : t("project.addApp.errorAdd");
     toasts.push(message, "error");
   } finally {
     creating.value = false;
@@ -90,7 +92,7 @@ defineExpose({ open });
   >
     <div class="dialog__frame">
       <header class="dialog__head">
-        <h2 class="dialog__title" id="add-app-title">Add application</h2>
+        <h2 class="dialog__title" id="add-app-title">{{ t("project.addApp.title") }}</h2>
         <p class="dialog__meta">{{ dialog.projectName }} / {{ dialog.rootPath }}</p>
       </header>
       <form
@@ -101,7 +103,7 @@ defineExpose({ open });
       >
         <div class="dialog__body">
           <div class="field">
-            <label class="label" for="add-app-name">Application name (required)</label>
+            <label class="label" for="add-app-name">{{ t("project.addApp.nameLabel") }}</label>
             <input
               id="add-app-name"
               v-model="nameInput"
@@ -109,45 +111,44 @@ defineExpose({ open });
               name="name"
               required
               autocomplete="off"
-              placeholder="gateway"
+              :placeholder="t('project.addApp.namePlaceholder')"
               aria-describedby="add-app-name-hint"
               :disabled="creating"
             >
             <p class="hint" id="add-app-name-hint">
-              Used as the application name. The app key is the last segment of Path; when Path is
-              empty, the name slug supplies it.
+              {{ t("project.addApp.nameHint") }}
             </p>
           </div>
           <div class="field">
-            <label class="label" for="add-app-path">Path, optional</label>
+            <label class="label" for="add-app-path">{{ t("project.addApp.pathLabel") }}</label>
             <input
               id="add-app-path"
               v-model="pathInput"
               class="input"
               name="path"
               autocomplete="off"
-              placeholder="apps/gateway"
+              :placeholder="t('project.addApp.pathPlaceholder')"
               aria-describedby="add-app-path-hint"
               :disabled="creating"
             >
             <p class="hint" id="add-app-path-hint">
-              Relative to the project root. Defaults to apps/&lt;slug&gt;.
+              {{ t("project.addApp.pathHint", { slug: "<slug>" }) }}
             </p>
           </div>
           <div class="field">
-            <label class="label" for="add-app-remote">Git remote, optional</label>
+            <label class="label" for="add-app-remote">{{ t("project.addApp.remoteLabel") }}</label>
             <input
               id="add-app-remote"
               v-model="remoteInput"
               class="input"
               name="remote"
               autocomplete="off"
-              placeholder="git@github.com:org/gateway.git"
+              :placeholder="t('project.addApp.remotePlaceholder')"
               aria-describedby="add-app-remote-hint"
               :disabled="creating"
             >
             <p class="hint" id="add-app-remote-hint">
-              Clones the repository into the path when provided.
+              {{ t("project.addApp.remoteHint") }}
             </p>
           </div>
           <input type="hidden" name="return_to" :value="dialog.returnTo">
@@ -160,7 +161,7 @@ defineExpose({ open });
             :disabled="creating"
             @click="close"
           >
-            Cancel
+            {{ t("common.cancel") }}
           </button>
           <button
             class="btn btn-primary"
@@ -168,7 +169,8 @@ defineExpose({ open });
             :disabled="creating"
             :aria-busy="creating ? 'true' : undefined"
           >
-            <AppIcon name="plus" />{{ creating ? "Adding…" : "Add application" }}
+            <AppIcon name="plus" />
+            {{ creating ? t("project.addApp.adding") : t("project.addApp.submit") }}
           </button>
         </footer>
       </form>
