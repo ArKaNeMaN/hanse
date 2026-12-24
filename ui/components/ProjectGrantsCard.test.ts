@@ -1,6 +1,11 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  chooseTargetOption,
+  openTargetSelector,
+  targetOptionLabels,
+} from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
 import type { ProjectGrantsProps } from "../project-types.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -124,18 +129,18 @@ describe("ProjectGrantsCard", () => {
 
   it("switches the target app options with the selected target project", async () => {
     const wrapper = mountCard();
-    const optionValues = (): (string | undefined)[] =>
-      wrapper
-        .get("#handoff-grant-to")
-        .findAll("option")
-        .map((option) => option.attributes("value"));
+    const optionLabels = async (): Promise<string[]> =>
+      targetOptionLabels(await openTargetSelector(wrapper, "#handoff-grant-to"));
 
-    expect(optionValues()).toEqual(["*", "gamma", "delta"]);
-
-    await wrapper.get("#handoff-grant-target-project").setValue("project-three");
+    const initial = await openTargetSelector(wrapper, "#handoff-grant-to");
+    expect(targetOptionLabels(initial)).toEqual(["Any application", "gamma", "delta"]);
+    await initial.get(".target-search__input").trigger("keydown", { key: "Escape" });
     await flushPromises();
 
-    expect(optionValues()).toEqual(["*", "epsilon"]);
+    await chooseTargetOption(wrapper, "#handoff-grant-target-project", "Project Three");
+    await flushPromises();
+
+    expect(await optionLabels()).toEqual(["Any application", "epsilon"]);
   });
 
   it("revokes a grant through the delete route", async () => {

@@ -88,6 +88,7 @@ import ChatScrim from "../components/chat/ChatScrim.vue";
 import ChatSessionsRail from "../components/chat/ChatSessionsRail.vue";
 import ChatSshApprovals from "../components/chat/ChatSshApprovals.vue";
 import ChatThread from "../components/chat/ChatThread.vue";
+import TargetSelector from "../components/TargetSelector.vue";
 import { useAgentProcess } from "../composables/useAgentProcess.js";
 import { useChatComposer } from "../composables/useChatComposer.js";
 import { useChatKeyboard } from "../composables/useChatKeyboard.js";
@@ -95,6 +96,7 @@ import { useChatStream } from "../composables/useChatStream.js";
 import { usePageChrome } from "../composables/usePageChrome.js";
 import { useWorkspaceShell } from "../composables/useWorkspaceShell.js";
 import type { ProcessError, ProcessPhase, ProcessState } from "../process/types.js";
+import type { SelectorOption } from "../selector-types.js";
 import { useChatContextStore } from "../stores/chat-context.js";
 import { useChatFeedStore } from "../stores/chat-feed.js";
 import { useChatLayoutStore } from "../stores/chat-layout.js";
@@ -660,16 +662,18 @@ async function submitComposer(): Promise<void> {
   await runComposerCommand(parsed);
 }
 
-function onAppSelect(event: Event): void {
-  const select = event.target;
-  if (!(select instanceof HTMLSelectElement)) return;
-  const option = select.selectedOptions[0];
-  const app = option?.dataset.app ?? "";
-  const project = option?.dataset.project ?? "";
-  if (app.length === 0 || (app === routeState.app.value && project === routeState.project.value)) {
+function onAppSelect(value: string): void {
+  for (const group of view.value?.appOptions ?? []) {
+    const option = group.apps.find((app) => app.value === value);
+    if (option === undefined) {
+      continue;
+    }
+    if (option.appKey === routeState.app.value && option.projectId === routeState.project.value) {
+      return;
+    }
+    routeState.switchApp(option.appKey, option.projectId);
     return;
   }
-  routeState.switchApp(app, project);
 }
 
 async function loadPrompts(signal?: AbortSignal): Promise<void> {
@@ -1073,6 +1077,18 @@ const chatQuery = useQuery<ChatResponse>({
 usePageChrome(chatQuery, props.boot);
 
 const view = computed(() => chatQuery.data.value);
+const chatAppValue = computed(() => `${routeState.project.value}:${routeState.app.value}`);
+const chatAppOptions = computed<readonly SelectorOption[]>(() =>
+  (view.value?.appOptions ?? []).flatMap((group) =>
+    group.apps.map((option) => ({
+      value: option.value,
+      label: `${group.projectName} / ${option.appKey}`,
+      group: group.projectName,
+      icon: "dashboard",
+      keywords: `${option.appKey} ${group.projectName} ${option.projectId}`,
+    })),
+  ),
+);
 
 const agentProcess = useAgentProcess({
   appKey: () => routeState.app.value,
@@ -2354,7 +2370,6 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
     target.isContentEditable
   ) {
     return true;
@@ -2553,28 +2568,15 @@ onBeforeUnmount(() => {
           </button>
           <label class="sr-only" for="chat-app-select">Application</label>
           <div v-if="view !== undefined && view.appOptions.length > 0" class="chat-app-select">
-            <select
+            <TargetSelector
               id="chat-app-select"
-              class="select"
               data-chat-app-select
-              :value="`${routeState.project.value}:${routeState.app.value}`"
-              @change="onAppSelect"
-            >
-              <template v-for="group in view.appOptions" :key="group.projectId">
-                <optgroup :label="group.projectName">
-                  <option
-                    v-for="option in group.apps"
-                    :key="option.value"
-                    :value="`${option.projectId}:${option.appKey}`"
-                    :data-app="option.appKey"
-                    :data-project="option.projectId"
-                    :selected="option.selected"
-                  >
-                    {{ group.projectName }} / {{ option.appKey }}
-                  </option>
-                </optgroup>
-              </template>
-            </select>
+              :options="chatAppOptions"
+              :value="chatAppValue"
+              icon="dashboard"
+              full-width
+              @select="onAppSelect"
+            />
           </div>
           <span v-if="view === undefined" class="chat-pane-head__title">{{ title }}</span>
           <button

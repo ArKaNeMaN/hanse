@@ -6,9 +6,11 @@ import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
 import AppIcon from "../components/AppIcon.vue";
 import SshHostDialog from "../components/SshHostDialog.vue";
+import TargetSelector from "../components/TargetSelector.vue";
 import { usePageChrome } from "../composables/usePageChrome.js";
 import { useSectionNav } from "../composables/useSectionNav.js";
 import { absoluteTime, timeAgo } from "../format.js";
+import type { SelectorOption } from "../selector-types.js";
 import type {
   SshApproval,
   SshAuditEntry,
@@ -121,6 +123,24 @@ const sshQuery = useQuery<SshResponse>({
 const { refreshing: visibilityRefreshing } = usePageChrome(sshQuery, props.boot);
 
 const view = computed<SshProps | undefined>(() => sshQuery.data.value ?? bootProps.value);
+const scopeSelectOptions = computed<readonly SelectorOption[]>(() => {
+  const current = view.value;
+  if (current === undefined) {
+    return [];
+  }
+  return [
+    { value: "", label: current.labels.nav.allApplications, icon: "layers" },
+    ...current.scope.options.flatMap((group) =>
+      group.options.map((option) => ({
+        value: option.value,
+        label: option.label,
+        group: group.label,
+        icon: "dashboard",
+        keywords: option.value,
+      })),
+    ),
+  ];
+});
 const counts = computed(() => view.value?.counts ?? EMPTY_COUNTS);
 const loading = computed(() => sshQuery.isFetching.value);
 const failed = computed(() => sshQuery.isError.value);
@@ -422,6 +442,10 @@ async function decideApproval(
   }
 }
 
+function onScopeSelect(value: string): void {
+  scopeTarget.value = value;
+}
+
 function applyScope(): void {
   const value = scopeTarget.value.trim();
   void router.push(value.length === 0 ? "/ssh" : `/ssh?target=${encodeURIComponent(value)}`);
@@ -528,19 +552,12 @@ async function refreshPage(): Promise<void> {
             {{ view.labels.nav.scope }}
           </label>
           <div class="ssh-nav__scope-controls">
-            <select
+            <TargetSelector
               id="ssh-scope"
-              v-model="scopeTarget"
-              class="select ssh-nav__select"
-              name="target"
-            >
-              <option value="">{{ view.labels.nav.allApplications }}</option>
-              <optgroup v-for="group in view.scope.options" :key="group.label" :label="group.label">
-                <option v-for="option in group.options" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </option>
-              </optgroup>
-            </select>
+              :options="scopeSelectOptions"
+              :value="scopeTarget"
+              @select="onScopeSelect"
+            />
             <button class="btn btn-secondary btn-sm" type="submit">
               {{ view.labels.nav.apply }}
             </button>

@@ -163,7 +163,16 @@ describe("chat attachments", () => {
 
     const select = wrapper.find("[data-attachment-mode]");
     expect(select.exists()).toBe(true);
-    await select.setValue("file");
+    await select.trigger("click");
+    await flushPromises();
+    const dialog = wrapper.get(`#${select.attributes("aria-controls")}`);
+    const fileOption = dialog
+      .findAll('[role="option"]')
+      .find((option) => option.find(".target-option__label").text() === "File only");
+    if (fileOption === undefined) {
+      throw new Error("Missing file delivery mode option");
+    }
+    await fileOption.trigger("click");
     await flushPromises();
     const patch = fetchState.requests.find((request) => request.method === "PATCH");
     expect(patch?.url).toContain("/attachments/att_photo");

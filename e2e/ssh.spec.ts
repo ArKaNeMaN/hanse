@@ -5,6 +5,7 @@ import {
   PROJECT_ONE,
   settle,
   signIn,
+  targetLabel,
 } from "./support/helpers.js";
 
 test.describe.configure({ mode: "serial" });
@@ -74,7 +75,7 @@ test("renders hosts, scoped access, grants, approvals, audit, and target queries
   await expect(page.getByText("Access for E2E Project One / alpha")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Audit" })).toBeVisible();
   await expect(page.getByText("test-operator").first()).toBeVisible();
-  await expect(page.locator("#ssh-scope")).toHaveValue(`${PROJECT_ONE}:alpha`);
+  await expect(targetLabel(page.locator("#ssh-scope"))).toHaveText("E2E Project One / alpha");
 
   await page.goto(`/ssh?project=${PROJECT_ONE}&app=alpha`);
   await expect(page.locator("#ssh-access")).toBeVisible();

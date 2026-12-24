@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { ApiError, apiMutation } from "../api.js";
 import type { NewHandoffDialogProps } from "../project-types.js";
+import type { SelectorOption } from "../selector-types.js";
 import { useToastStore } from "../stores/toasts.js";
 import AppIcon from "./AppIcon.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 interface HandoffCreateResponse {
   readonly ok: true;
@@ -23,6 +25,21 @@ const toKey = ref<string | null>(null);
 const requiresApproval = ref(true);
 const creating = ref(false);
 const dialogEl = ref<HTMLDialogElement | null>(null);
+
+const appSelectOptions = computed<readonly SelectorOption[]>(() =>
+  props.dialog.appOptions.map((appKey) => ({ value: appKey, label: appKey, icon: "dashboard" })),
+);
+const appSelectPlaceholder = computed(() =>
+  props.dialog.appOptions.length === 0 ? "No applications" : "Choose an application",
+);
+
+function onFromSelect(value: string): void {
+  fromKey.value = value;
+}
+
+function onToSelect(value: string): void {
+  toKey.value = value;
+}
 
 function open(): void {
   summaryInput.value = "";
@@ -142,39 +159,27 @@ defineExpose({ open });
           </div>
           <div class="field">
             <label class="label" for="handoff-from">From application</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-from"
-                v-model="fromKey"
-                class="select"
-                name="from"
-                :disabled="dialog.disabled || creating"
-              >
-                <option v-if="dialog.appOptions.length === 0" value="">No applications</option>
-                <option v-for="appKey in dialog.appOptions" :key="appKey" :value="appKey">
-                  {{ appKey }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-from"
+              :options="appSelectOptions"
+              :value="fromKey ?? ''"
+              :placeholder="appSelectPlaceholder"
+              :disabled="dialog.disabled || creating"
+              full-width
+              @select="onFromSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-to">To application</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-to"
-                v-model="toKey"
-                class="select"
-                name="to"
-                :disabled="dialog.disabled || creating"
-              >
-                <option v-if="dialog.appOptions.length === 0" value="">No applications</option>
-                <option v-for="appKey in dialog.appOptions" :key="appKey" :value="appKey">
-                  {{ appKey }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-to"
+              :options="appSelectOptions"
+              :value="toKey ?? ''"
+              :placeholder="appSelectPlaceholder"
+              :disabled="dialog.disabled || creating"
+              full-width
+              @select="onToSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-spec">Specification</label>

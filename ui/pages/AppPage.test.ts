@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { chooseTargetOption } from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
 import type {
   AppGitSummaryProps,
@@ -1658,7 +1659,7 @@ describe("AppPage", () => {
     installQueries(appProps);
     const wrapper = await mountPage(boot(appProps));
 
-    await wrapper.get("#git-branch-select").setValue("main");
+    await chooseTargetOption(wrapper, "#git-branch-select", "main");
     await wrapper.get("#git-switch-form").trigger("submit");
     await flushPromises();
     expect(mocks.apiMutation).not.toHaveBeenCalled();
@@ -1670,7 +1671,7 @@ describe("AppPage", () => {
       }),
       message: "Switched to feature.",
     });
-    await wrapper.get("#git-branch-select").setValue("feature");
+    await chooseTargetOption(wrapper, "#git-branch-select", "feature");
     await wrapper.get("#git-switch-form").trigger("submit");
     await flushPromises();
 

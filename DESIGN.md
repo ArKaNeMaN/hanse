@@ -1123,7 +1123,9 @@ token. Create/detail keep the existing settings-nav scope ladder.
   `.target-dialog` is a native modal dialog holding `.target-search__input` (role combobox) and
   `.target-list` (role listbox); `.target-group` headings are presentational and `.target-option`
   rows are buttons with `aria-selected`. The trigger renders from page props, so a missing/loading
-  catalog never blanks the current target.
+  catalog never blanks the current target. The same control is the app-wide select: its options
+  mode renders explicit grouped/indented rows with optional icons, subtitles, disabled rows,
+  placeholder labels, and `fullWidth`/`size="sm"`/`compact` variants, replacing native selects.
 - **Preview drawer:** `.skill-preview-drawer` is a native right sheet using the shared
   `.source-drawer` frame and `.source-drawer--sheet` geometry; it is full-screen below 768. The
   content block caps at 28rem and scrolls inside the sheet. It shows content, metadata, files, and

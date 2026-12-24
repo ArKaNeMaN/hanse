@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { chooseTargetOption } from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
 import type { BootPayload } from "../boot.js";
 import type { SshApproval, SshGrant, SshHost, SshProps } from "../ssh-types.js";
@@ -397,7 +398,7 @@ describe("SshPage", () => {
     expect(wrapper.get(".page-header").find(".page-meta").exists()).toBe(false);
     expect(wrapper.get(".page-header").text()).not.toContain("1 host");
     expect(wrapper.findAll(".ssh-watch .watch")).toHaveLength(4);
-    expect(wrapper.get("#ssh-scope").element).toHaveProperty("value", "p:a");
+    expect(wrapper.get("#ssh-scope").text()).toContain("Alpha / a");
     expect(wrapper.get("#ssh-host-host-1").text()).toContain("deploy-host");
     expect(wrapper.get("#ssh-host-host-1").text()).toContain("Not pinned");
     expect(wrapper.get("#ssh-access").text()).toContain("Access for Alpha / a");
@@ -470,7 +471,7 @@ describe("SshPage", () => {
     const wrapper = await mountPage(boot(props()), "/ssh?target=p:a", router);
     mocks.apiQuery.mockResolvedValue({ ...props() });
 
-    await wrapper.get("#ssh-scope").setValue("p:b");
+    await chooseTargetOption(wrapper, "#ssh-scope", "Alpha / b");
     await wrapper.get(".ssh-nav__scope").trigger("submit");
     await flushPromises();
 

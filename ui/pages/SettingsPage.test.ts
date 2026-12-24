@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { chooseTargetOption, openTargetSelector } from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
 import type { BootPayload } from "../boot.js";
 import type {
@@ -1013,11 +1014,14 @@ describe("SettingsPage", () => {
       boot(props("app"), "settings-app", { id: "p", app: "a" }),
       "/projects/p/apps/a/settings",
     );
-    const select = wrapper.get("#settings-target").element as HTMLSelectElement;
-
-    expect(select.selectedIndex).toBeGreaterThan(0);
-    expect(select.value).toBe("/projects/p/apps/a/settings");
-    expect(select.selectedOptions[0]?.textContent).toContain("Alpha / a");
+    const trigger = wrapper.get("#settings-target");
+    expect(trigger.element.tagName).toBe("BUTTON");
+    expect(trigger.get(".target-trigger__label").text()).toBe("Alpha / a");
+    const dialog = await openTargetSelector(wrapper, "#settings-target");
+    const selected = dialog
+      .findAll('[role="option"]')
+      .find((option) => option.attributes("aria-selected") === "true");
+    expect(selected?.find(".target-option__label").text()).toBe("Alpha / a");
   });
 
   it("marks the first section current and switches sections from the rail", async () => {
@@ -1117,7 +1121,7 @@ describe("SettingsPage", () => {
     mocks.apiMutation.mockResolvedValue({ ok: true });
     mocks.apiQuery.mockResolvedValue(props("global"));
 
-    await wrapper.get("#setting-notifications-mode select[name='value']").setValue("attention");
+    await chooseTargetOption(wrapper, "#setting-notifications-mode-value", "Attention only");
     await wrapper.get("#setting-notifications-mode form").trigger("submit");
     await flushPromises();
     await flushPromises();
@@ -1175,7 +1179,7 @@ describe("SettingsPage", () => {
     );
     mocks.apiQuery.mockResolvedValue(props("project"));
 
-    await wrapper.get("#settings-target").setValue("/projects/p/settings");
+    await chooseTargetOption(wrapper, "#settings-target", "Alpha (project)");
     await flushPromises();
     await flushPromises();
 
@@ -1237,7 +1241,7 @@ describe("SettingsPage", () => {
     mocks.apiQuery.mockResolvedValue({ ...props("project") });
 
     await wrapper.get("#setting-web-search > summary").trigger("click");
-    await wrapper.get("#setting-web-search select[name='driver']").setValue("deepseek");
+    await chooseTargetOption(wrapper, "#setting-web-search-driver", "DeepSeek");
     await wrapper.get("#setting-web-search input[name='provider']").setValue("deepseek");
     await wrapper.get("#setting-web-search form").trigger("submit");
     await flushPromises();
@@ -1660,8 +1664,8 @@ describe("SettingsPage", () => {
 
     const firstDialog = openDialog(wrapper);
     expect(firstDialog.text()).toContain("test-provider/test-model");
-    expect((firstDialog.get("select[name='provider']").element as HTMLSelectElement).value).toBe(
-      "deepseek",
+    expect(firstDialog.get(".field .target-trigger .target-trigger__label").text()).toBe(
+      "DeepSeek",
     );
     await firstDialog.get('[role="combobox"]').trigger("keydown", { key: "Escape" });
     await flushPromises();

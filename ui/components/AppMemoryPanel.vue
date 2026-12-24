@@ -20,8 +20,10 @@ import {
   type MemoryWindow,
   scaleY,
 } from "../memory-chart.js";
+import type { SelectorOption } from "../selector-types.js";
 import type { RuntimeState } from "../status.js";
 import AppIcon from "./AppIcon.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 const CHART_WIDTH = 720;
 const CHART_HEIGHT = 176;
@@ -82,6 +84,12 @@ const chartOpen = ref(false);
 const chartVisible = computed(() => !isNarrow.value || chartOpen.value);
 
 const disable10m = computed(() => selectedWindow.value === "72h" || isNarrow.value);
+const bucketSelectOptions = computed<readonly SelectorOption[]>(() => [
+  { value: "auto", label: "Auto", icon: "clock" },
+  { value: "10m", label: "10 min", icon: "clock", disabled: disable10m.value },
+  { value: "30m", label: "30 min", icon: "clock" },
+]);
+
 const bucketReason = computed(() => {
   const reasons: string[] = [];
   if (selectedWindow.value === "72h") reasons.push("the 72-hour range");
@@ -103,10 +111,8 @@ function selectWindow(next: MemoryWindow): void {
   applySelection(next, selectedBucket.value);
 }
 
-function onBucketChange(event: Event): void {
-  const target = event.target;
-  if (!(target instanceof HTMLSelectElement)) return;
-  if (isMemoryBucket(target.value)) applySelection(selectedWindow.value, target.value);
+function onBucketChange(value: string): void {
+  if (isMemoryBucket(value)) applySelection(selectedWindow.value, value);
 }
 
 watch(
@@ -456,23 +462,17 @@ const editHref = computed(
             {{ option === "6h" ? "6 h" : option === "24h" ? "24 h" : "72 h" }}
           </button>
         </div>
-        <label class="memory-bucket" for="memory-bucket">
-          <span class="label">Bucket</span>
-          <span class="select-wrap">
-            <select
-              id="memory-bucket"
-              class="select"
-              :value="selectedBucket"
-              :aria-describedby="disable10m ? 'memory-bucket-reason' : undefined"
-              @change="onBucketChange"
-            >
-              <option value="auto">Auto</option>
-              <option value="10m" :disabled="disable10m">10 min</option>
-              <option value="30m">30 min</option>
-            </select>
-            <AppIcon name="chevron-down" />
-          </span>
-        </label>
+        <div class="memory-bucket">
+          <label class="label" for="memory-bucket">Bucket</label>
+          <TargetSelector
+            id="memory-bucket"
+            :options="bucketSelectOptions"
+            :value="selectedBucket"
+            :aria-describedby="disable10m ? 'memory-bucket-reason' : undefined"
+            icon="clock"
+            @select="onBucketChange"
+          />
+        </div>
         <span v-if="oomCount > 0" class="badge badge-error memory-oom-badge"
           >{{ oomCount }}
           OOM</span

@@ -1,12 +1,14 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
+  chooseTargetValue,
   collectPageErrors,
   E2E_TOKEN,
   expectNoPageErrors,
   PROJECT_ONE,
   resetUpstreamStatuses,
   signIn,
+  targetLabel,
   upstreamInfo,
 } from "./support/helpers.js";
 
@@ -1773,7 +1775,7 @@ test("SPA attachments upload with progress, drop, paste, cancel, retry, and mode
 
   const mode = page.locator("[data-attachment-mode]").first();
   await expect(mode).toBeVisible();
-  await mode.selectOption("file");
+  await chooseTargetValue(page, mode, "file");
   await expect(page.locator("[data-chat-send-error]")).toHaveCount(0);
 
   await page.locator("[data-attachment-remove]").first().click();
@@ -1996,15 +1998,15 @@ test("SPA app menu flushes the draft and remounts the workspace", async ({ page 
   const draftWrite = page.waitForResponse(
     (response) => response.request().method() === "PUT" && response.url().includes("/draft"),
   );
-  await page.locator("[data-chat-app-select]").selectOption("e2e-project-one:beta");
+  await chooseTargetValue(page, page.locator("[data-chat-app-select]"), "e2e-project-one:beta");
   await expect(page).toHaveURL(/app=beta/);
   expect((await draftWrite).ok()).toBe(true);
   await expect(page.locator('#chat-shell[data-app-key="beta"]')).toHaveCount(1, {
     timeout: 15_000,
   });
-  await expect(page.locator("[data-chat-app-select]")).toHaveValue("e2e-project-one:beta");
+  await expect(targetLabel(page.locator("[data-chat-app-select]"))).toContainText("beta");
 
-  await page.locator("[data-chat-app-select]").selectOption("e2e-project-one:alpha");
+  await chooseTargetValue(page, page.locator("[data-chat-app-select]"), "e2e-project-one:alpha");
   await expect(page).toHaveURL(/app=alpha/);
   await expect(page.locator('#chat-shell[data-app-key="alpha"]')).toHaveCount(1, {
     timeout: 15_000,

@@ -15,10 +15,12 @@ import {
   gitRepoEmptyState,
   pushLabel,
 } from "../git-types.js";
+import type { SelectorOption } from "../selector-types.js";
 import type { PillSpec } from "../status.js";
 import AppIcon from "./AppIcon.vue";
 import SmartLink from "./SmartLink.vue";
 import StatusPill from "./StatusPill.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 const props = defineProps<{
   summary: AppGitSummaryProps;
@@ -169,6 +171,13 @@ const needsPlaceholder = computed(
 
 const selectedBranch = ref(currentBranch.value ?? "");
 
+const branchSelectOptions = computed<readonly SelectorOption[]>(() =>
+  branchChoices.value.map((branch) => ({ value: branch, label: branch, icon: "branch" })),
+);
+const branchPlaceholder = computed(() =>
+  needsPlaceholder.value || currentBranch.value === null ? "Choose a branch" : undefined,
+);
+
 watch(
   currentBranch,
   (current) => {
@@ -234,11 +243,8 @@ function commitKeydown(event: KeyboardEvent): void {
   }
 }
 
-function branchInput(event: Event): void {
-  const target = event.target;
-  if (target instanceof HTMLSelectElement) {
-    selectedBranch.value = target.value;
-  }
+function onBranchSelect(value: string): void {
+  selectedBranch.value = value;
 }
 
 function submitSwitch(): void {
@@ -414,23 +420,15 @@ function submitSwitch(): void {
           >
             <div class="field">
               <label class="label" for="git-branch-select">Switch branch</label>
-              <div class="select-wrap">
-                <select
-                  class="select"
-                  id="git-branch-select"
-                  :value="selectedBranch"
-                  :disabled="rules.switch || controlsDisabled"
-                  @change="branchInput"
-                >
-                  <option v-if="needsPlaceholder || currentBranch === null" value="">
-                    Choose a branch
-                  </option>
-                  <option v-for="branch in branchChoices" :key="branch" :value="branch">
-                    {{ branch }}
-                  </option>
-                </select>
-                <AppIcon name="chevron-down" />
-              </div>
+              <TargetSelector
+                id="git-branch-select"
+                :options="branchSelectOptions"
+                :value="selectedBranch"
+                :placeholder="branchPlaceholder"
+                :disabled="rules.switch || controlsDisabled"
+                full-width
+                @select="onBranchSelect"
+              />
             </div>
             <button
               class="btn btn-secondary"

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { ApiError, apiMutation } from "../api.js";
+import type { SelectorOption } from "../selector-types.js";
 import type { SshHost, SshLabels } from "../ssh-types.js";
 import { useToastStore } from "../stores/toasts.js";
 import AppIcon from "./AppIcon.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 const props = defineProps<{
   mode: "add" | "edit";
@@ -52,6 +54,18 @@ function idleOptionsFor(selected: number): number[] {
 
 function idleLabel(seconds: number): string {
   return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} sec`;
+}
+
+const idleSelectOptions = computed<readonly SelectorOption[]>(() =>
+  idleOptionsFor(chosenIdle()).map((seconds) => ({
+    value: String(seconds),
+    label: idleLabel(seconds),
+    icon: "clock",
+  })),
+);
+
+function onIdleSelect(value: string): void {
+  idle.value = value;
 }
 
 function fieldValue(key: string, fallback: string): string {
@@ -396,22 +410,15 @@ defineExpose({ open });
             </label>
             <div class="field">
               <label class="label" :for="`${dialogId}-idle`">Idle grant</label>
-              <select
+              <TargetSelector
                 :id="`${dialogId}-idle`"
-                v-model="idle"
-                class="select"
-                name="approvalIdleSec"
+                :options="idleSelectOptions"
+                :value="idle"
                 :aria-describedby="`${dialogId}-idle-hint`"
                 :disabled="busy"
-              >
-                <option
-                  v-for="seconds in idleOptionsFor(chosenIdle())"
-                  :key="seconds"
-                  :value="String(seconds)"
-                >
-                  {{ idleLabel(seconds) }}
-                </option>
-              </select>
+                full-width
+                @select="onIdleSelect"
+              />
               <p :id="`${dialogId}-idle-hint`" class="hint">
                 How long an approved session stays usable without another request. The absolute cap
                 is 8 hours.

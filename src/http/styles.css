@@ -3720,7 +3720,7 @@
   }
 
   .git-switch .field,
-  .git-switch .select-wrap {
+  .git-switch .target-trigger {
     min-inline-size: 0;
     inline-size: 100%;
   }
@@ -4714,7 +4714,7 @@
     max-inline-size: var(--chat-context);
   }
 
-  .chat-app-select .select {
+  .chat-app-select .target-trigger {
     inline-size: 100%;
   }
 
@@ -6605,29 +6605,12 @@
     min-inline-size: 0;
   }
 
-  .chat-attachment__mode,
-  .chat-attachment__mode-select {
+  .chat-attachment__mode {
     color: var(--text-3);
     font-family: var(--font-mono);
     font-size: var(--text-micro);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-  }
-
-  .chat-attachment__mode-select {
-    inline-size: auto;
-    min-inline-size: 0;
-    max-inline-size: 9rem;
-    padding: 0 var(--space-1);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-xs);
-    background: var(--canvas);
-    color: var(--text-2);
-  }
-
-  .chat-attachment__mode-select:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
   }
 
   .chat-attachment__progress {
@@ -6958,7 +6941,7 @@
       padding: var(--space-1) var(--space-2);
     }
 
-    .chat-attachment__mode-select {
+    .chat-attachment .target-trigger--compact {
       max-inline-size: 7.5rem;
     }
 
@@ -8833,12 +8816,8 @@
     color: var(--text-2);
   }
 
-  .memory-bucket .select-wrap {
+  .memory-bucket .target-trigger {
     inline-size: 7rem;
-  }
-
-  .memory-bucket .select {
-    inline-size: 100%;
   }
 
   .memory-bucket-reason {
@@ -9201,9 +9180,10 @@
       inline-size: 100%;
     }
 
-    .memory-bucket .select-wrap {
+    .memory-bucket .target-trigger {
       flex: 1 1 auto;
       inline-size: auto;
+      min-inline-size: 0;
     }
   }
 
@@ -10006,7 +9986,7 @@
     min-inline-size: 0;
   }
 
-  .page--settings-console .settings-scope__target .select-wrap {
+  .page--settings-console .settings-scope__target .target-trigger {
     inline-size: 100%;
   }
 
@@ -10503,7 +10483,7 @@
       flex-wrap: wrap;
     }
 
-    .page--settings-console .settings-scope__picker .select-wrap {
+    .page--settings-console .settings-scope__picker .target-trigger {
       flex: 1 1 100%;
     }
 
@@ -10731,7 +10711,7 @@
 
     .page--settings-console .setting-row__form,
     .page--settings-console .setting-row__form > .field,
-    .page--settings-console .setting-row__form .select-wrap,
+    .page--settings-console .setting-row__form .target-trigger,
     .page--settings-console .setting-row__form .input,
     .page--settings-console .setting-row__form .select,
     .page--settings-console .settings-warning {
@@ -11103,7 +11083,7 @@
   white-space: nowrap;
 }
 
-.ssh-nav__select {
+.ssh-nav__scope-controls .target-trigger {
   inline-size: min(20rem, 100%);
   min-inline-size: 0;
 }
@@ -11525,9 +11505,10 @@
     inline-size: 100%;
   }
 
-  .ssh-nav__select {
+  .ssh-nav__scope-controls .target-trigger {
     flex: 1 1 12rem;
     inline-size: auto;
+    min-inline-size: 0;
   }
 }
 
@@ -13167,6 +13148,56 @@
   color: var(--text-3);
 }
 
+.target-trigger--block {
+  inline-size: 100%;
+}
+
+.target-trigger--sm {
+  block-size: 1.75rem;
+  min-block-size: 1.75rem;
+  padding-inline: var(--space-2) var(--space-3);
+  font-size: var(--text-caption);
+}
+
+.target-trigger--compact {
+  inline-size: auto;
+  min-inline-size: 0;
+  max-inline-size: 9rem;
+  block-size: 1.25rem;
+  min-block-size: 1.25rem;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--canvas);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.target-trigger--compact:hover {
+  background: var(--wash-1);
+}
+
+.target-trigger--compact .icon {
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+}
+
+.target-trigger--compact .target-trigger__chevron {
+  margin-inline-start: 0;
+}
+
+.target-trigger--compact:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .target-dialog {
   max-inline-size: min(22.5rem, calc(100vw - 24px));
 }
@@ -13282,6 +13313,16 @@
 
 .target-option[aria-selected="true"] {
   background: var(--wash-2);
+}
+
+.target-option:disabled {
+  color: var(--text-3);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.target-option:disabled:hover {
+  background: transparent;
 }
 
 .target-option:focus-visible {

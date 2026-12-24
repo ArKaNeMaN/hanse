@@ -2,6 +2,7 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { chooseTargetOption } from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
 import type {
   CatalogPickerModel,
@@ -205,9 +206,9 @@ describe("SettingsModelPicker", () => {
     const present = mountPicker({ currentValue: "openai/gpt-4o" });
     await flushAll();
 
-    expect(
-      (present.wrapper.get("select[name='provider']").element as HTMLSelectElement).value,
-    ).toBe("openai");
+    expect(present.wrapper.get(".field .target-trigger .target-trigger__label").text()).toBe(
+      "OpenAI",
+    );
     expect(mocks.apiQuery).toHaveBeenCalledWith(
       "/api/ui/model-picker/models?scope=global&provider=openai",
     );
@@ -216,8 +217,8 @@ describe("SettingsModelPicker", () => {
     const absent = mountPicker({ currentValue: "gone/model" });
     await flushAll();
 
-    expect((absent.wrapper.get("select[name='provider']").element as HTMLSelectElement).value).toBe(
-      "deepseek",
+    expect(absent.wrapper.get(".field .target-trigger .target-trigger__label").text()).toBe(
+      "DeepSeek",
     );
     expect(absent.wrapper.text()).toContain("gone/model");
     expect(mocks.apiQuery).not.toHaveBeenCalledWith(
@@ -250,7 +251,7 @@ describe("SettingsModelPicker", () => {
 
     const input = wrapper.get('[role="combobox"]');
     const listbox = wrapper.get('[role="listbox"]');
-    expect(wrapper.find("select[name='provider']").exists()).toBe(true);
+    expect(wrapper.find(".field .target-trigger").exists()).toBe(true);
     expect(input.attributes("aria-expanded")).toBe("true");
     expect(input.attributes("aria-controls")).toBe(listbox.attributes("id"));
     expect(input.attributes("aria-activedescendant")).toBe(
@@ -302,7 +303,7 @@ describe("SettingsModelPicker", () => {
     const { wrapper, selects } = mountPicker();
     await flushAll();
 
-    await wrapper.get("select[name='provider']").setValue("e2e-llm");
+    await chooseTargetOption(wrapper, ".field .target-trigger", "E2E LLM");
     await flushAll();
 
     expect(mocks.apiQuery).toHaveBeenCalledWith(

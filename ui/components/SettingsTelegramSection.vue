@@ -88,9 +88,9 @@ function clearSecretValue(form: HTMLFormElement): void {
 }
 
 /**
- * `SettingsRow` treats every `select` control as a boolean toggle, but `notifications.mode` is a
+ * `SettingsRow` treats every select row as a boolean toggle, but `notifications.mode` is a
  * three-way enum (`off | attention | all`). Intercept only the mode row's submit here and map its
- * select value to the enum; every other row keeps `SettingsRow`'s native behavior.
+ * selected value to the enum; every other row keeps `SettingsRow`'s behavior.
  */
 function onCaptureSubmit(event: Event): void {
   const form = formOf(event);
@@ -103,7 +103,8 @@ function onCaptureSubmit(event: Event): void {
   }
   event.preventDefault();
   event.stopPropagation();
-  const value = form.querySelector<HTMLSelectElement>('select[name="value"]')?.value ?? "";
+  const value =
+    form.querySelector<HTMLElement>("[data-selected-value]")?.dataset.selectedValue ?? "";
   if (value !== "off" && value !== "attention" && value !== "all") {
     toasts.push("Choose a notification mode.", "error");
     return;

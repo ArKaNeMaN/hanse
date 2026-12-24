@@ -1,10 +1,13 @@
 <script setup lang="ts">
 /**
- * Shared target selector: a 32px trigger plus a native modal `<dialog>` holding a search
- * combobox and a listbox. It emits `change(target)` and never navigates; consumers map the target
- * to a route or form. The dialog reuses the app's `dialog` primitive and Chart Room tokens.
+ * Shared target / option selector: a 32px trigger plus a native modal `<dialog>` holding a search
+ * combobox and a listbox. Target mode maps the project catalog to `Target` values and emits
+ * `change(target)`; options mode renders the supplied `options` and emits `select(value)`.
+ * Consumers map the selected value to a route, setting, or form field. The dialog reuses the app's
+ * `dialog` primitive and Chart Room tokens.
  */
 import { computed, nextTick, ref, watch } from "vue";
+import type { SelectorOption } from "../selector-types.js";
 import { sameTarget, targetKey } from "../skills-target.js";
 import type {
   Target,
@@ -14,31 +17,78 @@ import type {
   TargetsProps,
 } from "../target-types.js";
 import AppIcon from "./AppIcon.vue";
+import { nextPickerId, pickerOptionId } from "./picker-list.js";
 
-const props = defineProps<{
-  config: TargetSelectorConfig;
-  current: Target;
-  currentLabel: string;
-  catalog: TargetsProps | null | undefined;
-  loading?: boolean;
-  error?: string | null;
-}>();
+defineOptions({ inheritAttrs: false });
+
+const props = withDefaults(
+  defineProps<{
+    /** Target mode: catalog navigation root and grouping. */
+    config?: TargetSelectorConfig;
+    current?: Target;
+    catalog?: TargetsProps | null;
+    /** Options mode: explicit rows; presence switches the component out of target mode. */
+    options?: readonly SelectorOption[];
+    value?: string;
+    placeholder?: string;
+    /** Shared trigger/state props. */
+    currentLabel?: string;
+    loading?: boolean;
+    error?: string | null;
+    disabled?: boolean;
+    icon?: string | null;
+    variant?: "default" | "compact";
+    size?: "md" | "sm";
+    fullWidth?: boolean;
+    dialogLabel?: string;
+    searchLabel?: string;
+    listboxLabel?: string;
+    emptyLabel?: string;
+    noResultsLabel?: string;
+  }>(),
+  {
+    config: undefined,
+    current: undefined,
+    catalog: undefined,
+    options: undefined,
+    value: "",
+    placeholder: undefined,
+    currentLabel: undefined,
+    loading: false,
+    error: null,
+    disabled: false,
+    icon: null,
+    variant: "default",
+    size: "md",
+    fullWidth: false,
+    dialogLabel: undefined,
+    searchLabel: undefined,
+    listboxLabel: undefined,
+    emptyLabel: undefined,
+    noResultsLabel: undefined,
+  },
+);
 
 const emit = defineEmits<{
   change: [target: Target];
+  select: [value: string];
   retry: [];
 }>();
 
-interface SelectorOption {
-  readonly target: Target;
+interface ResolvedOption {
+  readonly key: string;
+  readonly value: string;
+  readonly target: Target | null;
   readonly label: string;
   readonly subtitle: string | null;
-  readonly icon: string;
+  readonly icon: string | null;
   readonly search: string;
   readonly current: boolean;
+  readonly disabled: boolean;
+  readonly indented: boolean;
 }
 
-interface FlatOption extends SelectorOption {
+interface FlatOption extends ResolvedOption {
   readonly id: string;
   readonly index: number;
 }
@@ -51,12 +101,10 @@ interface SelectorSection {
 
 interface BaseSection {
   readonly heading: string | null;
-  readonly options: readonly SelectorOption[];
+  readonly options: readonly ResolvedOption[];
 }
 
-let uidCounter = 0;
-uidCounter += 1;
-const uid = `target-selector-${uidCounter}`;
+const uid = nextPickerId("target-selector");
 const dialogId = `${uid}-dialog`;
 const listboxId = `${uid}-listbox`;
 const searchId = `${uid}-search`;
@@ -68,12 +116,36 @@ const open = ref(false);
 const query = ref("");
 const activeIndex = ref(-1);
 
-const projects = computed<readonly TargetProjectProps[]>(() => props.catalog?.projects ?? []);
-const hasCatalog = computed(() => props.catalog !== null && props.catalog !== undefined);
+const isOptionsMode = computed(() => props.options !== undefined);
+const currentTarget = computed<Target>(() => props.current ?? { kind: "global" });
+const catalog = computed<TargetsProps | null>(() => props.catalog ?? null);
+const projects = computed<readonly TargetProjectProps[]>(() => catalog.value?.projects ?? []);
+const hasCatalog = computed(() => isOptionsMode.value || catalog.value !== null);
 const hasError = computed(() => typeof props.error === "string" && props.error.length > 0);
 
-const currentIcon = computed(() => {
-  switch (props.current.kind) {
+const dialogLabel = computed(
+  () => props.dialogLabel ?? (isOptionsMode.value ? "Choose option" : "Choose target"),
+);
+const searchLabel = computed(
+  () => props.searchLabel ?? (isOptionsMode.value ? "Search options" : "Search targets"),
+);
+const listboxLabel = computed(
+  () => props.listboxLabel ?? (isOptionsMode.value ? "Options" : "Targets"),
+);
+const emptyLabel = computed(
+  () =>
+    props.emptyLabel ?? (isOptionsMode.value ? "No options available." : "No targets available."),
+);
+const noResultsLabel = computed(
+  () =>
+    props.noResultsLabel ?? (isOptionsMode.value ? "No matching options." : "No matching targets."),
+);
+const loadingLabel = computed(() =>
+  isOptionsMode.value ? "Loading options…" : "Loading targets…",
+);
+
+function targetIcon(target: Target): string {
+  switch (target.kind) {
     case "global":
       return "globe";
     case "all":
@@ -83,59 +155,98 @@ const currentIcon = computed(() => {
     case "app":
       return "dashboard";
   }
+}
+
+const currentIcon = computed(() => targetIcon(currentTarget.value));
+
+const selectedOption = computed<SelectorOption | null>(() => {
+  const value = props.value ?? "";
+  return props.options?.find((option) => option.value === value) ?? null;
 });
 
-function globalOption(): SelectorOption {
+const triggerLabel = computed(() => {
+  if (!isOptionsMode.value) {
+    return props.currentLabel ?? "";
+  }
+  return (
+    selectedOption.value?.label ?? props.placeholder ?? props.currentLabel ?? props.value ?? ""
+  );
+});
+
+const triggerIcon = computed<string | null>(() => {
+  if (!isOptionsMode.value) {
+    return currentIcon.value;
+  }
+  return selectedOption.value?.icon ?? props.icon ?? null;
+});
+
+function globalOption(): ResolvedOption {
   const target: Target = { kind: "global" };
   return {
+    key: targetKey(target),
+    value: targetKey(target),
     target,
     label: "Global",
     subtitle: null,
     icon: "globe",
     search: "global",
-    current: sameTarget(target, props.current),
+    current: sameTarget(target, currentTarget.value),
+    disabled: false,
+    indented: false,
   };
 }
 
-function allOption(label: string): SelectorOption {
+function allOption(label: string): ResolvedOption {
   const target: Target = { kind: "all" };
   return {
+    key: targetKey(target),
+    value: targetKey(target),
     target,
     label,
     subtitle: null,
     icon: "layers",
     search: `all ${label}`.toLowerCase(),
-    current: sameTarget(target, props.current),
+    current: sameTarget(target, currentTarget.value),
+    disabled: false,
+    indented: false,
   };
 }
 
-function projectOption(project: TargetProjectProps): SelectorOption {
+function projectOption(project: TargetProjectProps): ResolvedOption {
   const target: Target = { kind: "project", projectId: project.id };
   return {
+    key: targetKey(target),
+    value: targetKey(target),
     target,
     label: project.name,
     subtitle: null,
     icon: "folder",
     search: `${project.name} ${project.id}`.toLowerCase(),
-    current: sameTarget(target, props.current),
+    current: sameTarget(target, currentTarget.value),
+    disabled: false,
+    indented: false,
   };
 }
 
-function appOption(app: TargetAppProps, subtitle: string | null): SelectorOption {
+function appOption(app: TargetAppProps, subtitle: string | null): ResolvedOption {
   const target: Target = { kind: "app", projectId: app.projectId, appKey: app.appKey };
   const label = app.master ? "Master" : app.appKey;
   return {
+    key: targetKey(target),
+    value: targetKey(target),
     target,
     label,
     subtitle,
     icon: "dashboard",
     search:
       `${app.projectName} ${app.appKey} ${app.projectName} / ${app.appKey} ${label}`.toLowerCase(),
-    current: sameTarget(target, props.current),
+    current: sameTarget(target, currentTarget.value),
+    disabled: false,
+    indented: props.config?.mode === "scope",
   };
 }
 
-function masterOption(app: TargetAppProps): SelectorOption {
+function masterOption(app: TargetAppProps): ResolvedOption {
   const target: Target = {
     kind: "app",
     projectId: app.projectId,
@@ -143,24 +254,64 @@ function masterOption(app: TargetAppProps): SelectorOption {
     master: true,
   };
   return {
+    key: targetKey(target),
+    value: targetKey(target),
     target,
     label: "Master",
     subtitle: null,
     icon: "dashboard",
     search: `master ${app.projectName} ${app.appKey}`.toLowerCase(),
-    current: sameTarget(target, props.current),
+    current: sameTarget(target, currentTarget.value),
+    disabled: false,
+    indented: false,
+  };
+}
+
+function genericOption(option: SelectorOption): ResolvedOption {
+  const subtitle = option.subtitle ?? null;
+  const keywords = option.keywords ?? "";
+  return {
+    key: option.value,
+    value: option.value,
+    target: null,
+    label: option.label,
+    subtitle,
+    icon: option.icon ?? null,
+    search: `${option.label} ${option.value} ${subtitle ?? ""} ${keywords}`.toLowerCase(),
+    current: option.value === (props.value ?? ""),
+    disabled: option.disabled === true,
+    indented: option.indented === true,
   };
 }
 
 const baseSections = computed<readonly BaseSection[]>(() => {
+  if (props.options !== undefined) {
+    const sections: { heading: string | null; options: ResolvedOption[] }[] = [];
+    const byGroup = new Map<string | null, { heading: string | null; options: ResolvedOption[] }>();
+    for (const raw of props.options) {
+      const group = raw.group ?? null;
+      let section = byGroup.get(group);
+      if (section === undefined) {
+        section = { heading: group, options: [] };
+        byGroup.set(group, section);
+        sections.push(section);
+      }
+      section.options.push(genericOption(raw));
+    }
+    return sections;
+  }
+
   const config = props.config;
+  if (config === undefined) {
+    return [];
+  }
 
   if (config.mode === "scope") {
     const sections: BaseSection[] = [];
     if (config.root === "global") {
       sections.push({ heading: null, options: [globalOption()] });
     }
-    const options: SelectorOption[] = [];
+    const options: ResolvedOption[] = [];
     for (const project of projects.value) {
       options.push(projectOption(project));
       for (const app of project.apps) {
@@ -183,7 +334,7 @@ const baseSections = computed<readonly BaseSection[]>(() => {
 
     if (fixedProjectId === null) {
       if (config.root === "master") {
-        const master = props.catalog?.master ?? null;
+        const master = catalog.value?.master ?? null;
         if (master !== null) {
           sections.push({ heading: null, options: [masterOption(master)] });
         }
@@ -237,7 +388,11 @@ const filteredSections = computed<readonly SelectorSection[]>(() => {
       continue;
     }
     const options = matched.map((option): FlatOption => {
-      const flat: FlatOption = { ...option, id: `target-option-${index}`, index };
+      const flat: FlatOption = {
+        ...option,
+        id: pickerOptionId(uid, index),
+        index,
+      };
       index += 1;
       return flat;
     });
@@ -256,22 +411,55 @@ const allOptions = computed<readonly FlatOption[]>(() =>
 const activeDescendant = computed(() => allOptions.value[activeIndex.value]?.id);
 
 const currentMissing = computed(() => {
-  if (!hasCatalog.value) {
+  if (isOptionsMode.value || !hasCatalog.value) {
     return false;
   }
   return !baseSections.value.some((section) =>
-    section.options.some((option) => sameTarget(option.target, props.current)),
+    section.options.some((option) =>
+      option.target === null ? false : sameTarget(option.target, currentTarget.value),
+    ),
   );
 });
 
+function firstEnabledIndex(list: readonly FlatOption[], fromEnd = false): number {
+  if (list.length === 0) {
+    return -1;
+  }
+  if (fromEnd) {
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      if (list[index]?.disabled !== true) {
+        return index;
+      }
+    }
+    return -1;
+  }
+  for (let index = 0; index < list.length; index += 1) {
+    if (list[index]?.disabled !== true) {
+      return index;
+    }
+  }
+  return -1;
+}
+
 function moveActive(delta: 1 | -1): void {
-  const total = allOptions.value.length;
+  const list = allOptions.value;
+  const total = list.length;
   if (total === 0) {
     activeIndex.value = -1;
     return;
   }
-  const current = activeIndex.value;
-  activeIndex.value = current < 0 ? (delta > 0 ? 0 : total - 1) : (current + delta + total) % total;
+  let index = activeIndex.value;
+  if (index < 0) {
+    index = delta > 0 ? -1 : total;
+  }
+  for (let step = 0; step < total; step += 1) {
+    index = (index + delta + total) % total;
+    if (list[index]?.disabled !== true) {
+      activeIndex.value = index;
+      return;
+    }
+  }
+  activeIndex.value = -1;
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -286,11 +474,11 @@ function onKeydown(event: KeyboardEvent): void {
       return;
     case "Home":
       event.preventDefault();
-      activeIndex.value = allOptions.value.length === 0 ? -1 : 0;
+      activeIndex.value = firstEnabledIndex(allOptions.value);
       return;
     case "End":
       event.preventDefault();
-      activeIndex.value = allOptions.value.length === 0 ? -1 : allOptions.value.length - 1;
+      activeIndex.value = firstEnabledIndex(allOptions.value, true);
       return;
     case "Enter": {
       event.preventDefault();
@@ -302,6 +490,7 @@ function onKeydown(event: KeyboardEvent): void {
     }
     case "Escape":
       event.preventDefault();
+      event.stopPropagation();
       closeMenu();
       return;
     default:
@@ -309,8 +498,15 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-function selectOption(option: SelectorOption): void {
-  emit("change", option.target);
+function selectOption(option: ResolvedOption): void {
+  if (option.disabled) {
+    return;
+  }
+  if (isOptionsMode.value) {
+    emit("select", option.value);
+  } else if (option.target !== null) {
+    emit("change", option.target);
+  }
   closeMenu();
 }
 
@@ -319,7 +515,7 @@ function retry(): void {
 }
 
 function openMenu(): void {
-  if (open.value) {
+  if (open.value || props.disabled) {
     return;
   }
   query.value = "";
@@ -352,8 +548,8 @@ watch(open, async (isOpen) => {
   }
   if (isOpen) {
     const list = allOptions.value;
-    const currentIndex = list.findIndex((option) => sameTarget(option.target, props.current));
-    activeIndex.value = currentIndex >= 0 ? currentIndex : list.length > 0 ? 0 : -1;
+    const currentIndex = list.findIndex((option) => option.current && !option.disabled);
+    activeIndex.value = currentIndex >= 0 ? currentIndex : firstEnabledIndex(list);
     if (!dialog.open) {
       dialog.showModal();
     }
@@ -372,7 +568,7 @@ watch(query, () => {
   if (!open.value) {
     return;
   }
-  activeIndex.value = allOptions.value.length === 0 ? -1 : 0;
+  activeIndex.value = firstEnabledIndex(allOptions.value);
 });
 
 watch(allOptions, () => {
@@ -382,24 +578,36 @@ watch(allOptions, () => {
   const total = allOptions.value.length;
   if (total === 0) {
     activeIndex.value = -1;
-  } else if (activeIndex.value < 0 || activeIndex.value >= total) {
-    activeIndex.value = 0;
+  } else if (
+    activeIndex.value < 0 ||
+    activeIndex.value >= total ||
+    allOptions.value[activeIndex.value]?.disabled === true
+  ) {
+    activeIndex.value = firstEnabledIndex(allOptions.value);
   }
 });
 </script>
 
 <template>
   <button
+    v-bind="$attrs"
     ref="triggerEl"
-    class="btn btn-secondary target-trigger"
+    class="target-trigger"
+    :class="{
+      'btn btn-secondary': variant !== 'compact',
+      'target-trigger--block': fullWidth,
+      'target-trigger--compact': variant === 'compact',
+      'target-trigger--sm': size === 'sm',
+    }"
     type="button"
+    :disabled="disabled"
     aria-haspopup="dialog"
     :aria-expanded="open ? 'true' : 'false'"
     :aria-controls="dialogId"
     @click="openMenu"
   >
-    <AppIcon :name="currentIcon" class-name="target-trigger__glyph" />
-    <span class="target-trigger__label">{{ currentLabel }}</span>
+    <AppIcon v-if="triggerIcon !== null" :name="triggerIcon" class-name="target-trigger__glyph" />
+    <span class="target-trigger__label">{{ triggerLabel }}</span>
     <AppIcon name="chevron-down" class-name="target-trigger__chevron" />
   </button>
 
@@ -408,13 +616,13 @@ watch(allOptions, () => {
     :id="dialogId"
     class="dialog target-dialog"
     aria-modal="true"
-    aria-label="Choose target"
-    @cancel.prevent="closeMenu"
+    :aria-label="dialogLabel"
+    @cancel.stop.prevent="closeMenu"
     @close="onDialogClose"
     @click="onDialogClick"
-    @keydown.esc.prevent="closeMenu"
+    @keydown.esc.stop.prevent="closeMenu"
   >
-    <div class="dialog__frame target-dialog__frame">
+    <div v-if="open" class="dialog__frame target-dialog__frame">
       <div class="target-search">
         <AppIcon name="search" class="target-search__icon" />
         <input
@@ -426,7 +634,8 @@ watch(allOptions, () => {
           role="combobox"
           autocomplete="off"
           spellcheck="false"
-          aria-label="Search targets"
+          :placeholder="isOptionsMode ? searchLabel : undefined"
+          :aria-label="searchLabel"
           aria-autocomplete="list"
           aria-expanded="true"
           :aria-controls="listboxId"
@@ -442,7 +651,7 @@ watch(allOptions, () => {
 
       <p v-if="loading === true" class="target-empty" role="status" aria-live="polite">
         <span class="spinner" aria-hidden="true"></span>
-        Loading targets…
+        {{ loadingLabel }}
       </p>
 
       <div v-else-if="hasError" class="target-empty target-empty--error" role="alert">
@@ -453,17 +662,17 @@ watch(allOptions, () => {
         </button>
       </div>
 
-      <p v-else-if="!hasCatalog" class="target-empty" data-target-empty>No targets available.</p>
+      <p v-else-if="!hasCatalog" class="target-empty" data-target-empty>{{ emptyLabel }}</p>
 
       <p v-else-if="query.trim().length > 0 && allOptions.length === 0" class="target-empty">
-        No matching targets.
+        {{ noResultsLabel }}
       </p>
 
       <p v-else-if="allOptions.length === 0" class="target-empty" data-target-empty>
-        No targets available.
+        {{ emptyLabel }}
       </p>
 
-      <div :id="listboxId" class="target-list" role="listbox" aria-label="Targets">
+      <div :id="listboxId" class="target-list" role="listbox" :aria-label="listboxLabel">
         <template v-for="section in filteredSections" :key="section.key">
           <div
             v-if="section.heading !== null"
@@ -476,17 +685,18 @@ watch(allOptions, () => {
           <button
             v-for="option in section.options"
             :id="option.id"
-            :key="targetKey(option.target)"
+            :key="option.key"
             class="target-option"
-            :class="{
-              'target-option--app': config.mode === 'scope' && option.target.kind === 'app',
-            }"
+            :class="{ 'target-option--app': option.indented }"
             type="button"
             role="option"
+            :data-value="option.value"
+            :disabled="option.disabled"
+            :aria-disabled="option.disabled ? 'true' : undefined"
             :aria-selected="option.current ? 'true' : 'false'"
             @click="selectOption(option)"
           >
-            <AppIcon :name="option.icon" class="target-option__icon" />
+            <AppIcon v-if="option.icon !== null" :name="option.icon" class="target-option__icon" />
             <span class="target-option__body">
               <span class="target-option__label">{{ option.label }}</span>
               <span v-if="option.subtitle !== null" class="target-option__subtitle">

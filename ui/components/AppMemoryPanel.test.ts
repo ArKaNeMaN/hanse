@@ -2,6 +2,11 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import {
+  chooseTargetOption,
+  openTargetSelector,
+  targetOption,
+} from "../../test/ui/target-selector.js";
 import type { MemoryPayload, MemorySampleBucket } from "../memory-chart.js";
 import AppMemoryPanel from "./AppMemoryPanel.vue";
 
@@ -321,7 +326,7 @@ describe("AppMemoryPanel", () => {
     });
 
     expect(rangeButton(wrapper, "6 h")?.attributes("aria-pressed")).toBe("true");
-    expect((wrapper.get("#memory-bucket").element as HTMLSelectElement).value).toBe("10m");
+    expect(wrapper.get("#memory-bucket").text()).toContain("10 min");
 
     await rangeButton(wrapper, "24 h")?.trigger("click");
     await flushPromises();
@@ -331,9 +336,12 @@ describe("AppMemoryPanel", () => {
     await rangeButton(wrapper, "72 h")?.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query.mem).toBe("72h:30m");
-    expect(wrapper.get('option[value="10m"]').attributes("disabled")).toBeDefined();
+    const dialog = await openTargetSelector(wrapper, "#memory-bucket");
+    expect(targetOption(dialog, "10 min").attributes("disabled")).toBeDefined();
+    await dialog.get(".target-search__input").trigger("keydown", { key: "Escape" });
+    await flushPromises();
 
-    await wrapper.get("#memory-bucket").setValue("auto");
+    await chooseTargetOption(wrapper, "#memory-bucket", "Auto");
     await flushPromises();
     expect(router.currentRoute.value.query.mem).toBe("72h:auto");
     expect(mocks.apiQuery.mock.calls.at(-1)?.[0]).toContain("window=72h");
@@ -345,7 +353,7 @@ describe("AppMemoryPanel", () => {
     mocks.apiQuery.mockResolvedValue(payload());
     const { wrapper, router } = await mountPanel({ mem: "24h:auto" });
 
-    expect((wrapper.get("#memory-bucket").element as HTMLSelectElement).value).toBe("auto");
+    expect(wrapper.get("#memory-bucket").text()).toContain("Auto");
     await rangeButton(wrapper, "6 h")?.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query.mem).toBe("6h:auto");
@@ -358,7 +366,11 @@ describe("AppMemoryPanel", () => {
     mocks.apiQuery.mockResolvedValue(payload());
     const { wrapper } = await mountPanel({ mem: "72h:auto" });
 
-    expect(wrapper.get('option[value="10m"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.get("#memory-bucket").text()).toContain("Auto");
+    const dialog = await openTargetSelector(wrapper, "#memory-bucket");
+    expect(targetOption(dialog, "10 min").attributes("disabled")).toBeDefined();
+    await dialog.get(".target-search__input").trigger("keydown", { key: "Escape" });
+    await flushPromises();
     expect(wrapper.get("#memory-bucket").attributes("aria-describedby")).toBe(
       "memory-bucket-reason",
     );
@@ -382,7 +394,10 @@ describe("AppMemoryPanel", () => {
     expect(wrapper.find("#memory-chart-body").exists()).toBe(false);
     expect(wrapper.find(".memory-summary").exists()).toBe(true);
     expect(wrapper.find(".memory-oom-badge").exists()).toBe(true);
-    expect(wrapper.get('option[value="10m"]').attributes("disabled")).toBeDefined();
+    const disabledDialog = await openTargetSelector(wrapper, "#memory-bucket");
+    expect(targetOption(disabledDialog, "10 min").attributes("disabled")).toBeDefined();
+    await disabledDialog.get(".target-search__input").trigger("keydown", { key: "Escape" });
+    await flushPromises();
     expect(wrapper.get("#memory-bucket-reason").text()).toContain("768 px");
 
     const toggle = wrapper.findAll("button").find((button) => button.text() === "Show chart");

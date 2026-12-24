@@ -461,6 +461,13 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `app.js` or `app-content.js`. The sandboxed Mermaid frame is served under the
   `/assets/ui/` prefix as `mermaid-frame.html` (`text/html`, `no-store`), outside the fixed
   `/assets/*` allowlist; the main client bundle does not import Mermaid.
+- All choice controls use the shared `ui/components/TargetSelector.vue` trigger/dialog instead of
+  native `<select>` elements: target mode keeps the skills catalog tree (`change(target)`), while
+  options mode renders explicit `SelectorOption` rows (grouping, indentation, optional
+  icons/subtitles, disabled rows, placeholder, full-width/size/compact variants) and emits
+  `select(value)`. The chat app menu and attachment delivery mode, settings scope/driver/enum and
+  provider pickers, SSH scope and idle grant, handoff policy/grants/new-handoff forms, memory
+  bucket, and git branch switch all use it; no native select remains in `ui/`.
 - Vue owns the shell (`ui/stores/shell.ts`, `ui/stores/theme.ts`,
   `ui/components/AppSidebar.vue`); no document loads `app.js` or `app-content.js`. The SPA chat
   workspace is `ui/pages/ChatPage.vue` plus its `ui/chat/*` adapters, `ui/stores/chat-*`, and

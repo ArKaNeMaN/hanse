@@ -10,6 +10,7 @@ import type {
   ModelPickerTarget,
 } from "../model-catalog.js";
 import { modelPickerModelsPath, modelPickerProvidersPath } from "../model-catalog.js";
+import type { SelectorOption } from "../selector-types.js";
 import type { SettingsLabelsProps } from "../settings-types.js";
 import AppIcon from "./AppIcon.vue";
 import {
@@ -19,6 +20,7 @@ import {
   pickerMatches,
   pickerOptionId,
 } from "./picker-list.js";
+import TargetSelector from "./TargetSelector.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -195,6 +197,19 @@ watch(query, () => {
   }
   activeIndex.value = filteredModels.value.length > 0 ? 0 : -1;
 });
+
+const providerSelectOptions = computed<readonly SelectorOption[]>(() =>
+  providers.value.map((provider) => ({
+    value: provider.id,
+    label: provider.name,
+    keywords: provider.id,
+  })),
+);
+
+function onProviderSelect(value: string): void {
+  selectedProviderId.value = value;
+  onProviderChange();
+}
 
 function onProviderChange(): void {
   query.value = "";
@@ -391,20 +406,13 @@ onBeforeUnmount(() => {
       <template v-else>
         <div v-if="hasProviders" class="field">
           <label class="label" :for="providerSelectId">{{ props.labels.providerLabel }}</label>
-          <div class="select-wrap">
-            <select
-              :id="providerSelectId"
-              v-model="selectedProviderId"
-              class="select"
-              name="provider"
-              @change="onProviderChange"
-            >
-              <option v-for="provider in providers" :key="provider.id" :value="provider.id">
-                {{ provider.name }}
-              </option>
-            </select>
-            <AppIcon name="chevron-down" />
-          </div>
+          <TargetSelector
+            :id="providerSelectId"
+            :options="providerSelectOptions"
+            :value="selectedProviderId"
+            full-width
+            @select="onProviderSelect"
+          />
         </div>
 
         <div v-if="hasProviders" class="target-search">

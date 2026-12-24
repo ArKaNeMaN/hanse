@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  chooseTargetValue,
   collectPageErrors,
   E2E_SPA_REMOTE,
   expectNoPageErrors,
@@ -50,8 +51,8 @@ async function createHandoff(
   const dialog = page.locator("#new-handoff");
   await expect(dialog).toBeVisible();
   await dialog.locator("#handoff-summary").fill(summary);
-  await dialog.locator("#handoff-from").selectOption("alpha");
-  await dialog.locator("#handoff-to").selectOption("beta");
+  await chooseTargetValue(page, dialog.locator("#handoff-from"), "alpha");
+  await chooseTargetValue(page, dialog.locator("#handoff-to"), "beta");
   await dialog.locator("#handoff-spec").fill("E2E specification.");
   if (options.requiresApproval !== true) {
     await dialog.getByLabel("Require operator approval for this handoff").uncheck();
@@ -254,10 +255,10 @@ test("saves and deletes a handoff policy rule", async ({ page }) => {
   await signIn(page, `/projects/${PROJECT_ONE}`);
 
   const policy = page.locator('section[aria-labelledby="handoff-policy-title"]');
-  await policy.locator("#handoff-policy-from").selectOption("alpha");
-  await policy.locator("#handoff-policy-to").selectOption("beta");
-  await policy.locator("#handoff-policy-dispatch").selectOption("approve");
-  await policy.locator("#handoff-policy-reply").selectOption("approve");
+  await chooseTargetValue(page, policy.locator("#handoff-policy-from"), "alpha");
+  await chooseTargetValue(page, policy.locator("#handoff-policy-to"), "beta");
+  await chooseTargetValue(page, policy.locator("#handoff-policy-dispatch"), "approve");
+  await chooseTargetValue(page, policy.locator("#handoff-policy-reply"), "approve");
 
   const saveResponse = page.waitForResponse(
     (response) =>

@@ -1,7 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  chooseTargetValue,
   collectPageErrors,
   expectNoPageErrors,
+  openTargetDialog,
   PROJECT_ONE,
   settle,
   signIn,
@@ -45,7 +47,7 @@ test("deep links, refreshes, and scope navigation stay in the SPA document", asy
 
   await page.goto(PROJECT_SETTINGS);
   await expect(page.getByRole("heading", { name: "E2E Project One settings" })).toBeVisible();
-  await page.locator("#settings-target").selectOption(APP_SETTINGS);
+  await chooseTargetValue(page, page.locator("#settings-target"), APP_SETTINGS);
   await expect(page).toHaveURL(new RegExp(`${APP_SETTINGS}$`));
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "alpha settings" })).toBeVisible();
@@ -123,7 +125,7 @@ test("swaps chrome, title, and active nav after a scoped client navigation", asy
   await expect(page.locator("#sidebar-nav")).toHaveAttribute("data-nav-id", "settings");
   await expect(page).toHaveTitle("Settings - hanse");
 
-  await page.locator("#settings-target").selectOption(APP_SETTINGS);
+  await chooseTargetValue(page, page.locator("#settings-target"), APP_SETTINGS);
 
   await expect(page).toHaveURL(new RegExp(`${APP_SETTINGS}$`));
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
@@ -177,10 +179,12 @@ test("model picker lists only keyed providers, tests keyboard/manual entry, and 
   const search = dialog.getByRole("combobox", { name: "Search models" });
   await expect(search).toBeVisible();
 
-  const providerSelect = dialog.locator("select[name='provider']");
-  await expect(providerSelect.locator("option")).toHaveCount(1);
-  await expect(providerSelect.locator("option[value='deepseek']")).toHaveCount(1);
-  await expect(providerSelect.locator("option[value='openai']")).toHaveCount(0);
+  const providerDialog = await openTargetDialog(page, dialog.locator(".field .target-trigger"));
+  await expect(providerDialog.locator('[role="option"]')).toHaveCount(1);
+  await expect(providerDialog.locator('[role="option"][data-value="deepseek"]')).toHaveCount(1);
+  await expect(providerDialog.locator('[role="option"][data-value="openai"]')).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(providerDialog).not.toBeVisible();
 
   const modelOption = dialog.getByRole("option", { name: /DeepSeek Chat/ });
   await expect(modelOption).toBeVisible();
@@ -272,12 +276,13 @@ test("provider picker merges catalog and custom providers and unlocks a keyed mo
 
   dialog = page.locator("dialog[open]");
   await expect(dialog).toBeVisible();
-  const providerSelect = dialog.locator("select[name='provider']");
-  await expect(providerSelect.locator("option[value='deepseek']")).toHaveCount(1);
-  await expect(providerSelect.locator("option[value='e2e-llm']")).toHaveCount(1);
-  await expect(providerSelect.locator("option[value='openai']")).toHaveCount(0);
+  const providerDialog = await openTargetDialog(page, dialog.locator(".field .target-trigger"));
+  await expect(providerDialog.locator('[role="option"][data-value="deepseek"]')).toHaveCount(1);
+  await expect(providerDialog.locator('[role="option"][data-value="e2e-llm"]')).toHaveCount(1);
+  await expect(providerDialog.locator('[role="option"][data-value="openai"]')).toHaveCount(0);
 
-  await providerSelect.selectOption("e2e-llm");
+  await providerDialog.locator('[role="option"][data-value="e2e-llm"]').click();
+  await expect(providerDialog).not.toBeVisible();
   const modelOption = dialog.getByRole("option", { name: /E2E Model/ });
   await expect(modelOption).toBeVisible();
   await expect(modelOption).toContainText("e2e-model");

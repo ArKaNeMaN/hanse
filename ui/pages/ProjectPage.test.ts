@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
+import { chooseTargetOption } from "../../test/ui/target-selector.js";
 import type { BootPayload } from "../boot.js";
 import type {
   ProjectApp,
@@ -663,10 +664,10 @@ describe("ProjectPage", () => {
     mocks.apiMutation.mockResolvedValue({ ok: true });
     const wrapper = await mountPage(boot(PROPS));
 
-    await wrapper.get("#handoff-policy-from").setValue("alpha");
-    await wrapper.get("#handoff-policy-to").setValue("beta");
-    await wrapper.get("#handoff-policy-dispatch").setValue("deny");
-    await wrapper.get("#handoff-policy-reply").setValue("approve");
+    await chooseTargetOption(wrapper, "#handoff-policy-from", "alpha");
+    await chooseTargetOption(wrapper, "#handoff-policy-to", "beta");
+    await chooseTargetOption(wrapper, "#handoff-policy-dispatch", "Deny");
+    await chooseTargetOption(wrapper, "#handoff-policy-reply", "Approve");
     await wrapper.get("section[aria-labelledby='handoff-policy-title'] form").trigger("submit");
     await flushPromises();
 

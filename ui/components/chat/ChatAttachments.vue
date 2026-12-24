@@ -18,7 +18,9 @@ import {
   type AttachmentChip,
   attachmentStateText,
 } from "../../chat/attachments.js";
+import type { SelectorOption } from "../../selector-types.js";
 import AppIcon from "../AppIcon.vue";
+import TargetSelector from "../TargetSelector.vue";
 
 const props = defineProps<{
   attachments: readonly AttachmentChip[];
@@ -101,6 +103,14 @@ function modeValue(chip: AttachmentChip): string {
   return attachmentModeValue(chip.kind, chip.mode);
 }
 
+function modeSelectOptions(chip: AttachmentChip): readonly SelectorOption[] {
+  return modeOptions(chip).map((option) => ({ value: option.value, label: option.label }));
+}
+
+function onModeSelect(chip: AttachmentChip, value: string): void {
+  emit("mode", chip.key, attachmentModeValue(chip.kind, value));
+}
+
 function canRemove(chip: AttachmentChip): boolean {
   return chip.status !== "uploading" && !(chip.status === "ready" && chip.state !== "draft");
 }
@@ -154,25 +164,16 @@ function canRemove(chip: AttachmentChip): boolean {
           >
             Retry
           </button>
-          <select
+          <TargetSelector
             v-if="modeOptions(chip).length > 0"
-            class="chat-attachment__mode-select"
+            variant="compact"
+            :options="modeSelectOptions(chip)"
             :value="modeValue(chip)"
             :aria-label="`Delivery mode for ${chip.name || 'attachment'}`"
             title="Delivery mode"
             data-attachment-mode
-            @change="
-              emit(
-                'mode',
-                chip.key,
-                attachmentModeValue(chip.kind, ($event.target as HTMLSelectElement | null)?.value),
-              )
-            "
-          >
-            <option v-for="option in modeOptions(chip)" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
+            @select="onModeSelect(chip, $event)"
+          />
           <span
             v-else-if="chip.status === 'ready'"
             class="chat-attachment__mode"

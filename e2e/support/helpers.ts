@@ -2,7 +2,35 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/** Open the shared target-selector dialog owned by a trigger and return that dialog locator. */
+export async function openTargetDialog(page: Page, trigger: Locator): Promise<Locator> {
+  await trigger.click();
+  const dialogId = await trigger.getAttribute("aria-controls");
+  if (dialogId === null) {
+    throw new Error("Target selector trigger has no aria-controls dialog");
+  }
+  const dialog = page.locator(`#${dialogId}`);
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Choose an option by its stable `data-value` through the shared target selector. */
+export async function chooseTargetValue(
+  page: Page,
+  trigger: Locator,
+  value: string,
+): Promise<void> {
+  const dialog = await openTargetDialog(page, trigger);
+  await dialog.locator(`[role="option"][data-value=${JSON.stringify(value)}]`).click();
+  await expect(dialog).not.toBeVisible();
+}
+
+/** The visible label inside a shared target-selector trigger. */
+export function targetLabel(trigger: Locator): Locator {
+  return trigger.locator(".target-trigger__label");
+}
 
 export const E2E_TOKEN = "test-operator-token";
 export const PROJECT_ONE = "e2e-project-one";

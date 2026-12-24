@@ -1,5 +1,7 @@
 import { type DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import { defineComponent } from "vue";
+import type { SelectorOption } from "../selector-types.js";
 import type { Target, TargetSelectorConfig, TargetsProps } from "../target-types.js";
 import TargetSelector from "./TargetSelector.vue";
 
@@ -191,7 +193,9 @@ describe("TargetSelector", () => {
 
     await input.setValue("api");
     expect(optionLabels(wrapper)).toEqual(["api"]);
-    expect(input.attributes("aria-activedescendant")).toBe("target-option-0");
+    expect(input.attributes("aria-activedescendant")).toBe(
+      wrapper.get('[role="option"]').attributes("id"),
+    );
 
     await input.trigger("keydown", { key: "ArrowDown" });
     await input.trigger("keydown", { key: "Enter" });
@@ -373,6 +377,240 @@ describe("TargetSelector", () => {
       expect(labels).not.toContain("Master");
       expect(labels).not.toContain("All applications");
       expect(labels).toContain("api");
+    });
+  });
+
+  describe("options mode", () => {
+    interface OptionMountOptions {
+      options?: readonly SelectorOption[];
+      value?: string;
+      placeholder?: string;
+      icon?: string | null;
+      disabled?: boolean;
+      currentLabel?: string;
+      loading?: boolean;
+      error?: string | null;
+      variant?: "default" | "compact";
+      size?: "md" | "sm";
+      fullWidth?: boolean;
+      attrs?: Record<string, unknown>;
+    }
+
+    function mountOptions(options: OptionMountOptions = {}) {
+      const selected: string[] = [];
+      const wrapper = mount(TargetSelector, {
+        props: {
+          options: options.options ?? [
+            { value: "auto", label: "Auto" },
+            { value: "10m", label: "10 min", disabled: true },
+            { value: "30m", label: "30 min" },
+          ],
+          value: options.value ?? "auto",
+          placeholder: options.placeholder,
+          icon: options.icon ?? null,
+          disabled: options.disabled ?? false,
+          loading: options.loading ?? false,
+          error: options.error ?? null,
+          currentLabel: options.currentLabel,
+          variant: options.variant ?? "default",
+          size: options.size ?? "md",
+          fullWidth: options.fullWidth ?? false,
+        },
+        attrs: {
+          ...options.attrs,
+          onSelect: (value: string) => selected.push(value),
+        },
+        attachTo: document.body,
+      });
+      return { wrapper, selected };
+    }
+
+    it("renders the selected option and emits select on click", async () => {
+      const { wrapper, selected } = mountOptions();
+      const trigger = wrapper.get(".target-trigger");
+      expect(trigger.element.tagName).toBe("BUTTON");
+      expect(trigger.attributes("type")).toBe("button");
+      expect(trigger.attributes("aria-haspopup")).toBe("dialog");
+      expect(wrapper.get(".target-trigger__label").text()).toBe("Auto");
+
+      await openMenu(wrapper);
+      expect(wrapper.get("dialog").attributes("aria-label")).toBe("Choose option");
+      const input = wrapper.get('[role="combobox"]');
+      expect(input.attributes("aria-label")).toBe("Search options");
+      expect(input.attributes("placeholder")).toBe("Search options");
+      expect(optionLabels(wrapper)).toEqual(["Auto", "10 min", "30 min"]);
+      const auto = optionByLabel(wrapper, "Auto");
+      expect(auto.attributes("aria-selected")).toBe("true");
+      expect(auto.find(".target-option__check").exists()).toBe(true);
+      expect(optionByLabel(wrapper, "30 min").attributes("aria-selected")).toBe("false");
+
+      await optionByLabel(wrapper, "30 min").trigger("click");
+      expect(selected).toEqual(["30m"]);
+      expect(wrapper.get("dialog").attributes("open")).toBeUndefined();
+      await wrapper.setProps({ value: "30m" });
+      expect(wrapper.get(".target-trigger__label").text()).toBe("30 min");
+    });
+
+    it("shows the placeholder label and icon when the value is absent", async () => {
+      const { wrapper } = mountOptions({
+        value: "",
+        placeholder: "Choose a branch",
+        icon: "branch",
+      });
+      expect(wrapper.get(".target-trigger__label").text()).toBe("Choose a branch");
+      expect(wrapper.get(".target-trigger__glyph").html()).toContain("#i-branch");
+
+      await openMenu(wrapper);
+      expect(
+        wrapper
+          .findAll('[role="option"]')
+          .every((option) => option.attributes("aria-selected") === "false"),
+      ).toBe(true);
+    });
+
+    it("groups rows in first-seen order and indents marked options", async () => {
+      const { wrapper } = mountOptions({
+        options: [
+          { value: "p1", label: "Alpha", group: "Alpha", icon: "folder" },
+          { value: "a1", label: "web", group: "Alpha", indented: true, icon: "dashboard" },
+          { value: "p2", label: "Beta", group: "Beta", icon: "folder" },
+        ],
+        value: "p1",
+      });
+      await openMenu(wrapper);
+      expect(wrapper.findAll(".target-group").map((group) => group.text())).toEqual([
+        "Alpha",
+        "Beta",
+      ]);
+      expect(optionByLabel(wrapper, "web").classes()).toContain("target-option--app");
+      expect(optionByLabel(wrapper, "Alpha").classes()).not.toContain("target-option--app");
+      expect(optionByLabel(wrapper, "Alpha").find(".target-option__icon").html()).toContain(
+        "#i-folder",
+      );
+    });
+
+    it("skips disabled options for keyboard navigation and click selection", async () => {
+      const { wrapper, selected } = mountOptions();
+      await openMenu(wrapper);
+      const input = wrapper.get('[role="combobox"]');
+      await input.trigger("keydown", { key: "ArrowDown" });
+      expect(input.attributes("aria-activedescendant")).toBe(
+        optionByLabel(wrapper, "30 min").attributes("id"),
+      );
+      await input.trigger("keydown", { key: "Enter" });
+      expect(selected).toEqual(["30m"]);
+
+      await openMenu(wrapper);
+      await optionByLabel(wrapper, "10 min").trigger("click");
+      expect(selected).toEqual(["30m"]);
+      expect(optionByLabel(wrapper, "10 min").attributes("disabled")).toBeDefined();
+      expect(optionByLabel(wrapper, "10 min").attributes("aria-disabled")).toBe("true");
+
+      const reopened = wrapper.get('[role="combobox"]');
+      await reopened.setValue("min");
+      expect(optionLabels(wrapper)).toEqual(["10 min", "30 min"]);
+      await reopened.trigger("keydown", { key: "ArrowDown" });
+      await reopened.trigger("keydown", { key: "ArrowDown" });
+      expect(reopened.attributes("aria-activedescendant")).toBe(
+        optionByLabel(wrapper, "30 min").attributes("id"),
+      );
+    });
+
+    it("disables the trigger and ignores clicks", async () => {
+      const { wrapper, selected } = mountOptions({ disabled: true });
+      expect(wrapper.get(".target-trigger").attributes("disabled")).toBeDefined();
+      await openMenu(wrapper);
+      expect(wrapper.get("dialog").attributes("open")).toBeUndefined();
+      expect(selected).toEqual([]);
+    });
+
+    it("shows empty and no-match states", async () => {
+      const empty = mountOptions({ options: [], value: "" });
+      await openMenu(empty.wrapper);
+      expect(empty.wrapper.find("[data-target-empty]").text()).toBe("No options available.");
+      empty.wrapper.unmount();
+
+      const noMatch = mountOptions();
+      await openMenu(noMatch.wrapper);
+      await noMatch.wrapper.get('[role="combobox"]').setValue("missing");
+      expect(noMatch.wrapper.text()).toContain("No matching options.");
+      expect(optionLabels(noMatch.wrapper)).toEqual([]);
+    });
+
+    it("forwards trigger attributes and variant classes", async () => {
+      const { wrapper } = mountOptions({
+        variant: "compact",
+        size: "sm",
+        fullWidth: true,
+        attrs: { id: "memory-bucket", "data-foo": "bar", "aria-label": "Bucket" },
+      });
+      const trigger = wrapper.get("#memory-bucket");
+      expect(trigger.attributes("data-foo")).toBe("bar");
+      expect(trigger.attributes("aria-label")).toBe("Bucket");
+      expect(trigger.classes()).toEqual(
+        expect.arrayContaining([
+          "target-trigger",
+          "target-trigger--block",
+          "target-trigger--compact",
+          "target-trigger--sm",
+        ]),
+      );
+      expect(trigger.classes()).not.toContain("btn");
+    });
+
+    it("stops Escape propagation so a nested dialog host stays open", async () => {
+      let parentEscapes = 0;
+      const Host = defineComponent({
+        components: { TargetSelector },
+        setup() {
+          return {
+            options: [
+              { value: "auto", label: "Auto" },
+              { value: "30m", label: "30 min" },
+            ],
+            value: "auto",
+            onParentEscape: () => {
+              parentEscapes += 1;
+            },
+          };
+        },
+        template: `<div @keydown.esc="onParentEscape">
+          <TargetSelector :options="options" :value="value" />
+        </div>`,
+      });
+      const wrapper = mount(Host, { attachTo: document.body });
+      await openMenu(wrapper);
+      await wrapper.get('[role="combobox"]').trigger("keydown", { key: "Escape" });
+      await flushPromises();
+      expect(wrapper.get("dialog").attributes("open")).toBeUndefined();
+      expect(parentEscapes).toBe(0);
+      wrapper.unmount();
+    });
+
+    it("assigns unique dialog and option ids across mounted instances", async () => {
+      const first = mountOptions({ value: "auto" });
+      const second = mountOptions({ value: "30m" });
+      const firstTrigger = first.wrapper.get(".target-trigger");
+      const secondTrigger = second.wrapper.get(".target-trigger");
+      const firstDialogId = firstTrigger.attributes("aria-controls");
+      const secondDialogId = secondTrigger.attributes("aria-controls");
+      expect(firstDialogId).not.toBe(secondDialogId);
+      expect(first.wrapper.get("dialog").attributes("id")).toBe(firstDialogId);
+      expect(second.wrapper.get("dialog").attributes("id")).toBe(secondDialogId);
+      expect(first.wrapper.get("dialog").attributes("id")).not.toBe(
+        second.wrapper.get("dialog").attributes("id"),
+      );
+
+      await openMenu(first.wrapper);
+      await openMenu(second.wrapper);
+      expect(first.wrapper.get('[role="listbox"]').attributes("id")).not.toBe(
+        second.wrapper.get('[role="listbox"]').attributes("id"),
+      );
+      await optionByLabel(second.wrapper, "Auto").trigger("click");
+      expect(first.selected).toEqual([]);
+      expect(second.selected).toEqual(["auto"]);
+      first.wrapper.unmount();
+      second.wrapper.unmount();
     });
   });
 

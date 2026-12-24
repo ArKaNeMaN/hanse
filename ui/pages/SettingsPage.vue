@@ -14,8 +14,10 @@ import SettingsRow from "../components/SettingsRow.vue";
 import SettingsSkillSourcesSection from "../components/SettingsSkillSourcesSection.vue";
 import SettingsTelegramSection from "../components/SettingsTelegramSection.vue";
 import SmartLink from "../components/SmartLink.vue";
+import TargetSelector from "../components/TargetSelector.vue";
 import { usePageChrome } from "../composables/usePageChrome.js";
 import { useWorkspaceShell } from "../composables/useWorkspaceShell.js";
+import type { SelectorOption } from "../selector-types.js";
 import type {
   SettingsProps,
   SettingsResponse,
@@ -139,6 +141,25 @@ const dirtyRows = ref<ReadonlySet<string>>(new Set());
 const pendingClear = ref<SettingsRowProps | null>(null);
 
 const targetValue = computed(() => view.value?.scope.href ?? "");
+const scopeSelectOptions = computed<readonly SelectorOption[]>(() =>
+  (view.value?.scope.projects ?? []).flatMap((project) => [
+    {
+      value: project.href,
+      label: `${project.label} (project)`,
+      group: project.label,
+      icon: "folder",
+      keywords: `${project.projectId} ${project.label}`,
+    },
+    ...project.apps.map((app) => ({
+      value: app.href,
+      label: app.label,
+      group: project.label,
+      icon: "dashboard",
+      indented: true,
+      keywords: `${project.label} ${app.appKey} ${app.label}`,
+    })),
+  ]),
+);
 
 const summary = computed(() => (view.value === undefined ? undefined : pageSummary(view.value)));
 const counts = computed(() => (view.value === undefined ? undefined : scopeCounts(view.value)));
@@ -334,12 +355,7 @@ async function confirmClearRow(): Promise<void> {
   await mutateRow(row, "clear");
 }
 
-function navigateTarget(event: Event): void {
-  const select = event.target;
-  if (!(select instanceof HTMLSelectElement)) {
-    return;
-  }
-  const value = select.value;
+function navigateTarget(value: string): void {
   if (value.length > 0) {
     void router.push(value);
   }
@@ -405,28 +421,15 @@ watch(
         </span>
         <form v-else class="settings-scope__target" @submit.prevent>
           <label class="sr-only" for="settings-target">Scope target</label>
-          <div class="select-wrap">
-            <select
-              id="settings-target"
-              class="select select-sm"
-              :value="targetValue"
-              name="target"
-              @change="navigateTarget"
-            >
-              <option value="">Choose a project or application…</option>
-              <optgroup
-                v-for="project in view.scope.projects"
-                :key="project.projectId"
-                :label="project.label"
-              >
-                <option :value="project.href">{{ project.label }} (project)</option>
-                <option v-for="app in project.apps" :key="app.value" :value="app.href">
-                  {{ app.label }}
-                </option>
-              </optgroup>
-            </select>
-            <AppIcon name="chevron-down" />
-          </div>
+          <TargetSelector
+            id="settings-target"
+            :options="scopeSelectOptions"
+            :value="targetValue"
+            placeholder="Choose a project or application…"
+            size="sm"
+            full-width
+            @select="navigateTarget"
+          />
         </form>
       </div>
 

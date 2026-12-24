@@ -2,8 +2,9 @@
 import { computed, ref, watch } from "vue";
 import { ApiError, apiMutation } from "../api.js";
 import type { ProjectGrantsProps } from "../project-types.js";
+import type { SelectorOption } from "../selector-types.js";
 import { useToastStore } from "../stores/toasts.js";
-import AppIcon from "./AppIcon.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 type GrantMode = "auto" | "approve";
 
@@ -48,6 +49,62 @@ watch(targetProjectId, () => {
 
 function label(value: string): string {
   return value === props.grants.wildcard ? "Any application" : value;
+}
+
+function modeLabel(mode: string): string {
+  return mode.charAt(0).toUpperCase() + mode.slice(1);
+}
+
+function appOption(value: string): SelectorOption {
+  return {
+    value,
+    label: label(value),
+    icon: value === props.grants.wildcard ? "layers" : "dashboard",
+  };
+}
+
+const fromSelectOptions = computed<readonly SelectorOption[]>(() =>
+  fromOptions.value.map(appOption),
+);
+const targetProjectSelectOptions = computed<readonly SelectorOption[]>(() =>
+  props.grants.targetProjects.map((project) => ({
+    value: project.id,
+    label: project.name,
+    icon: "folder",
+  })),
+);
+const toSelectOptions = computed<readonly SelectorOption[]>(() => toOptions.value.map(appOption));
+const dispatchSelectOptions = computed<readonly SelectorOption[]>(() =>
+  props.grants.dispatchModes.map((mode) => ({ value: mode, label: modeLabel(mode) })),
+);
+const replySelectOptions = computed<readonly SelectorOption[]>(() =>
+  props.grants.replyModes.map((mode) => ({ value: mode, label: modeLabel(mode) })),
+);
+
+function onFromSelect(value: string): void {
+  fromKey.value = value;
+}
+
+function onTargetProjectSelect(value: string): void {
+  targetProjectId.value = value;
+}
+
+function onToSelect(value: string): void {
+  toKey.value = value;
+}
+
+function onDispatchSelect(value: string): void {
+  const mode = props.grants.dispatchModes.find((candidate) => candidate === value);
+  if (mode !== undefined) {
+    dispatchMode.value = mode;
+  }
+}
+
+function onReplySelect(value: string): void {
+  const mode = props.grants.replyModes.find((candidate) => candidate === value);
+  if (mode !== undefined) {
+    replyMode.value = mode;
+  }
 }
 
 function failure(error: unknown, fallback: string): void {
@@ -158,93 +215,59 @@ async function revokeGrant(from: string, targetProject: string, to: string): Pro
         <div class="cluster">
           <div class="field">
             <label class="label" for="handoff-grant-from">From</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-grant-from"
-                v-model="fromKey"
-                class="select"
-                name="from"
-                :disabled="busy"
-              >
-                <option v-for="appKey in fromOptions" :key="appKey" :value="appKey">
-                  {{ label(appKey) }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-grant-from"
+              :options="fromSelectOptions"
+              :value="fromKey"
+              :disabled="busy"
+              full-width
+              @select="onFromSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-grant-target-project">Target project</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-grant-target-project"
-                v-model="targetProjectId"
-                class="select"
-                name="target_project"
-                :disabled="busy || !hasTargets"
-              >
-                <option v-if="!hasTargets" value="">No other projects available</option>
-                <option
-                  v-for="project in grants.targetProjects"
-                  :key="project.id"
-                  :value="project.id"
-                >
-                  {{ project.name }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-grant-target-project"
+              :options="targetProjectSelectOptions"
+              :value="targetProjectId"
+              placeholder="No other projects available"
+              :disabled="busy || !hasTargets"
+              full-width
+              @select="onTargetProjectSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-grant-to">To</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-grant-to"
-                v-model="toKey"
-                class="select"
-                name="to"
-                :disabled="busy || !hasTargets"
-              >
-                <option v-for="appKey in toOptions" :key="appKey" :value="appKey">
-                  {{ label(appKey) }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-grant-to"
+              :options="toSelectOptions"
+              :value="toKey"
+              :disabled="busy || !hasTargets"
+              full-width
+              @select="onToSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-grant-dispatch">Dispatch</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-grant-dispatch"
-                v-model="dispatchMode"
-                class="select"
-                name="dispatch_mode"
-                :disabled="busy"
-              >
-                <option v-for="mode in grants.dispatchModes" :key="mode" :value="mode">
-                  {{ mode.charAt(0).toUpperCase() + mode.slice(1) }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-grant-dispatch"
+              :options="dispatchSelectOptions"
+              :value="dispatchMode"
+              :disabled="busy"
+              full-width
+              @select="onDispatchSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-grant-reply">Reply</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-grant-reply"
-                v-model="replyMode"
-                class="select"
-                name="reply_mode"
-                :disabled="busy"
-              >
-                <option v-for="mode in grants.replyModes" :key="mode" :value="mode">
-                  {{ mode.charAt(0).toUpperCase() + mode.slice(1) }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-grant-reply"
+              :options="replySelectOptions"
+              :value="replyMode"
+              :disabled="busy"
+              full-width
+              @select="onReplySelect"
+            />
           </div>
         </div>
         <input type="hidden" name="return_to" :value="returnTo">

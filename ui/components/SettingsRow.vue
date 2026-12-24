@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import type { SelectorOption } from "../selector-types.js";
 import type { SettingsProps, SettingsRowActionProps, SettingsRowProps } from "../settings-types.js";
 import { rowTrace as buildRowTrace, showsRestartMarker } from "../settings-view.js";
 import AppIcon from "./AppIcon.vue";
 import SettingsModelPicker from "./SettingsModelPicker.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 const props = defineProps<{
   row: SettingsRowProps;
@@ -35,6 +37,54 @@ const textInputEl = ref<HTMLInputElement | null>(null);
 const isModelRow = computed(() => props.row.kind === "model" && props.row.text !== null);
 const trace = computed(() => buildRowTrace(props.row, props.settings.scope.scope));
 const restartMarker = computed(() => showsRestartMarker(props.settings, props.row));
+
+const driverSelectOptions = computed<readonly SelectorOption[]>(() => {
+  const driver = props.row.driver;
+  if (driver === null) {
+    return [];
+  }
+  const options: SelectorOption[] = [];
+  if (driver.placeholder !== null) {
+    options.push({
+      value: driver.placeholder.value,
+      label: driver.placeholder.label,
+      disabled: driver.placeholder.disabled,
+    });
+  }
+  for (const option of driver.options) {
+    options.push({ value: option.value, label: option.label, disabled: option.disabled });
+  }
+  return options;
+});
+
+const selectSelectOptions = computed<readonly SelectorOption[]>(() => {
+  const select = props.row.select;
+  if (select === null) {
+    return [];
+  }
+  const options: SelectorOption[] = [];
+  if (select.placeholder !== null) {
+    options.push({
+      value: select.placeholder.value,
+      label: select.placeholder.label,
+      disabled: select.placeholder.disabled,
+    });
+  }
+  for (const option of select.options) {
+    options.push({ value: option.value, label: option.label, disabled: option.disabled });
+  }
+  return options;
+});
+
+function onDriverSelect(value: string): void {
+  driverValue.value = value;
+  emit("dirty", props.row);
+}
+
+function onSelectChange(value: string): void {
+  selectValue.value = value;
+  emit("dirty", props.row);
+}
 
 function selectedOption(row: SettingsRowProps): string {
   const driver = row.driver;
@@ -299,32 +349,13 @@ const showInherit = computed(
         <template v-else-if="row.driver !== null">
           <div class="field">
             <label class="label" :for="`${row.id}-driver`">Driver</label>
-            <div class="select-wrap">
-              <select
-                :id="`${row.id}-driver`"
-                v-model="driverValue"
-                class="select"
-                name="driver"
-                required
-              >
-                <option
-                  v-if="row.driver.placeholder !== null"
-                  :value="row.driver.placeholder.value"
-                  :disabled="row.driver.placeholder.disabled"
-                  :selected="row.driver.placeholder.selected"
-                >
-                  {{ row.driver.placeholder.label }}
-                </option>
-                <option
-                  v-for="option in row.driver.options"
-                  :key="option.value"
-                  :value="option.value"
-                >
-                  {{ option.label }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              :id="`${row.id}-driver`"
+              :options="driverSelectOptions"
+              :value="driverValue"
+              full-width
+              @select="onDriverSelect"
+            />
           </div>
           <div v-if="driverValue === 'deepseek'" class="stack--tight">
             <div v-for="field in row.driver.fields" :key="field.name" class="field">
@@ -363,32 +394,14 @@ const showInherit = computed(
         <template v-else-if="row.select !== null">
           <div class="field">
             <label class="label" :for="`${row.id}-value`">{{ row.title }}</label>
-            <div class="select-wrap">
-              <select
-                :id="`${row.id}-value`"
-                v-model="selectValue"
-                class="select"
-                name="value"
-                required
-              >
-                <option
-                  v-if="row.select.placeholder !== null"
-                  :value="row.select.placeholder.value"
-                  :disabled="row.select.placeholder.disabled"
-                  :selected="row.select.placeholder.selected"
-                >
-                  {{ row.select.placeholder.label }}
-                </option>
-                <option
-                  v-for="option in row.select.options"
-                  :key="option.value"
-                  :value="option.value"
-                >
-                  {{ option.label }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              :id="`${row.id}-value`"
+              :options="selectSelectOptions"
+              :value="selectValue"
+              :data-selected-value="selectValue"
+              full-width
+              @select="onSelectChange"
+            />
           </div>
         </template>
 

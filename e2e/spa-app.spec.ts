@@ -1,12 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  chooseTargetValue,
   collectPageErrors,
   expectNoPageErrors,
+  openTargetDialog,
   PROJECT_ONE,
   PROJECT_TWO,
   prepareGitState,
   settle,
   signIn,
+  targetLabel,
 } from "./support/helpers.js";
 
 const APP_PATH = `/projects/${PROJECT_ONE}/apps/alpha`;
@@ -401,7 +404,7 @@ test("fetches, updates, pushes, and switches branches", async ({ page }) => {
   await expect(toast(page, "Pushed to origin/main.")).toBeVisible();
   await expect(page.locator("#git-upstream")).not.toContainText("ahead");
 
-  await page.locator("#git-branch-select").selectOption("feature");
+  await chooseTargetValue(page, page.locator("#git-branch-select"), "feature");
   await page.locator("#git-switch").click();
   await expect(toast(page, "Switched to feature.")).toBeVisible();
   await expect(page.locator("#git-branch")).toContainText("feature");
@@ -486,7 +489,7 @@ test("validates the commit message and warns before switching to the current bra
   await page.goto(APP_PATH);
   await expect(page.getByRole("heading", { name: "alpha", exact: true })).toBeVisible();
   await openGroup(page, "git");
-  await page.locator("#git-branch-select").selectOption("main");
+  await chooseTargetValue(page, page.locator("#git-branch-select"), "main");
   await page.locator("#git-switch").click();
   await expect(page.locator("#git-notice")).toContainText("You are already on main.");
 });
@@ -734,7 +737,7 @@ test("persists the memory range and bucket and disables 10-minute buckets at 72h
 
   const range = page.locator("#app-memory .segmented");
   await expect(range.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#memory-bucket")).toHaveValue("auto");
+  await expect(targetLabel(page.locator("#memory-bucket"))).toHaveText("Auto");
   expect(
     memory.requests.some((query) => query.get("window") === "24h" && query.get("bucket") === "30m"),
   ).toBe(true);
@@ -750,7 +753,7 @@ test("persists the memory range and bucket and disables 10-minute buckets at 72h
     )
     .toBe(true);
 
-  await page.locator("#memory-bucket").selectOption("30m");
+  await chooseTargetValue(page, page.locator("#memory-bucket"), "30m");
   await expect.poll(async () => new URL(page.url()).searchParams.get("mem")).toBe("6h:30m");
   await expect
     .poll(() => memory.requests.some((query) => query.get("bucket") === "30m"))
@@ -759,7 +762,13 @@ test("persists the memory range and bucket and disables 10-minute buckets at 72h
   await range.getByRole("button", { name: "72 h" }).click();
   await expect(range.getByRole("button", { name: "72 h" })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => new URL(page.url()).searchParams.get("mem")).toBe("72h:30m");
-  await expect(page.locator('#memory-bucket option[value="10m"]')).toHaveAttribute("disabled", "");
+  let bucketDialog = await openTargetDialog(page, page.locator("#memory-bucket"));
+  await expect(bucketDialog.locator('[role="option"][data-value="10m"]')).toHaveAttribute(
+    "disabled",
+    "",
+  );
+  await page.keyboard.press("Escape");
+  await expect(bucketDialog).not.toBeVisible();
   await expect(page.locator("#memory-bucket-reason")).toContainText("the 72-hour range");
   await expect
     .poll(() =>
@@ -774,8 +783,14 @@ test("persists the memory range and bucket and disables 10-minute buckets at 72h
   await expect(
     page.locator("#app-memory .segmented").getByRole("button", { name: "72 h" }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#memory-bucket")).toHaveValue("30m");
-  await expect(page.locator('#memory-bucket option[value="10m"]')).toHaveAttribute("disabled", "");
+  await expect(targetLabel(page.locator("#memory-bucket"))).toHaveText("30 min");
+  bucketDialog = await openTargetDialog(page, page.locator("#memory-bucket"));
+  await expect(bucketDialog.locator('[role="option"][data-value="10m"]')).toHaveAttribute(
+    "disabled",
+    "",
+  );
+  await page.keyboard.press("Escape");
+  await expect(bucketDialog).not.toBeVisible();
   await expect.poll(async () => new URL(page.url()).searchParams.get("mem")).toBe("72h:30m");
 
   await settle(page);
@@ -871,7 +886,13 @@ test("collapses the memory chart behind Show chart on a 390px viewport", async (
   await expect(page.locator("#memory-chart-body")).toHaveCount(0);
   await expect(page.locator("#app-memory .memory-summary")).toBeVisible();
   await expect(page.locator("#app-memory .memory-oom-badge")).toBeVisible();
-  await expect(page.locator('#memory-bucket option[value="10m"]')).toHaveAttribute("disabled", "");
+  const narrowBucketDialog = await openTargetDialog(page, page.locator("#memory-bucket"));
+  await expect(narrowBucketDialog.locator('[role="option"][data-value="10m"]')).toHaveAttribute(
+    "disabled",
+    "",
+  );
+  await page.keyboard.press("Escape");
+  await expect(narrowBucketDialog).not.toBeVisible();
   await expect(page.locator("#memory-bucket-reason")).toContainText("screens narrower than 768 px");
 
   await toggle.click();

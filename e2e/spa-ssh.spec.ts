@@ -1,10 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  chooseTargetValue,
   collectPageErrors,
   expectNoPageErrors,
   PROJECT_ONE,
   settle,
   signIn,
+  targetLabel,
 } from "./support/helpers.js";
 
 async function expectSingleLineClientFingerprints(page: Page): Promise<void> {
@@ -48,19 +50,19 @@ test("deep links, target queries, refreshes, and history stay in the SPA documen
   );
   expect(mobileOverflow).toBe(false);
 
-  await expect(page.locator("#ssh-scope")).toHaveValue(`${PROJECT_ONE}:alpha`);
+  await expect(targetLabel(page.locator("#ssh-scope"))).toHaveText("E2E Project One / alpha");
   await expect(page.getByText("Access for E2E Project One / alpha")).toBeVisible();
 
   await page.reload();
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
-  await expect(page.locator("#ssh-scope")).toHaveValue(`${PROJECT_ONE}:alpha`);
+  await expect(targetLabel(page.locator("#ssh-scope"))).toHaveText("E2E Project One / alpha");
   await expect(page.getByText("Access for E2E Project One / alpha")).toBeVisible();
 
   await page.goto("/ssh");
-  await expect(page.locator("#ssh-scope")).toHaveValue("");
+  await expect(targetLabel(page.locator("#ssh-scope"))).toHaveText("All applications");
   await expect(page.getByText("Choose an application")).toBeVisible();
 
-  await page.locator("#ssh-scope").selectOption(`${PROJECT_ONE}:alpha`);
+  await chooseTargetValue(page, page.locator("#ssh-scope"), `${PROJECT_ONE}:alpha`);
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page).toHaveURL(new RegExp(`/ssh\\?target=${PROJECT_ONE}(?::|%3A)alpha$`));
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
@@ -134,7 +136,7 @@ test("swaps chrome, title, and active nav on client navigation and keeps them fo
   await expect(page.locator("#sidebar-nav")).toHaveAttribute("data-nav-id", "ssh");
   await expect(page).toHaveTitle("SSH - hanse");
 
-  await page.locator("#ssh-scope").selectOption(`${PROJECT_ONE}:alpha`);
+  await chooseTargetValue(page, page.locator("#ssh-scope"), `${PROJECT_ONE}:alpha`);
   await page.getByRole("button", { name: "Apply" }).click();
 
   await expect(page).toHaveURL(new RegExp(`/ssh\\?target=${PROJECT_ONE}(?::|%3A)alpha$`));

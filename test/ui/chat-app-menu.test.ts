@@ -43,10 +43,19 @@ describe("chat app menu", () => {
     await wrapper.find("[data-chat-composer-input]").setValue("edited draft");
     const select = wrapper.find("[data-chat-app-select]");
     expect(select.exists()).toBe(true);
-    expect(select.findAll("option")).toHaveLength(2);
-    expect((select.element as HTMLSelectElement).value).toBe("p:alpha");
+    expect(select.element.tagName).toBe("BUTTON");
+    expect(select.text()).toContain("Project / alpha");
 
-    await select.setValue("p:beta");
+    await select.trigger("click");
+    await flushPromises();
+    const dialog = wrapper.get(`#${select.attributes("aria-controls")}`);
+    const options = dialog.findAll('[role="option"]');
+    expect(options).toHaveLength(2);
+    const beta = options.find((option) => option.text().includes("Project / beta"));
+    if (beta === undefined) {
+      throw new Error("Missing beta application option");
+    }
+    await beta.trigger("click");
     await flushPromises();
 
     expect(router.currentRoute.value.query).toMatchObject({ app: "beta", project: "p" });

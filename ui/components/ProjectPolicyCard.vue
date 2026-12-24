@@ -2,8 +2,9 @@
 import { computed, ref } from "vue";
 import { ApiError, apiMutation } from "../api.js";
 import type { HandoffDispatchMode, HandoffReplyMode, ProjectPolicy } from "../project-types.js";
+import type { SelectorOption } from "../selector-types.js";
 import { useToastStore } from "../stores/toasts.js";
-import AppIcon from "./AppIcon.vue";
+import TargetSelector from "./TargetSelector.vue";
 
 const props = defineProps<{
   projectId: string;
@@ -21,6 +22,47 @@ const busy = ref(false);
 
 const base = computed(() => `/api/projects/${encodeURIComponent(props.projectId)}/handoff-policy`);
 const label = (value: string): string => (value === "*" ? "Any application" : value);
+
+function modeLabel(mode: string): string {
+  return mode.charAt(0).toUpperCase() + mode.slice(1);
+}
+
+const appSelectOptions = computed<readonly SelectorOption[]>(() => [
+  { value: "*", label: "Any application", icon: "layers" },
+  ...props.policy.appOptions.map((appKey) => ({
+    value: appKey,
+    label: appKey,
+    icon: "dashboard",
+  })),
+]);
+const dispatchSelectOptions = computed<readonly SelectorOption[]>(() =>
+  props.policy.dispatchModes.map((mode) => ({ value: mode, label: modeLabel(mode) })),
+);
+const replySelectOptions = computed<readonly SelectorOption[]>(() =>
+  props.policy.replyModes.map((mode) => ({ value: mode, label: modeLabel(mode) })),
+);
+
+function onFromSelect(value: string): void {
+  fromKey.value = value;
+}
+
+function onToSelect(value: string): void {
+  toKey.value = value;
+}
+
+function onDispatchSelect(value: string): void {
+  const mode = props.policy.dispatchModes.find((candidate) => candidate === value);
+  if (mode !== undefined) {
+    dispatchMode.value = mode;
+  }
+}
+
+function onReplySelect(value: string): void {
+  const mode = props.policy.replyModes.find((candidate) => candidate === value);
+  if (mode !== undefined) {
+    replyMode.value = mode;
+  }
+}
 
 function failure(error: unknown, fallback: string): void {
   const message = error instanceof ApiError || error instanceof Error ? error.message : fallback;
@@ -121,73 +163,47 @@ async function deleteRule(from: string, to: string): Promise<void> {
         <div class="cluster">
           <div class="field">
             <label class="label" for="handoff-policy-from">From</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-policy-from"
-                v-model="fromKey"
-                class="select"
-                name="from"
-                :disabled="busy"
-              >
-                <option value="*">Any application</option>
-                <option v-for="appKey in policy.appOptions" :key="appKey" :value="appKey">
-                  {{ appKey }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-policy-from"
+              :options="appSelectOptions"
+              :value="fromKey"
+              :disabled="busy"
+              full-width
+              @select="onFromSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-policy-to">To</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-policy-to"
-                v-model="toKey"
-                class="select"
-                name="to"
-                :disabled="busy"
-              >
-                <option value="*">Any application</option>
-                <option v-for="appKey in policy.appOptions" :key="appKey" :value="appKey">
-                  {{ appKey }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-policy-to"
+              :options="appSelectOptions"
+              :value="toKey"
+              :disabled="busy"
+              full-width
+              @select="onToSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-policy-dispatch">Dispatch</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-policy-dispatch"
-                v-model="dispatchMode"
-                class="select"
-                name="dispatch_mode"
-                :disabled="busy"
-              >
-                <option v-for="mode in policy.dispatchModes" :key="mode" :value="mode">
-                  {{ mode.charAt(0).toUpperCase() + mode.slice(1) }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-policy-dispatch"
+              :options="dispatchSelectOptions"
+              :value="dispatchMode"
+              :disabled="busy"
+              full-width
+              @select="onDispatchSelect"
+            />
           </div>
           <div class="field">
             <label class="label" for="handoff-policy-reply">Reply</label>
-            <div class="select-wrap">
-              <select
-                id="handoff-policy-reply"
-                v-model="replyMode"
-                class="select"
-                name="reply_mode"
-                :disabled="busy"
-              >
-                <option v-for="mode in policy.replyModes" :key="mode" :value="mode">
-                  {{ mode.charAt(0).toUpperCase() + mode.slice(1) }}
-                </option>
-              </select>
-              <AppIcon name="chevron-down" />
-            </div>
+            <TargetSelector
+              id="handoff-policy-reply"
+              :options="replySelectOptions"
+              :value="replyMode"
+              :disabled="busy"
+              full-width
+              @select="onReplySelect"
+            />
           </div>
         </div>
         <input type="hidden" name="return_to" :value="returnTo">

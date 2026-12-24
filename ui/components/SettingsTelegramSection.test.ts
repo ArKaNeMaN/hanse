@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { chooseTargetOption } from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
 import type {
   SettingsGitCredentialProps,
@@ -635,7 +636,7 @@ describe("SettingsTelegramSection", () => {
     mocks.apiMutation.mockResolvedValue({ ok: true });
     const wrapper = mountSection("global");
 
-    await wrapper.get("#setting-notifications-mode select[name='value']").setValue("attention");
+    await chooseTargetOption(wrapper, "#setting-notifications-mode-value", "Attention only");
     await wrapper.get("#setting-notifications-mode form").trigger("submit");
     await flushPromises();
 
@@ -653,9 +654,7 @@ describe("SettingsTelegramSection", () => {
     mocks.apiMutation.mockResolvedValue({ ok: true });
     const wrapper = mountSection("global");
 
-    await wrapper
-      .get("#setting-notifications-telegram-enabled select[name='value']")
-      .setValue("true");
+    await chooseTargetOption(wrapper, "#setting-notifications-telegram-enabled-value", "On");
     await wrapper.get("#setting-notifications-telegram-enabled form").trigger("submit");
     await flushPromises();
 
