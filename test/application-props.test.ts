@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -395,6 +395,64 @@ describe("buildAppProps", () => {
       label: "Out of date",
       drift: true,
     });
+  });
+
+  it("includes a bounded Dockerfile preview for dockerfile-mode images only", () => {
+    const dir = root();
+    const appDir = path.join(dir, "apps", "web");
+    const dockerfile = path.join(appDir, "Dockerfile");
+    writeFileSync(dockerfile, "FROM agent-default\nRUN echo ok\n");
+    const app = makeApp({
+      buildConfigured: true,
+      buildMode: "dockerfile",
+      buildDockerfile: dockerfile,
+      imageStatus: "ready",
+      imageRef: "hanse-web:latest",
+    });
+    const site = makeSite(app, {}, dir);
+    const result = buildAppProps({ site, projectId: "p", appKey: "web" });
+    expect(result?.image).toMatchObject({
+      configured: true,
+      mode: "dockerfile",
+      dockerfile: "FROM agent-default\nRUN echo ok\n",
+      dockerfileTruncated: false,
+    });
+
+    writeFileSync(dockerfile, "x".repeat(65 * 1024));
+    const truncated = buildAppProps({ site, projectId: "p", appKey: "web" });
+    expect(truncated?.image.dockerfile?.length).toBe(64 * 1024);
+    expect(truncated?.image.dockerfileTruncated).toBe(true);
+
+    const outsideDir = mkdtempSync(path.join(tmpdir(), "hanse-app-props-outside-"));
+    dirs.push(outsideDir);
+    const outside = path.join(outsideDir, "Dockerfile");
+    writeFileSync(outside, "FROM outside\n");
+    const outsideApp = makeApp({
+      buildConfigured: true,
+      buildMode: "dockerfile",
+      buildDockerfile: outside,
+      imageStatus: "ready",
+    });
+    const outsideResult = buildAppProps({
+      site: makeSite(outsideApp, {}, dir),
+      projectId: "p",
+      appKey: "web",
+    });
+    expect(outsideResult?.image.dockerfile).toBeNull();
+
+    const packagesApp = makeApp({
+      buildConfigured: true,
+      buildMode: "packages",
+      buildDockerfile: null,
+      imageStatus: "ready",
+    });
+    const packagesResult = buildAppProps({
+      site: makeSite(packagesApp, {}, dir),
+      projectId: "p",
+      appKey: "web",
+    });
+    expect(packagesResult?.image.dockerfile).toBeNull();
+    expect(packagesResult?.image.dockerfileTruncated).toBe(false);
   });
 
   it("disables image actions while deletion is pending", () => {

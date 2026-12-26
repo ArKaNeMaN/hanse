@@ -12,7 +12,7 @@ const LAST_COMMIT = {
   shortHash: "abcdef1",
   subject: "fixture commit",
   author: "E2E Fixture",
-  committedAt: "2026-10-20T10:00:00.000Z",
+  committedAt: new Date(Date.now() - 60_000).toISOString(),
 };
 
 function status(overrides: Partial<GitStatus> = {}): GitStatus {
@@ -44,6 +44,7 @@ function mountPanel(
     notice?: GitNotice | null;
     loading?: boolean;
     busyAction?: "fetch" | "update" | "push" | "commit" | "switch" | null;
+    commitDraft?: string;
     commitError?: { title: string; message: string } | null;
     needsRefresh?: boolean;
     summaryOverride?: AppGitSummaryProps;
@@ -51,7 +52,6 @@ function mountPanel(
     onRefresh?: () => void;
     onAction?: (action: string, body: Record<string, string>) => void;
     onCommit?: () => void;
-    onSwitch?: (branch: string) => void;
     onDraft?: (value: string) => void;
   } = {},
 ) {
@@ -71,7 +71,6 @@ function mountPanel(
       ...(options.onRefresh === undefined ? {} : { onRefresh: options.onRefresh }),
       ...(options.onAction === undefined ? {} : { onAction: options.onAction }),
       ...(options.onCommit === undefined ? {} : { onCommit: options.onCommit }),
-      ...(options.onSwitch === undefined ? {} : { onSwitch: options.onSwitch }),
       ...(options.onDraft === undefined ? {} : { "onUpdate:commitDraft": options.onDraft }),
       summary: display,
       status: live,
@@ -81,7 +80,7 @@ function mountPanel(
       busyAction: options.busyAction ?? null,
       failure: options.failure ?? null,
       notice: options.notice ?? null,
-      commitDraft: "",
+      commitDraft: options.commitDraft ?? "",
       commitError: options.commitError ?? null,
       needsRefresh: options.needsRefresh ?? false,
       refreshedLabel: "Refreshed just now",
@@ -93,21 +92,24 @@ function mountPanel(
 }
 
 describe("AppGitPanel", () => {
-  it("renders the clean repository, upstream, actions, and branch switch", () => {
+  it("renders the repository summary, actions, counts, and last commit", () => {
     const wrapper = mountPanel(status());
-
     expect(wrapper.get("#git-branch").text()).toContain("main");
     expect(wrapper.get("#git-upstream").text()).toContain("origin/main");
     expect(wrapper.get("#repository-card").text()).toContain("Clean");
-    expect(wrapper.get("#git-clean").text()).toContain("Working tree clean");
-    expect(wrapper.get("#git-fetch").attributes("disabled")).toBeUndefined();
     expect(wrapper.get("#git-update").attributes("disabled")).toBeUndefined();
     expect(wrapper.get("#git-push").attributes("disabled")).toBeUndefined();
-    expect(wrapper.find("#git-branch-select").exists()).toBe(true);
+    expect(wrapper.get("#git-commit-open").attributes("disabled")).toBeDefined();
+    expect(wrapper.get("#git-change-counts").text()).toContain("Staged");
+    expect(wrapper.get("#git-change-counts").text()).toContain("Unstaged");
+    expect(wrapper.get("#git-last-commit").text()).toContain("fixture commit");
+    expect(wrapper.find("#git-fetch").exists()).toBe(false);
+    expect(wrapper.find("#git-branch-select").exists()).toBe(false);
+    expect(wrapper.find("#git-switch").exists()).toBe(false);
     expect(wrapper.find("style").exists()).toBe(false);
   });
 
-  it("renders every file group and emits the commit intent and draft", async () => {
+  it("shows dirty counts and opens the commit dialog with validation and submission", async () => {
     const onDraft = vi.fn();
     const onCommit = vi.fn();
     const wrapper = mountPanel(
@@ -117,112 +119,94 @@ describe("AppGitPanel", () => {
           { path: "staged.txt", code: "M", group: "staged" },
           { path: "unstaged.txt", code: "M", group: "unstaged" },
           { path: "new.txt", code: "?", group: "untracked" },
-          { path: "old.txt", oldPath: "renamed.txt", code: "R", group: "staged" },
         ],
       }),
-      { onDraft, onCommit },
+      { onDraft, onCommit, commitDraft: "" },
     );
+    expect(wrapper.get("#git-change-counts").text()).toContain("Staged");
+    expect(wrapper.get("#git-change-counts").text()).toContain("Untracked");
 
-    expect(wrapper.get("#changes-card").text()).toContain("Staged");
-    expect(wrapper.get("#changes-card").text()).toContain("Unstaged");
-    expect(wrapper.get("#changes-card").text()).toContain("Untracked");
-    expect(wrapper.get("#changes-card").text()).toContain("renamed.txt → old.txt");
+    await wrapper.get("#git-commit-open").trigger("click");
+    expect(wrapper.get("#git-commit-dialog").attributes("open")).toBeDefined();
+    expect(wrapper.get("#git-commit-dialog").text()).toContain("staged and untracked");
+    expect(wrapper.get("#git-commit").attributes("disabled")).toBeDefined();
 
-    await wrapper.get("#git-commit-message").setValue("Commit all");
-    expect(onDraft).toHaveBeenLastCalledWith("Commit all");
-    await wrapper.get("#git-commit-form").trigger("submit");
+    await wrapper.get("#git-commit-message").setValue("Commit message");
+    expect(onDraft).toHaveBeenLastCalledWith("Commit message");
+    await wrapper.setProps({ commitDraft: "Commit message" });
+    expect(wrapper.get("#git-commit").attributes("disabled")).toBeUndefined();
+    await wrapper.get("#git-commit-dialog form").trigger("submit");
     expect(onCommit).toHaveBeenCalledTimes(1);
+
+    await wrapper.setProps({ busyAction: "commit", commitDraft: "Commit message" });
+    await wrapper.setProps({ busyAction: null, commitDraft: "" });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get("#git-commit-dialog").attributes("open")).toBeUndefined();
   });
 
-  it("shows the conflict reasons and disables commit and switch", () => {
+  it("disables commit for unstaged-only changes and shows commit errors", async () => {
     const wrapper = mountPanel(
+      status({ clean: false, files: [{ path: "tracked.txt", code: "M", group: "unstaged" }] }),
+      { commitError: { title: "Commit failed", message: "bad tree" } },
+    );
+    expect(wrapper.get("#git-commit-open").attributes("disabled")).toBeDefined();
+    await wrapper.get("#git-commit-open").trigger("click");
+    expect(wrapper.get("#git-commit-dialog").attributes("open")).toBeUndefined();
+  });
+
+  it("shows commit dialog server errors inline", async () => {
+    const wrapper = mountPanel(
+      status({ clean: false, files: [{ path: "new.txt", code: "?", group: "untracked" }] }),
+      { commitDraft: "try", commitError: { title: "Commit failed", message: "server said no" } },
+    );
+    await wrapper.get("#git-commit-open").trigger("click");
+    expect(wrapper.get("#git-commit-error").text()).toContain("Commit failed. server said no");
+    expect(wrapper.get("#git-commit-error").attributes("role")).toBe("alert");
+  });
+
+  it("keeps action controls disabled while busy or conflicted", () => {
+    const busy = mountPanel(status(), { busyAction: "update" });
+    expect(busy.get("#git-update").text()).toContain("Updating");
+    expect(busy.get("#git-update").attributes("disabled")).toBeDefined();
+    expect(busy.get("#git-refresh").attributes("disabled")).toBeDefined();
+
+    const conflicted = mountPanel(
       status({
         clean: false,
         conflicted: true,
         files: [{ path: "README.md", code: "UU", group: "conflicted" }],
       }),
     );
-
-    expect(wrapper.get("#repository-card").text()).toContain("Conflicts");
-    expect(wrapper.get("#git-commit").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#git-switch").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#git-commit-hint").text()).toContain("Resolve conflicts");
+    expect(conflicted.get("#repository-card").text()).toContain("Conflicts");
+    expect(conflicted.get("#git-update").attributes("disabled")).toBeDefined();
+    expect(conflicted.get("#git-commit-open").attributes("disabled")).toBeDefined();
   });
 
-  it("renders detached HEAD with a branch placeholder and no commit form", () => {
-    const wrapper = mountPanel(
-      status({
-        branch: { name: null, detached: true, head: "deadbeef" },
-        upstream: null,
-      }),
-    );
+  it("renders refresh, failure, and non-git states", async () => {
+    const onRefresh = vi.fn();
+    const wrapper = mountPanel(status(), { onRefresh });
+    await wrapper.get("#git-refresh").trigger("click");
+    expect(onRefresh).toHaveBeenCalledTimes(1);
 
-    expect(wrapper.get("#git-branch").text()).toContain("Detached HEAD");
-    expect(wrapper.get("#git-branch-select").text()).toContain("Choose a branch");
-    expect(wrapper.find("#git-commit").exists()).toBe(false);
-    expect(wrapper.get("#git-update").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#git-push").attributes("disabled")).toBeDefined();
-  });
-
-  it("uses the legacy busy labels and disables the workbench", () => {
-    const wrapper = mountPanel(status(), { busyAction: "fetch" });
-
-    expect(wrapper.get("#git-fetch").text()).toContain("Fetching");
-    expect(wrapper.get("#git-fetch").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#git-update").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#git-refresh").attributes("disabled")).toBeDefined();
-  });
-
-  it("renders load failures with retry or the project link", async () => {
     const failure: GitLoadFailure = {
       title: "Repository status unavailable",
       message: "coordinator unavailable",
       outside: false,
       locked: false,
     };
-    const onRefresh = vi.fn();
-    const wrapper = mountPanel(status(), { statusOverride: null, failure, onRefresh });
-    expect(wrapper.get("#repository-card").text()).toContain("coordinator unavailable");
-    await wrapper.get("#repository-card button.btn-secondary").trigger("click");
-    expect(onRefresh).toHaveBeenCalledTimes(1);
+    const failed = mountPanel(status(), { statusOverride: null, failure });
+    expect(failed.get("#repository-card").text()).toContain("coordinator unavailable");
 
-    const outside = mountPanel(status(), {
-      statusOverride: null,
-      failure: { ...failure, outside: true },
-    });
-    expect(outside.get("#repository-card").text()).toContain("Open project");
-    expect(outside.find("a[href='/projects/p']").exists()).toBe(true);
+    const notGit = mountPanel(status({ state: "not_git", message: "not a tree" }));
+    expect(notGit.get("#repository-card").text()).toContain("Not a git repository");
   });
 
   it("renders notice tones", () => {
-    const success = mountPanel(status(), {
-      notice: { tone: "success", title: null, message: "Fetched all remotes." },
-    });
-    expect(success.get("#git-notice").attributes("data-tone")).toBe("success");
-    expect(success.get("#git-notice").text()).toContain("Fetched all remotes.");
-
-    const warning = mountPanel(status(), {
-      notice: { tone: "warning", title: "Choose a branch", message: "Select a branch." },
-    });
-    expect(warning.get("#git-notice").attributes("data-tone")).toBe("warning");
-    expect(warning.get("#git-notice").text()).toContain("Choose a branch.");
-
     const error = mountPanel(status(), {
       notice: { tone: "error", title: "Push rejected", message: "Fetch and update." },
     });
     expect(error.get("#git-notice").attributes("data-tone")).toBe("error");
     expect(error.get("#git-notice").attributes("role")).toBe("alert");
-  });
-
-  it("renders the non-git repository states", () => {
-    const notGit = mountPanel(status({ state: "not_git", message: "not a tree" }));
-    expect(notGit.get("#repository-card").text()).toContain("Not a git repository");
-    expect(notGit.find("a[href='/ide/?folder=alpha']").exists()).toBe(true);
-
-    const missing = mountPanel(status({ state: "missing" }));
-    expect(missing.get("#repository-card").text()).toContain("Application path not found");
-    expect(missing.find("a[href='/projects/p']").exists()).toBe(true);
-    expect(missing.get("#changes-card").text()).toContain("Changes are unavailable");
   });
 });
 
@@ -231,12 +215,14 @@ describe("AppGitPanel localization", () => {
     await applyUiLocale("en", "en");
   });
 
-  it("renders Russian git labels and clean-state copy", async () => {
+  it("renders Russian Git labels and commit copy", async () => {
     await applyUiLocale("ru", "ru");
-    const wrapper = mountPanel(status());
+    const wrapper = mountPanel(
+      status({ clean: false, files: [{ path: "new.txt", code: "?", group: "untracked" }] }),
+    );
     expect(wrapper.get("#repository-card").text()).toContain("Репозиторий");
-    expect(wrapper.get("#repository-card").text()).toContain("Чисто");
-    expect(wrapper.get("#git-clean").text()).toContain("Рабочее дерево чисто");
-    expect(wrapper.get("#changes-card").text()).toContain("Изменения");
+    expect(wrapper.get("#git-commit-open").text()).toContain("Закоммитить");
+    await wrapper.get("#git-commit-open").trigger("click");
+    expect(wrapper.get("#git-commit-dialog").text()).toContain("staged и untracked");
   });
 });

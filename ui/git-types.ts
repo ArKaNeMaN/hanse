@@ -312,6 +312,7 @@ export function gitErrorDetail(
     "output_too_large",
     "outside_workspace",
     "network",
+    "runner_outdated",
   ];
   if (code !== undefined && codes.includes(code)) {
     return {

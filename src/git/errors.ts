@@ -25,7 +25,8 @@ export type GitErrorCode =
   | "missing_remote"
   | "credential_scheme_mismatch"
   | "host_not_allowed"
-  | "runner_required";
+  | "runner_required"
+  | "runner_outdated";
 
 export const GIT_ERROR_CODES: readonly GitErrorCode[] = [
   "invalid_input",
@@ -55,6 +56,7 @@ export const GIT_ERROR_CODES: readonly GitErrorCode[] = [
   "credential_scheme_mismatch",
   "host_not_allowed",
   "runner_required",
+  "runner_outdated",
 ];
 
 /** Narrow an unknown wire value to a known git error code. */

@@ -143,6 +143,7 @@ function errorStatus(code: GitErrorCode, action: GitAction): number {
     case "output_too_large":
       return 500;
     case "runner_required":
+    case "runner_outdated":
       return 503;
     case "git_failed":
       return action === "fetch" || action === "update" || action === "push" || action === "test"

@@ -167,6 +167,8 @@ export type GitScenario =
   | "behind"
   | "diverged";
 
+let gitStateSequence = 0;
+
 export function prepareGitState(
   projectId: string,
   appKey: string,
@@ -176,10 +178,13 @@ export function prepareGitState(
   const repo = appRepo(projectId, appKey, port);
   resetRepo(repo);
   if (scenario === "dirty") {
-    writeFileSync(path.join(repo, "README.md"), `# dirty ${Date.now()}\n`, "utf8");
-    writeFileSync(path.join(repo, "staged.txt"), "staged\n", "utf8");
-    runGit(repo, ["add", "staged.txt"]);
-    writeFileSync(path.join(repo, "untracked.txt"), "untracked\n", "utf8");
+    const stamp = `${Date.now()}-${++gitStateSequence}`;
+    const stagedFile = `staged-${stamp}.txt`;
+    const untrackedFile = `untracked-${stamp}.txt`;
+    writeFileSync(path.join(repo, "README.md"), `# dirty ${stamp}\n`, "utf8");
+    writeFileSync(path.join(repo, stagedFile), "staged\n", "utf8");
+    runGit(repo, ["add", stagedFile]);
+    writeFileSync(path.join(repo, untrackedFile), "untracked\n", "utf8");
     return;
   }
   if (scenario === "detached") {

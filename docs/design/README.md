@@ -1,5 +1,11 @@
 # Design docs
 
+- [Application page sections redesign](./0059-application-page-redesign.md) - normal application
+  page **Sections** layout (compact header/ribbon, `Workspace`/`Agent`/`Access` tabs), **Stream**
+  process activity, summary-only Git with staged+untracked commit semantics and fail-closed
+  `runner_outdated` handling, Access dashboard with quick allowlist edits and bounded SSH audit,
+  Image details with a bounded Dockerfile reader, and additive process `attemptCount`. Status:
+  implemented and verified (journal 0078); design `oracle` PASS round 3; plan `momus` PASS.
 - [Multilingual WebUI and global language setting](./0058-multilingual-webui.md) - a global
   Interface language/fallback/font preference section (English default, Russian shipped immediately,
   explicit selected -> fallback -> raw chain), full WebUI + server props/static/error-page

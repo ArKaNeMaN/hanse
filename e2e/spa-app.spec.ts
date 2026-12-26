@@ -25,10 +25,10 @@ async function openApp(page: Parameters<typeof signIn>[0]): Promise<void> {
   await expect(page.getByRole("heading", { name: "alpha", exact: true })).toBeVisible();
 }
 
-async function openGroup(page: Page, group: "git" | "image" | "ssh" | "danger") {
-  const toggle = page.locator(`#group-${group}-toggle`);
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await expect(page.locator(`#group-${group}-body`)).toBeVisible();
+async function openTab(page: Page, tab: "workspace" | "agent" | "access"): Promise<void> {
+  const button = page.locator(`#tab-${tab}`);
+  if ((await button.getAttribute("aria-selected")) !== "true") await button.click();
+  await expect(page.locator(`#panel-${tab}`)).toBeVisible();
 }
 
 const MEMORY_ROUTE = /\/api\/apps\/alpha\/memory\?/;
@@ -168,9 +168,7 @@ async function openMemoryCard(page: Page): Promise<void> {
   await expect(page.locator("#app-memory .memory-summary")).toBeVisible();
 }
 
-test("deep links, refreshes, and renders the read-only runtime, image, git, and SSH panels", async ({
-  page,
-}) => {
+test("deep links, tabs, and read-only runtime, image, git, and SSH panels", async ({ page }) => {
   const errors = collectPageErrors(page);
   prepareGitState(PROJECT_ONE, "alpha", "clean");
   await openApp(page);
@@ -178,42 +176,37 @@ test("deep links, refreshes, and renders the read-only runtime, image, git, and 
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
   await expect(page.locator("#ui-fallback")).toHaveCount(0);
 
-  await expect(page.locator("#runtime-state")).toContainText("Ready");
-  await expect(page.locator("#settings-state")).toBeVisible();
-  await expect(page.locator("#app-restart")).toBeVisible();
-
-  await expect(page.locator("#group-git-toggle")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.locator("#group-image-toggle")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.locator("#group-ssh-toggle")).toHaveAttribute("aria-expanded", "false");
-  await expect(page.locator("#group-danger-toggle")).toHaveAttribute("aria-expanded", "false");
-
-  await openGroup(page, "git");
-  await openGroup(page, "image");
-  await openGroup(page, "ssh");
-
-  await expect(page.locator("#image-panel")).toBeVisible();
-  await expect(page.locator("#image-ref")).toHaveText("Default agent image");
+  await expect(page.locator(".app-ribbon")).toContainText("Ready");
+  await expect(page.locator("#ribbon-restart, #ribbon-restart-apply").first()).toBeVisible();
+  await expect(page.locator("#tab-workspace")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#panel-workspace")).toBeVisible();
+  await expect(page.locator("#panel-agent")).toBeHidden();
+  await expect(page.locator("#panel-access")).toBeHidden();
 
   await expect(page.getByRole("heading", { name: "Repository" })).toBeVisible();
   await expect(page.locator("#git-refreshed")).toContainText("Refreshed", { timeout: 15_000 });
   await expect(page.locator("#git-branch")).toContainText("main");
   await expect(page.locator("#git-upstream")).toContainText("origin/main");
   await expect(page.locator("#repository-card")).toContainText("Clean");
-  await expect(page.locator("#git-clean")).toContainText("Working tree clean");
-  await expect(page.locator("#last-commit-card")).toContainText("fixture commit");
-  await expect(page.locator("#remotes-card")).toContainText("origin");
-  await expect(page.locator("#git-fetch")).toBeEnabled();
+  await expect(page.locator("#git-last-commit")).toContainText("fixture commit");
   await expect(page.locator("#git-update")).toBeEnabled();
   await expect(page.locator("#git-push")).toBeEnabled();
+  await expect(page.locator("#remotes-card")).toHaveCount(0);
+  await expect(page.locator("#git-fetch")).toHaveCount(0);
 
-  await expect(page.locator("#ssh-panel-title")).toHaveText("SSH access");
-  await expect(page.locator("#ssh-panel")).toContainText("1 allowed host");
-  await expect(page.locator("#ssh-panel")).toContainText("2 pending approvals");
+  await openTab(page, "agent");
+  await expect(page.locator("#panel-agent")).toBeVisible();
+  await expect(page.locator("#image-panel")).toBeVisible();
+  await expect(page.locator("#image-ref")).toHaveText("Default agent image");
+  await expect(page.locator("#b-activity")).toBeVisible();
+
+  await openTab(page, "access");
+  await expect(page.locator("#panel-access")).toBeVisible();
+  await expect(page.locator("#access-approvals-title")).toHaveText("Pending approvals");
+  await expect(page.locator(".app-approval")).toHaveCount(2);
   await expect(page.locator("#ssh-grants")).toContainText("test-host");
-  await expect(page.locator("#ssh-grants")).toContainText("Active");
-  await expect(page.locator("#ssh-approvals")).toContainText("echo approve e2e");
-  await expect(page.locator("#ssh-audit")).toHaveCount(0);
-  await expect(page.locator("#ssh-panel")).toContainText("No audit entries.");
+  await expect(page.locator("#ssh-allowlist")).toContainText("test-host");
+  await expect(page.locator("#ssh-panel")).toContainText("No SSH activity in the last 7 days.");
 
   for (const href of [
     `/chat?app=alpha&project=${PROJECT_ONE}`,
@@ -226,7 +219,6 @@ test("deep links, refreshes, and renders the read-only runtime, image, git, and 
   }
   await expect(page.locator('a[href^="/ide/"]').first()).toBeAttached();
 
-  // The SPA document must not load the legacy island scripts.
   await expect(page.locator('script[src*="git.js"]')).toHaveCount(0);
   await expect(page.locator('script[src*="images.js"]')).toHaveCount(0);
   await expect(page.locator('script[src*="ssh.js"]')).toHaveCount(0);
@@ -234,10 +226,9 @@ test("deep links, refreshes, and renders the read-only runtime, image, git, and 
   await page.reload();
   await expect(page.locator("#hanse-boot")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "alpha", exact: true })).toBeVisible();
-  await expect(page.locator("#group-git-toggle")).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("#group-image-toggle")).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("#group-ssh-toggle")).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("#image-panel")).toBeVisible();
+  await expect(page.locator("#tab-access")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#panel-access")).toBeVisible();
+  await expect(new URL(page.url()).searchParams.get("tab")).toBe("access");
 
   await settle(page);
   expectNoPageErrors(errors);
@@ -246,6 +237,7 @@ test("deep links, refreshes, and renders the read-only runtime, image, git, and 
 test("restarts the agent and refreshes the props", async ({ page }) => {
   const errors = collectPageErrors(page);
   await openApp(page);
+  await openTab(page, "agent");
 
   await page.locator("#app-restart").click();
   await expect(page.locator("#app-restart-dialog")).toBeVisible();
@@ -254,7 +246,7 @@ test("restarts the agent and refreshes the props", async ({ page }) => {
 
   await expect(page.getByText("Agent restarted.")).toBeVisible();
   await expect(page.locator("#app-restart-dialog")).not.toHaveAttribute("open");
-  await expect(page.locator("#settings-state")).toContainText("Applied", { timeout: 15_000 });
+  await expect(page.locator(".app-ribbon")).toContainText("Applied", { timeout: 15_000 });
 
   await settle(page);
   expectNoPageErrors(errors);
@@ -265,6 +257,7 @@ test("surfaces a restart failure without breaking the page", async ({ page }) =>
   // asserts the app-level error handling, while the success and read tests assert no console or
   // page errors on the normal path.
   await openApp(page);
+  await openTab(page, "agent");
 
   await page.route(/\/api\/apps\/alpha\/restart\?/, (route) =>
     route.fulfill({
@@ -300,41 +293,45 @@ test("renders clean, dirty, detached, and conflicted git states", async ({ page 
   const errors = collectPageErrors(page);
   prepareGitState(PROJECT_ONE, "alpha", "clean");
   await openApp(page);
-  await openGroup(page, "git");
   await expect(page.locator("#repository-card").getByText("Clean", { exact: true })).toBeVisible();
-  await expect(page.locator("#remotes-card")).toContainText("origin");
+  await expect(page.locator("#git-last-commit")).toContainText("fixture commit");
+  await expect(page.locator("#remotes-card")).toHaveCount(0);
 
   prepareGitState(PROJECT_ONE, "beta", "dirty");
   await page.goto(BETA_PATH);
-  await openGroup(page, "git");
   await expect(page.getByRole("heading", { name: "beta", exact: true })).toBeVisible();
   await expect(page.locator("#repository-card")).toContainText("Changes");
-  await expect(page.locator("#git-change-counts")).toContainText("Staged 1");
-  await expect(page.locator("#git-change-counts")).toContainText("Unstaged 1");
-  await expect(page.locator("#git-change-counts")).toContainText("Untracked 1");
-  await expect(page.locator("#git-changes-body")).toContainText("staged.txt");
-  await expect(page.locator("#git-changes-body")).toContainText("untracked.txt");
-  await expect(page.locator("#git-commit-form")).toBeVisible();
+  await expect(page.locator("#git-change-counts")).toContainText("Staged1");
+  await expect(page.locator("#git-change-counts")).toContainText("Unstaged1");
+  await expect(page.locator("#git-change-counts")).toContainText("Untracked1");
+  await expect(page.locator("#git-commit-open")).toBeEnabled();
+  await expect(page.locator("#git-commit-open")).toHaveAttribute(
+    "title",
+    "Commit staged and untracked files",
+  );
+  await expect(page.locator("#git-commit-dialog")).not.toHaveAttribute("open");
+  await page.locator("#git-commit-open").click();
+  await expect(page.locator("#git-commit-dialog")).toHaveAttribute("open");
+  await expect(page.locator("#git-commit-dialog")).toContainText("Unstaged files stay");
+  await page.locator("#git-commit-dialog").getByRole("button", { name: "Cancel" }).click();
 
   prepareGitState(PROJECT_TWO, "gamma", "detached");
   await page.goto(GAMMA_PATH);
-  await openGroup(page, "git");
   await expect(page.getByRole("heading", { name: "gamma", exact: true })).toBeVisible();
   await expect(page.locator("#git-branch")).toContainText("Detached HEAD");
   await expect(page.locator("#repository-card")).toContainText("Detached");
-  await expect(page.locator("#git-branch-select")).toContainText("Choose a branch");
   await expect(page.locator("#git-update")).toBeDisabled();
   await expect(page.locator("#git-push")).toBeDisabled();
-  await expect(page.locator("#git-commit")).toHaveCount(0);
+  await expect(page.locator("#git-commit-open")).toBeDisabled();
+  await expect(page.locator("#git-branch-select")).toHaveCount(0);
 
   prepareGitState(PROJECT_ONE, "beta", "conflicted");
   await page.goto(BETA_PATH);
-  await openGroup(page, "git");
   await expect(page.locator("#repository-card")).toContainText("Conflicts");
-  await expect(page.locator("#git-change-counts")).toContainText("Conflicted 1");
-  await expect(page.locator("#git-commit")).toBeDisabled();
-  await expect(page.locator("#git-switch")).toBeDisabled();
-  await expect(page.locator("#git-commit-hint")).toContainText("Resolve conflicts");
+  await expect(page.locator("#git-change-counts")).toContainText("Conflicted1");
+  await expect(page.locator("#git-commit-open")).toBeDisabled();
+  await expect(page.locator("#git-commit-open")).toHaveAttribute("title", /Resolve conflicts/);
+  await expect(page.locator("#git-switch")).toHaveCount(0);
 
   await settle(page);
   expectNoPageErrors(errors);
@@ -344,7 +341,6 @@ test("refreshes status on demand and renders ahead and behind counts", async ({ 
   const errors = collectPageErrors(page);
   prepareGitState(PROJECT_ONE, "alpha", "ahead");
   await openApp(page);
-  await openGroup(page, "git");
   await expect(page.locator("#git-upstream")).toContainText("1 ahead");
 
   prepareGitState(PROJECT_ONE, "alpha", "behind");
@@ -361,35 +357,34 @@ test("refreshes status on demand and renders ahead and behind counts", async ({ 
   expectNoPageErrors(errors);
 });
 
-test("commits every change group and updates the last commit", async ({ page }) => {
+test("commits staged and untracked changes, keeps unstaged changes, and updates the last commit", async ({
+  page,
+}) => {
   const errors = collectPageErrors(page);
   prepareGitState(PROJECT_ONE, "beta", "dirty");
   await signIn(page, BETA_PATH);
   await expect(page.getByRole("heading", { name: "beta", exact: true })).toBeVisible();
-  await openGroup(page, "git");
 
+  await page.locator("#git-commit-open").click();
+  await expect(page.locator("#git-commit-dialog")).toContainText("staged and untracked");
   await page.locator("#git-commit-message").fill("E2E commit from SPA");
   await page.locator("#git-commit").click();
 
   await expect(toast(page, "Committed as")).toBeVisible();
-  await expect(page.locator("#repository-card")).toContainText("Clean");
-  await expect(page.locator("#git-clean")).toContainText("Working tree clean");
-  await expect(page.locator("#git-commit-form")).toHaveCount(0);
-  await expect(page.locator("#last-commit-card")).toContainText("E2E commit from SPA");
+  await expect(page.locator("#git-commit-dialog")).not.toHaveAttribute("open");
+  await expect(page.locator("#git-change-counts")).toContainText("Staged0");
+  await expect(page.locator("#git-change-counts")).toContainText("Untracked0");
+  await expect(page.locator("#git-change-counts")).toContainText("Unstaged1");
+  await expect(page.locator("#git-last-commit")).toContainText("E2E commit from SPA");
 
   await settle(page);
   expectNoPageErrors(errors);
 });
 
-test("fetches, updates, pushes, and switches branches", async ({ page }) => {
+test("updates and pushes through the summary card", async ({ page }) => {
   const errors = collectPageErrors(page);
   prepareGitState(PROJECT_ONE, "alpha", "behind");
   await openApp(page);
-  await openGroup(page, "git");
-  await expect(page.locator("#git-upstream")).toContainText("1 behind");
-
-  await page.locator("#git-fetch").click();
-  await expect(toast(page, "Fetched all remotes.")).toBeVisible();
   await expect(page.locator("#git-upstream")).toContainText("1 behind");
 
   await page.locator("#git-update").click();
@@ -404,14 +399,6 @@ test("fetches, updates, pushes, and switches branches", async ({ page }) => {
   await expect(toast(page, "Pushed to origin/main.")).toBeVisible();
   await expect(page.locator("#git-upstream")).not.toContainText("ahead");
 
-  await chooseTargetValue(page, page.locator("#git-branch-select"), "feature");
-  await page.locator("#git-switch").click();
-  await expect(toast(page, "Switched to feature.")).toBeVisible();
-  await expect(page.locator("#git-branch")).toContainText("feature");
-
-  await page.locator("#git-switch").click();
-  await expect(page.locator("#git-notice")).toContainText("You are already on feature.");
-
   await settle(page);
   expectNoPageErrors(errors);
 });
@@ -419,7 +406,6 @@ test("fetches, updates, pushes, and switches branches", async ({ page }) => {
 test("maps git action and status failures to the legacy messages", async ({ page }) => {
   prepareGitState(PROJECT_ONE, "alpha", "clean");
   await openApp(page);
-  await openGroup(page, "git");
 
   await page.route(/\/git\/push$/, (route) =>
     route.fulfill({
@@ -467,13 +453,10 @@ test("maps git action and status failures to the legacy messages", async ({ page
   await expect(page.locator("#repository-card")).toContainText("Clean");
 });
 
-test("validates the commit message and warns before switching to the current branch", async ({
-  page,
-}) => {
+test("validates the commit dialog and maps an outdated runner error", async ({ page }) => {
   prepareGitState(PROJECT_ONE, "beta", "dirty");
   await signIn(page, BETA_PATH);
   await expect(page.getByRole("heading", { name: "beta", exact: true })).toBeVisible();
-  await openGroup(page, "git");
 
   let commits = 0;
   page.on("request", (request) => {
@@ -481,24 +464,34 @@ test("validates the commit message and warns before switching to the current bra
       commits += 1;
     }
   });
-  await page.locator("#git-commit").click();
+  await page.locator("#git-commit-open").click();
+  await expect(page.locator("#git-commit")).toBeDisabled();
+  await page.locator("#git-commit-message").press("Control+Enter");
   await expect(page.locator("#git-commit-error")).toContainText("A message is required");
   expect(commits).toBe(0);
 
-  prepareGitState(PROJECT_ONE, "alpha", "clean");
-  await page.goto(APP_PATH);
-  await expect(page.getByRole("heading", { name: "alpha", exact: true })).toBeVisible();
-  await openGroup(page, "git");
-  await chooseTargetValue(page, page.locator("#git-branch-select"), "main");
-  await page.locator("#git-switch").click();
-  await expect(page.locator("#git-notice")).toContainText("You are already on main.");
+  await page.route(/\/git\/commit$/, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "The git runner or application image is outdated",
+        code: "runner_outdated",
+      }),
+    }),
+  );
+  await page.locator("#git-commit-message").fill("Try commit");
+  await page.locator("#git-commit").click();
+  await expect(toast(page, "Rebuild the application image")).toBeVisible();
+  await expect(page.locator("#git-commit-dialog")).toHaveAttribute("open");
+  await page.unroute(/\/git\/commit$/);
 });
 
 test("drives the custom image matrix through build, logs, poll, and rollback", async ({ page }) => {
   const errors = collectPageErrors(page);
   await signIn(page, BETA_PATH);
   await expect(page.getByRole("heading", { name: "beta", exact: true })).toBeVisible();
-  await openGroup(page, "image");
+  await openTab(page, "agent");
 
   await expect(page.locator("#image-panel")).toHaveAttribute("data-status", "error");
   await expect(page.locator("#image-status")).toContainText("Build failed");
@@ -536,14 +529,14 @@ test("drives the custom image matrix through build, logs, poll, and rollback", a
 test("checks the default image and renders an out-of-date custom image", async ({ page }) => {
   const errors = collectPageErrors(page);
   await openApp(page);
-  await openGroup(page, "image");
+  await openTab(page, "agent");
 
   await page.locator("#image-check").click();
   await expect(toast(page, "Default image is current.")).toBeVisible();
   await expect(page.locator("#image-ref")).toHaveText("Default agent image");
 
   await page.goto(GAMMA_PATH);
-  await openGroup(page, "image");
+  await openTab(page, "agent");
   await expect(page.getByRole("heading", { name: "gamma", exact: true })).toBeVisible();
   await expect(page.locator("#image-status")).toContainText("Out of date");
   await expect(page.locator("#image-panel")).toContainText("Drift");
@@ -553,32 +546,29 @@ test("checks the default image and renders an out-of-date custom image", async (
   expectNoPageErrors(errors);
 });
 
-test("grants, revokes, approves, rejects, and refreshes app-scoped SSH", async ({ page }) => {
+test("grants, revokes, approves, rejects, and manages allowed hosts and audit", async ({
+  page,
+}) => {
   const errors = collectPageErrors(page);
   await signIn(page, BETA_PATH);
   await expect(page.getByRole("heading", { name: "beta", exact: true })).toBeVisible();
-  await openGroup(page, "ssh");
+  await openTab(page, "access");
 
-  await expect(page.locator("#ssh-panel")).toContainText("2 pending approvals");
+  await expect(page.locator(".app-approval")).toHaveCount(2);
   await expect(page.locator("#ssh-grants")).toContainText("test-host");
-  await expect(page.locator("#ssh-audit")).toContainText("echo app audit e2e");
+  await expect(page.locator("#ssh-audit-empty")).toContainText("No errors in the last 7 days");
 
-  const rejectRow = page.locator("#ssh-approvals tbody tr", { hasText: "echo reject app e2e" });
+  const rejectRow = page.locator(".app-approval", { hasText: "echo reject app e2e" });
   await rejectRow.getByRole("button", { name: "Reject" }).click();
   await expect(toast(page, "Approval recorded")).toBeVisible();
-  await expect(
-    page.locator("#ssh-approvals tbody tr", { hasText: "echo reject app e2e" }),
-  ).toHaveCount(0);
+  await expect(page.locator(".app-approval", { hasText: "echo reject app e2e" })).toHaveCount(0);
 
-  // Approving supersedes the other pending request for the same app/host, so reject first.
-  const approveRow = page.locator("#ssh-approvals tbody tr", { hasText: "echo approve app e2e" });
+  const approveRow = page.locator(".app-approval", { hasText: "echo approve app e2e" });
   await approveRow.getByRole("button", { name: "Approve" }).click();
   await expect(
     page.locator("#toast-region .toast", { hasText: "Approval recorded" }).last(),
   ).toBeVisible();
-  await expect(
-    page.locator("#ssh-approvals tbody tr", { hasText: "echo approve app e2e" }),
-  ).toHaveCount(0);
+  await expect(page.locator(".app-approval", { hasText: "echo approve app e2e" })).toHaveCount(0);
 
   await page
     .locator("#ssh-grants tbody tr")
@@ -587,14 +577,19 @@ test("grants, revokes, approves, rejects, and refreshes app-scoped SSH", async (
     .click();
   await expect(toast(page, "Grant revoked")).toBeVisible();
 
-  await page.locator("#ssh-access-manage summary").click();
-  const secondHost = page.locator("#ssh-allowlist label", { hasText: "app-host" });
-  await expect(secondHost).toBeVisible();
-  await secondHost.locator("input[type='checkbox']").check();
-  await page.locator("#ssh-allowlist-save").click();
+  await expect(page.locator("#ssh-allowlist")).toContainText("test-host");
+  const hostDialog = await openTargetDialog(page, page.locator("#ssh-host-add"));
+  await hostDialog.locator('[role="option"]', { hasText: "app-host" }).click();
+  await expect(hostDialog).not.toBeVisible();
+  await page.locator("#ssh-host-add-button").click();
   await expect(toast(page, "Allowlist saved")).toBeVisible();
-  await expect(page.locator("#ssh-panel")).toContainText("2 allowed hosts");
+  await expect(page.locator("#ssh-allowlist")).toContainText("app-host");
+  await page.locator("#ssh-allowlist [data-remove-host-id]", { hasText: "Remove" }).first().click();
+  await expect(toast(page, "Allowlist saved").last()).toBeVisible();
+  await expect(page.locator("#ssh-allowlist")).not.toContainText("app-host");
 
+  await page.locator('[data-filter="all"]').click();
+  await expect(page.locator("#ssh-audit")).toContainText("echo app audit e2e");
   await page.locator("#ssh-audit-refresh").click();
   await expect(toast(page, "Audit refreshed.")).toBeVisible();
   await expect(page.locator("#ssh-audit")).toContainText("echo app audit e2e");
@@ -603,21 +598,30 @@ test("grants, revokes, approves, rejects, and refreshes app-scoped SSH", async (
   expectNoPageErrors(errors);
 });
 
-test("collapses groups by default and remembers open state per app", async ({ page }) => {
+test("syncs the selected tab with the URL and reload", async ({ page }) => {
   const errors = collectPageErrors(page);
   await openApp(page);
+  await expect(page.locator("#tab-workspace")).toHaveAttribute("aria-selected", "true");
 
-  await expect(page.locator("#group-git-toggle")).toHaveAttribute("aria-expanded", "false");
-  await openGroup(page, "git");
-  await expect(page.locator("#group-git-toggle")).toHaveAttribute("aria-expanded", "true");
+  await openTab(page, "agent");
+  await expect(new URL(page.url()).searchParams.get("tab")).toBe("agent");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "alpha", exact: true })).toBeVisible();
+  await expect(page.locator("#tab-agent")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#panel-agent")).toBeVisible();
 
   await page.goto(BETA_PATH);
   await expect(page.getByRole("heading", { name: "beta", exact: true })).toBeVisible();
-  await expect(page.locator("#group-git-toggle")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#tab-workspace")).toHaveAttribute("aria-selected", "true");
 
-  await page.goto(APP_PATH);
-  await expect(page.getByRole("heading", { name: "alpha", exact: true })).toBeVisible();
-  await expect(page.locator("#group-git-toggle")).toHaveAttribute("aria-expanded", "true");
+  await page.locator("#ribbon-activity").click();
+  await expect(page.locator("#tab-agent")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#b-activity")).toBeVisible();
+
+  await page.locator("#tab-agent").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#tab-access")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#panel-access")).toBeVisible();
 
   await settle(page);
   expectNoPageErrors(errors);
@@ -627,7 +631,6 @@ test("deletes an application only with the exact name", async ({ page }) => {
   const errors = collectPageErrors(page);
   await signIn(page, BETA_PATH);
   await expect(page.getByRole("heading", { name: "beta", exact: true })).toBeVisible();
-  await openGroup(page, "danger");
 
   await page.locator("#app-delete").click();
   const dialog = page.locator("#application-delete-dialog");
@@ -666,16 +669,15 @@ test("renders the Memory card between the state strip and Git with summary, char
   await openMemoryCard(page);
 
   const placement = await page.evaluate(() => {
-    const state = document.querySelector("#app-state");
+    const repo = document.querySelector("#repository-card");
     const card = document.querySelector("#app-memory");
-    const git = document.querySelector("#group-git-toggle");
-    if (state === null || card === null || git === null) return null;
+    if (repo === null || card === null) return null;
     return {
-      afterState: (state.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-      beforeGit: (card.compareDocumentPosition(git) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      beforeMemory: (repo.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+      hasLegacyState: document.querySelector("#app-state") !== null,
     };
   });
-  expect(placement).toEqual({ afterState: true, beforeGit: true });
+  expect(placement).toEqual({ beforeMemory: true, hasLegacyState: false });
 
   const values = memorySummaryValues(page);
   await expect(values).toHaveCount(4);

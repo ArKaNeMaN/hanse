@@ -170,6 +170,8 @@ export interface AppImageProps {
   readonly pendingLock?: AppImagePendingLockView | null;
   readonly driftReasons?: readonly string[];
   readonly stages?: readonly AppImageStageView[];
+  readonly dockerfile?: string | null;
+  readonly dockerfileTruncated?: boolean;
 }
 
 export interface AppGitBranchProps {

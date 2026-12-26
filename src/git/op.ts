@@ -61,6 +61,7 @@ export async function runGitOperation(options: RunGitOperationOptions): Promise<
     case "switch":
       return { result: await service.switchBranch(resolved, options.request.branch ?? "") };
     case "commit":
+    case "commit-staged-untracked":
       return { result: await service.commitAll(resolved, options.request.message ?? "") };
   }
 }

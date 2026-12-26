@@ -581,7 +581,7 @@ async function runHanseAction(entry: CommandEntry, args: string): Promise<void> 
       return;
     case "diff":
       composerHandleInput("");
-      openNewTab(view.value === undefined ? "" : `${view.value.links.app}#changes-title`);
+      openNewTab(view.value === undefined ? "" : `${view.value.links.app}#panel-workspace`);
       return;
     case "compact":
       composerHandleInput("");
@@ -1297,7 +1297,7 @@ const processError = computed<ProcessError | null>(
 const processBusy = computed(() => processState.value === "starting");
 const processElapsed = computed(() => agentProcess.elapsed.value);
 const processHistoryHref = computed(() =>
-  view.value === undefined ? undefined : `${view.value.links.app}#process-history`,
+  view.value === undefined ? undefined : `${view.value.links.app}?tab=agent#b-activity-title`,
 );
 const stopped = computed(() => processState.value !== null && processState.value !== "running");
 

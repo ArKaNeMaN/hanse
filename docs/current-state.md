@@ -586,23 +586,18 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   anchors, override/disable/revert plus danger-zone delete, and the restart banner. Detail content
   and references render through `SafeMarkdown`. The application page reads boot props only for a matching app route and otherwise
   fetches `/api/ui/apps/:app?project=`, whose response also carries the live git read summary (boot
-  props load it as `git.summary.loaded=false`). It renders the application header and links, the
-  always-visible Runtime/Settings state strip, the full-width Memory card, and a default-collapsed
-  accordion of four group cards (Git, Image, SSH access, Danger zone) whose open state is persisted
-  per project+app key in `localStorage`. The Git group holds the Repository/Changes workbench with Remotes/Last commit in
-  its rail; the Image group holds build/rollback/check/logs and the full legacy state matrix; the
-  SSH group holds the app-scoped allowlist/grant/revoke/approve/reject/audit actions; the Danger
-  zone holds the exact-name delete dialog. The master variant renders the Memory card after the state
-  strip and before the master panel (it has no group accordion). Runtime, memory, and image are
-  polled at their own cadences (runtime 10 s, memory 60 s, image 3 s while building). Git status loads from
-  `/api/projects/:id/apps/:app/git/status` on entry, on demand, and
-  after an action only when the action response carries no status; fetch, update, push, commit-all,
-  and branch switch reuse the existing git JSON handlers, preserve the
-  clean/dirty/detached/conflicted/upstream/ahead/behind vocabulary, and map failures to the legacy
-  title/message copy. Image build/rollback/check/logs reuse `/api/apps/:app/*`; app SSH
-  allowlist/grant/revoke/approve/reject/audit reuse `/api/projects/:id/apps/:app/ssh*` and
-  `/api/apps/:app/ssh/*`; deletion reuses the existing `POST .../delete` contract with the exact app
-  key (or project name when retrying project deletion) and `return_to`. Application, chat, terminal,
+  props load it as `git.summary.loaded=false`). Normal pages render the compact header/links, the
+  runtime/settings/approval ribbon, and `Workspace`/`Agent`/`Access` tabs synced to `?tab=`
+  (Workspace = Repository summary + Memory; Agent = Stream activity + Agent runtime + Image;
+  Access = approvals + active grants + allowed hosts + bounded SSH audit); the master variant keeps
+  its state strip and master panel. The normal page uses the same clean/dirty/detached/conflicted/
+  upstream/ahead/behind git vocabulary and exposes `Update` (fetch plus fast-forward), `Commit`
+  (dialog; staged + untracked; unstaged preserved), and `Push` through the existing git JSON
+  handlers; image build/rollback/check/logs and details, app SSH allowlist/grant/revoke/approve/
+  reject/audit, and exact-name delete reuse their existing APIs. Runtime, memory, and image are
+  polled at their own cadences (runtime 10 s, memory 60 s, image 3 s while building). Git status
+  loads from `/api/projects/:id/apps/:app/git/status` on entry, on demand, and after an action only
+  when the action response carries no status; failures map to the legacy title/message copy.
   settings, skills, and session links remain plain anchors; project links are client-side, and the
   native new-project dialog is a shared Vue component used by the overview and projects pages.
 - Authenticated SPA documents load no `app.js`; the Vite entry and boot JSON are the only scripts.
@@ -637,12 +632,17 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
 ## Git workbench
 
 - The Application page (`/projects/:projectId/apps/:appKey`) is human-only, SPA-rendered by default,
-  and represented by `ui/pages/AppPage.vue`. The page header has `Open chat`, `Terminal`,
-  and a `More actions` disclosure (`Open IDE in this folder`, `Application settings`); a two-cell
-  state strip (`Runtime`, `Settings`) precedes the body, which is a default-collapsed accordion of
-  four group cards: Git, Image, SSH access, and Danger zone. Each app's open state is persisted per
-  project+app key in `localStorage`. A full-width **Memory** card sits between the state strip and
-  the accordion (and between the state strip and the master panel in the master variant). It shows a
+  and represented by `ui/pages/AppPage.vue`. Normal pages use a compact identity header (`Open
+  chat`, `Terminal`, `Settings`, and an overflow menu with `Skills`, `Open IDE`, and `Delete
+  application`; delete is also in the footer), a runtime/settings/approval ribbon with the Activity
+  attempt count and quick start/restart action, and `Workspace` / `Agent` / `Access` tabs synced to
+  the `?tab=` query (`workspace` default; invalid values fall back; selected tab is background-only).
+  Workspace contains the summary-only Repository card and Memory; Agent contains the non-terminal
+  Stream process activity, Agent runtime, and Image; Access contains pending approvals, active
+  grants, allowed hosts with quick add/remove and bounded scroll, and a bounded SSH audit (`Errors`
+  default, last 7 days, newest 5). The reserved master page keeps its specialized layout and master
+  panel and does not run normal-branch activity/SSH fetches. Memory sits in the Workspace second
+  column (one column below 1024px) and in the master layout below the state strip. It shows a
   four-cell summary (Current, Peak, Average, Limit), a hand-rolled SVG chart with a min-max band, a
   working-set average line, a dashed actual-container-limit line, current point, and OOM markers,
   plus a `6 h | 24 h | 72 h` range and an `Auto | 10 min | 30 min` bucket control. The selection is
@@ -652,16 +652,14 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   and OOM states are explicit; missing buckets are gaps, never zero. The card polls every 60 seconds,
   keeps the previous data during a refetch, and links to the Agent settings pane at
   `#setting-runtime-memory`; editing stays in Settings.
-  An open Git group keeps Repository/Changes in the main column
-  and Remotes/Last commit in its rail; Image, SSH access, and the exact-name delete card live in
-  their own groups. The page's only brass
-  action is `Commit all`. It is linked from the project application table, the chat context rail,
-  and the chat breadcrumb. The SPA application page renders the same read state from
-  `/api/ui/apps/:app?project=` and ports status refresh, fetch, update, push, commit-all, branch
-  switch, and the remotes card onto the existing git JSON handlers with no legacy island scripts.
-  Busy/disabled reasons, confirmation-free branch switching, commit-message validation, warnings,
-  toasts, and the legacy error mapping are preserved. Restart, git, image build/rollback/check/logs,
-  app SSH allowlist/grant/revoke/approve/reject/audit, and exact-name deletion are its mutations.
+  Repository shows branch/upstream/ahead/behind/status, `Update`, `Commit`, `Push`, group counts, and
+  the last commit; there is no file list, fetch button, branch switcher, or remotes card. `Commit`
+  opens a dialog and commits staged plus untracked files in one commit while leaving unstaged edits
+  untouched; old runner/app-image binaries fail closed with `runner_outdated`. Image `Details` opens
+  a bounded dialog with declared packages/lock data and the Dockerfile preview. Restart, git, image
+  build/rollback/check/logs/restart, app SSH allowlist/grant/revoke/approve/reject/audit, and
+  exact-name deletion are its mutations. The page is linked from the project application table, the
+  chat context rail, and the chat breadcrumb.
 - Runtime state uses one vocabulary from the runner: `starting`, `running`, `stopped`, `error`
   (legacy `failed` normalizes to `error`). The overview shows all four counts; the app, chat, and
   terminal surfaces use the same pill mapping. `POST /api/apps/:app/restart` calls
@@ -828,17 +826,14 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   after a remount; the local `startingAgent` flag is only an immediate double-click guard. A failed
   POST refetches the process view so the persisted error appears, and a legacy error row with no
   message shows the generic no-details text.
-- Application page: the Runtime strip shows the coarse state plus the phase and elapsed time for
-  `starting`/`stopping`. An `error` shows the sanitized message and time plus a **Process history**
-  disclosure at `#process-history`, which fetches
-  `/api/apps/:app/process?limit=50&project=<id>`, renders newest first, dedupes by event id, and
-  supports **Load older** until the cursor is null. The page keeps its 10 s runtime poll as the
-  fallback and subscribes to the process SSE while visible. When `process.lastEventId` increases and
-  history is already loaded, the 10 s poll refetches only the first `/process` page (`limit=50`) and
-  merges it into the loaded history by id (newest first), keeping the existing oldest-id cursor. It
-  skips the merge while an initial or older page is loading, so a history-only OOM row or other
-  transition appears without a reload and **Load older** still works. No extra SSE subscription is
-  used for history-only rows.
+- Application page: the ribbon shows runtime state, uptime, derived last transition, settings
+  restart notice, and the quick start/restart action. The Agent tab's Stream activity groups
+  non-terminal process events by attempt (launch node pinned at the bottom, setup steps behind a
+  disclosure, live running as a special state, terminal outcomes represented by the block header
+  rather than repeated event rows), loads older pages five attempts at a time (up to five pages/500
+  events), and merges live transitions by id without duplicates. The page keeps its 10 s runtime
+  poll and subscribes to the existing process SSE while visible; process history is capped at 1,000
+  events per app and 30 days.
 - Overview: the watch strip and the **Agent processes** block are removed from `/`; the header shows
   the coarse runtime counts and the application page owns process detail. Recent chats are a bounded
   server-side aggregation (running apps only, 10 rows, 30 s cache) with rail-style status/waiting and
@@ -2389,8 +2384,10 @@ suite (3,906 executed + 4 skipped; two load-timeout tests passed isolated), and 
   sweep, and a `noexec` temp root cannot run the SSH wrapper/askpass.
 - The git workbench requires the application directory to be its own repository root; applications
   inside a larger repository show a "Not a repository root" state.
-- "Commit all" stages and commits untracked files (ignored files stay out); there is no per-file
-  staging, diff viewer, or conflict-resolution UI.
+- The Repository card's `Commit` dialog commits staged and untracked files (ignored files stay out)
+  and leaves unstaged changes untouched; old runner/app images without the new commit operation
+  fail closed with `runner_outdated` and must be rebuilt/updated. There is no per-file staging, diff
+  viewer, branch switch, or conflict-resolution UI on the page.
 - Git actions require the app container to be running; a stopped app has no mounted git workbench.
 - Git fetch/push credentials are per-application, encrypted in `setting_secrets`, and materialized
   into the app HOME before start. The **agent can read its own credentials** (accepted Variant A);

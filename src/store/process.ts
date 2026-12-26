@@ -261,6 +261,14 @@ export function readProcessSnapshot(
   };
 }
 
+/** Number of distinct recorded process attempts for one application. */
+export function readProcessAttemptCount(db: SqliteDatabase, appId: string): number {
+  const row = db
+    .prepare("SELECT COUNT(DISTINCT attempt_id) AS count FROM agent_run_events WHERE app_id = ?")
+    .get(appId) as { count: number } | undefined;
+  return row?.count ?? 0;
+}
+
 /** Newest-first event history for one application. */
 export function readProcessEvents(
   db: SqliteDatabase,

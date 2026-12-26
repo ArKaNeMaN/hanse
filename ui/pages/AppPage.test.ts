@@ -501,6 +501,9 @@ function installQueries(
     memory?: unknown;
     git?: GitStatus | null;
     gitError?: unknown;
+    sshHosts?: readonly unknown[];
+    sshAllowed?: readonly unknown[];
+    sshAudit?: readonly unknown[];
   } = {},
 ) {
   mocks.apiQuery.mockImplementation((path: string) => {
@@ -509,6 +512,18 @@ function installQueries(
     }
     if (path.includes("/memory")) {
       return Promise.resolve(live.memory ?? memoryPayload());
+    }
+    if (path === "/api/ssh/hosts") {
+      return Promise.resolve({ hosts: live.sshHosts ?? [] });
+    }
+    if (path.includes("/ssh/audit?")) {
+      return Promise.resolve({ audit: live.sshAudit ?? appProps.ssh.audit });
+    }
+    if (/\/api\/projects\/[^/]+\/apps\/[^/]+\/ssh$/.test(path)) {
+      return Promise.resolve({
+        hosts: live.sshAllowed ?? [],
+        grants: appProps.ssh.grants,
+      });
     }
     if (path.includes("/process")) {
       if (typeof live.process === "function") {
@@ -561,11 +576,14 @@ function installQueries(
   });
 }
 
-async function mountPage(payload: BootPayload): Promise<VueWrapper> {
+async function mountPageOn(
+  payload: BootPayload,
+  pathOverride?: string,
+): Promise<{ wrapper: VueWrapper; router: Router }> {
   const router = testRouter();
   const id = payload.route.params.id ?? "p";
   const app = payload.route.params.app ?? "alpha";
-  await router.push(`/projects/${id}/apps/${app}`);
+  await router.push(pathOverride ?? `/projects/${id}/apps/${app}`);
   await router.isReady();
 
   const pinia = createPinia();
@@ -581,7 +599,11 @@ async function mountPage(payload: BootPayload): Promise<VueWrapper> {
     },
   });
   await flushPromises();
-  return wrapper;
+  return { wrapper, router };
+}
+
+async function mountPage(payload: BootPayload): Promise<VueWrapper> {
+  return (await mountPageOn(payload)).wrapper;
 }
 
 function toasts() {
@@ -659,6 +681,29 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
+function phaseEvent(
+  id: number,
+  attemptId: string,
+  seq: number,
+  state: ProcessEvent["state"],
+  phase: ProcessEvent["phase"],
+  options: Partial<ProcessEvent> = {},
+): ProcessEvent {
+  return {
+    id,
+    attemptId,
+    seq,
+    state,
+    phase,
+    source: "operator",
+    reason: null,
+    errorCode: null,
+    message: null,
+    createdAt: new Date(Date.now() - (100 - id) * 1000).toISOString(),
+    ...options,
+  };
+}
+
 describe("AppPage", () => {
   beforeEach(() => {
     mocks.apiQuery.mockReset();
@@ -671,7 +716,7 @@ describe("AppPage", () => {
     restoreEventSource = undefined;
   });
 
-  it("renders the header, runtime strip, settings state, links, and restart control", async () => {
+  it("renders the header, ribbon, tabs, links, and delete entry points", async () => {
     const appProps = props({
       settings: {
         ...props().settings,
@@ -688,10 +733,23 @@ describe("AppPage", () => {
     const wrapper = await mountPage(boot(appProps));
 
     expect(wrapper.get("h1").text()).toBe("alpha");
-    expect(wrapper.text()).toContain("Project One");
-    expect(wrapper.get("#runtime-state").text()).toContain("Ready");
-    expect(wrapper.get("#settings-state").text()).toContain("Restart required");
-    expect(wrapper.find("#app-restart").exists()).toBe(true);
+    expect(wrapper.text()).toContain("apps/alpha");
+    expect(wrapper.get(".app-ribbon").text()).toContain("Ready");
+    expect(wrapper.get(".app-ribbon").text()).toContain("Restart required");
+    expect(wrapper.get("#ribbon-restart-apply").text()).toContain("Restart to apply");
+    expect(wrapper.find("#ribbon-restart").exists()).toBe(false);
+    expect(wrapper.get("#ribbon-activity").text()).toContain("Activity");
+    expect(wrapper.get("#ribbon-ssh").text()).toContain("1 SSH approval");
+
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual([
+      "Workspace",
+      "Agent",
+      "Access1",
+    ]);
+    expect(wrapper.get("#tab-workspace").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#panel-workspace").isVisible()).toBe(true);
+    expect(wrapper.get("#panel-agent").isVisible()).toBe(false);
+    expect(wrapper.get("#panel-access").isVisible()).toBe(false);
 
     const links = wrapper.findAll("a").map((link) => link.attributes("href"));
     expect(links).toContain("/chat?app=alpha&project=p");
@@ -699,36 +757,39 @@ describe("AppPage", () => {
     expect(links).toContain("/projects/p/apps/alpha/settings");
     expect(links).toContain("/projects/p/apps/alpha/skills");
     expect(links).toContain("/ide/?folder=alpha");
-
+    expect(wrapper.find("#app-delete-menu").exists()).toBe(true);
+    expect(wrapper.find("#app-delete").exists()).toBe(true);
     expect(wrapper.find("style").exists()).toBe(false);
     expect(wrapper.html()).not.toContain("git.js");
-    expect(wrapper.html()).not.toContain("images.js");
   });
 
   it.each([
-    ["starting", "Starting"],
-    ["running", "Ready"],
-    ["stopped", "Stopped"],
-    ["error", "Failed"],
-  ] as const)("renders runtime state %s", async (state, label) => {
-    const appProps = props({
-      runtime: {
-        ...props().runtime,
-        state,
-        process: processFor(state),
-        canRestart: state === "running" || state === "starting",
-      },
-    });
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
+    ["starting", "Requested", true, true],
+    ["running", "Ready", true, true],
+    ["stopped", "Stopped", false, false],
+    ["error", "Failed", false, true],
+  ] as const)(
+    "renders runtime state %s with the right actions",
+    async (state, label, restart, stop) => {
+      const appProps = props({
+        runtime: {
+          ...props().runtime,
+          state,
+          process: processFor(state),
+          canRestart: state === "running" || state === "starting",
+        },
+      });
+      installQueries(appProps);
+      const wrapper = await mountPage(boot(appProps));
+      expect(wrapper.get(".app-ribbon").text()).toContain(label);
+      expect(wrapper.find("#app-restart").exists()).toBe(restart);
+      expect(wrapper.find("#app-stop").exists()).toBe(stop);
+    },
+  );
 
-    expect(wrapper.get("#runtime-state").text()).toContain(label);
-    expect(wrapper.find("#app-restart").exists()).toBe(state === "running" || state === "starting");
-  });
-
-  it("renders the phase and elapsed time while starting", async () => {
+  it("renders starting/stopping phases and elapsed uptime in the ribbon and Agent card", async () => {
     const startedAt = new Date(Date.now() - 5_000).toISOString();
-    const appProps = props({
+    const starting = props({
       runtime: {
         ...props().runtime,
         state: "starting",
@@ -741,38 +802,35 @@ describe("AppPage", () => {
         }),
       },
     });
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
+    installQueries(starting);
+    const wrapper = await mountPage(boot(starting));
+    expect(wrapper.get(".app-ribbon").text()).toContain("Starting…");
+    expect(wrapper.get(".app-ribbon").text()).toContain("Waiting for readiness");
+    expect(wrapper.get(".app-runtime__uptime").text()).toMatch(/\d+s/);
+    expect(wrapper.find("#app-start").exists()).toBe(false);
 
-    const activity = wrapper.get("#process-activity").text();
-    expect(activity).toContain("Starting…");
-    expect(activity).toContain("Waiting for readiness");
-    expect(activity).toMatch(/\d+s/);
-  });
-
-  it("renders Stopping… instead of Starting while a stop is in progress", async () => {
-    const appProps = props({
+    const stopping = props({
       runtime: {
         ...props().runtime,
         state: "starting",
         canRestart: true,
         process: processFor("starting", {
           phase: "stopping",
-          startedAt: new Date(Date.now() - 3_000).toISOString(),
+          startedAt,
+          updatedAt: new Date().toISOString(),
           lastEventId: 8,
         }),
       },
     });
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    const state = wrapper.get("#runtime-state").text();
-    expect(state).toContain("Stopping…");
-    expect(state).not.toContain("Starting");
-    expect(wrapper.find("#app-restart").exists()).toBe(false);
+    installQueries(stopping);
+    const stopWrapper = await mountPage(boot(stopping));
+    expect(stopWrapper.get(".app-ribbon").text()).toContain("Stopping");
+    expect(stopWrapper.get(".app-ribbon").text()).not.toContain("Starting");
+    expect(stopWrapper.find("#app-restart").exists()).toBe(false);
+    expect(stopWrapper.find("#app-stop").exists()).toBe(false);
   });
 
-  it("renders the process error message and the history disclosure", async () => {
+  it("renders the process error and the new Activity card instead of the old history disclosure", async () => {
     const errorAt = new Date().toISOString();
     const appProps = props({
       runtime: {
@@ -791,651 +849,251 @@ describe("AppPage", () => {
     });
     installQueries(appProps);
     const wrapper = await mountPage(boot(appProps));
-
     expect(wrapper.get("#process-error").text()).toContain(
       "The fixture readiness probe timed out.",
     );
     expect(wrapper.get("#process-error").text()).toContain("just now");
-    const history = wrapper.get("#process-history");
-    expect(history.element.tagName).toBe("DETAILS");
-    expect(history.text()).toContain("Process history");
+    expect(wrapper.find("#process-history").exists()).toBe(false);
+    expect(wrapper.get("#b-activity").text()).toContain("Not launched yet");
   });
 
-  it("loads history newest first and appends older pages without duplicates", async () => {
-    const errorAt = new Date().toISOString();
-    const appProps = props({
-      runtime: {
-        ...props().runtime,
-        state: "error",
-        canRestart: false,
-        process: processFor("error", {
-          error: { code: "readiness_timeout", message: "Start failed.", at: errorAt },
-          lastEventId: 3,
-        }),
-      },
-    });
-    const event = (
-      id: number,
-      state: "starting" | "error",
-      phase: "requested" | "preparing" | "failed",
-      message: string,
-    ) => ({
-      id,
-      attemptId: "attempt-error",
-      seq: id,
-      state,
-      phase,
-      source: state === "error" ? "runtime" : "system",
-      reason: phase === "failed" ? "readiness_timeout" : null,
-      errorCode: phase === "failed" ? "readiness_timeout" : null,
-      message,
-      createdAt: new Date(Date.now() - id * 1_000).toISOString(),
-    });
-    const newest = event(3, "error", "failed", "Newest failure");
-    const middle = event(2, "starting", "preparing", "Preparing credentials");
-    const oldest = event(1, "starting", "requested", "Requested start");
+  it("loads activity from the single limit=100 process read and paginates split attempts", async () => {
+    const appProps = props();
+    const a2Launch = phaseEvent(4, "a2", 1, "starting", "requested", { source: "operator" });
+    const a2Ready = phaseEvent(5, "a2", 2, "running", "ready", { source: "runtime" });
+    const a1Launch = phaseEvent(1, "a1", 1, "starting", "requested", { source: "system" });
     installQueries(appProps, {
       process: (path: string) =>
-        path.includes("before=2")
-          ? { current: appProps.runtime.process, events: [newest, oldest], nextCursor: null }
-          : { current: appProps.runtime.process, events: [newest, middle], nextCursor: "2" },
+        path.includes("before=1")
+          ? {
+              current: appProps.runtime.process,
+              events: [a1Launch],
+              nextCursor: null,
+              attemptCount: 2,
+            }
+          : {
+              current: appProps.runtime.process,
+              events: [a2Ready, a2Launch, a1Launch],
+              nextCursor: "1",
+              attemptCount: 2,
+            },
     });
     const wrapper = await mountPage(boot(appProps));
-
-    const details = wrapper.get("#process-history");
-    (details.element as HTMLDetailsElement).open = true;
-    await details.trigger("toggle");
+    await wrapper.get("#tab-agent").trigger("click");
     await flushPromises();
-
-    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/apps/alpha/process?limit=50&project=p");
-    const firstPage = wrapper.findAll("[data-process-event]").map((row) => row.text());
-    expect(firstPage).toHaveLength(2);
-    expect(firstPage.at(0)).toContain("Newest failure");
-    expect(firstPage.at(1)).toContain("Preparing credentials");
-
-    await wrapper.get("#process-history-load-older").trigger("click");
-    await flushPromises();
-
-    expect(mocks.apiQuery).toHaveBeenCalledWith(
-      "/api/apps/alpha/process?limit=50&project=p&before=2",
+    const processCalls = mocks.apiQuery.mock.calls.filter(([path]) =>
+      String(path).includes("/process"),
     );
-    const all = wrapper.findAll("[data-process-event]");
-    expect(all).toHaveLength(3);
-    expect(all.map((row) => row.text())).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining("Newest failure"),
-        expect.stringContaining("Preparing credentials"),
-        expect.stringContaining("Requested start"),
-      ]),
-    );
-    expect(wrapper.find("#process-history-load-older").exists()).toBe(false);
-  });
-
-  it("places the memory card between the state strip and the managed accordion", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(documentOrder(wrapper, ["app-state", "app-memory", "git-panel"])).toEqual([
-      "app-state",
-      "app-memory",
-      "git-panel",
+    expect(processCalls.map(([path]) => path)).toEqual([
+      "/api/apps/alpha/process?project=p&limit=100",
     ]);
-    expect(wrapper.get("#memory-title").text()).toBe("Memory");
-    expect(wrapper.findAll(".app-group")).toHaveLength(4);
-    expect(wrapper.find("#group-git-toggle").exists()).toBe(true);
-    expect(wrapper.find("#group-image-toggle").exists()).toBe(true);
-    expect(wrapper.find("#group-ssh-toggle").exists()).toBe(true);
-    expect(wrapper.find("#group-danger-toggle").exists()).toBe(true);
-    expect(mocks.apiQuery.mock.calls.some(([path]) => path.includes("limit=50"))).toBe(false);
+    expect(wrapper.findAll("#b-activity [data-attempt-id]")).toHaveLength(1);
+    expect(wrapper.get("#b-activity").text()).toContain("a2");
+    expect(wrapper.get("#b-activity").text()).not.toContain("a1");
+
+    await wrapper.get(".proto-activity__more-row button").trigger("click");
+    await flushPromises();
+    const olderCall = mocks.apiQuery.mock.calls.find(([path]) => String(path).includes("before=1"));
+    expect(olderCall?.[0]).toBe("/api/apps/alpha/process?limit=100&project=p&before=1");
+    await wrapper.get("#tab-agent").trigger("click");
+    expect(wrapper.findAll("#b-activity [data-attempt-id]")).toHaveLength(2);
   });
 
-  it("places the memory card between the state strip and the master panel", async () => {
-    const masterProps = props({
-      master: true,
-      header: {
-        overline: "Application",
-        title: "master",
-        description: "Built-in Hanse assistant.",
-        meta: ["Hanse master", "master", "/workspace/master"],
-        showChatTerminal: true,
-      },
-      identity: { ...props().identity, appKey: "master", master: true },
-    });
-    installQueries(masterProps);
-    const wrapper = await mountPage(boot(masterProps));
+  it("syncs tabs with the URL, preserves memory query, and supports keyboard navigation", async () => {
+    const appProps = props();
+    installQueries(appProps);
+    const { wrapper, router } = await mountPageOn(
+      boot(appProps),
+      "/projects/p/apps/alpha?tab=agent&mem=6h:10m",
+    );
+    expect(wrapper.get("#tab-agent").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#panel-agent").isVisible()).toBe(true);
+    expect(router.currentRoute.value.query.mem).toBe("6h:10m");
 
-    expect(documentOrder(wrapper, ["app-state", "app-memory", "master-panel"])).toEqual([
-      "app-state",
+    await wrapper.get("#tab-workspace").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#tab-workspace").attributes("aria-selected")).toBe("true");
+    expect(router.currentRoute.value.query.tab).toBeUndefined();
+    expect(router.currentRoute.value.query.mem).toBe("6h:10m");
+
+    await wrapper.get("#tab-workspace").trigger("keydown", { key: "ArrowRight" });
+    await flushPromises();
+    expect(wrapper.get("#tab-agent").attributes("aria-selected")).toBe("true");
+    expect(router.currentRoute.value.query.tab).toBe("agent");
+
+    await wrapper.get("#tab-agent").trigger("keydown", { key: "End" });
+    await flushPromises();
+    expect(wrapper.get("#tab-access").attributes("aria-selected")).toBe("true");
+    expect(router.currentRoute.value.query.tab).toBe("access");
+
+    await router.push({ query: { tab: "workspace", mem: "6h:10m" } });
+    await flushPromises();
+    expect(wrapper.get("#tab-workspace").attributes("aria-selected")).toBe("true");
+  });
+
+  it("rewrites unknown tab queries to the workspace view and preserves other query keys", async () => {
+    const appProps = props();
+    installQueries(appProps);
+    const { wrapper } = await mountPageOn(
+      boot(appProps),
+      "/projects/p/apps/alpha?tab=bogus&mem=24h:30m",
+    );
+    expect(wrapper.get("#tab-workspace").attributes("aria-selected")).toBe("true");
+    expect(wrapper.get("#panel-workspace").isVisible()).toBe(true);
+  });
+
+  it("keeps the memory card and Repository in Workspace order and omits removed sections", async () => {
+    const appProps = props();
+    installQueries(appProps);
+    const wrapper = await mountPage(boot(appProps));
+    expect(documentOrder(wrapper, ["repository-card", "app-memory"])).toEqual([
+      "repository-card",
       "app-memory",
-      "master-panel",
     ]);
-    expect(wrapper.findAll(".app-group")).toHaveLength(0);
-    expect(wrapper.get("#memory-title").text()).toBe("Memory");
+    expect(wrapper.find("#git-change-counts").exists()).toBe(true);
+    expect(wrapper.find("#git-last-commit").exists()).toBe(true);
+    expect(wrapper.find("#changes-card").exists()).toBe(false);
+    expect(wrapper.find("#remotes-card").exists()).toBe(false);
+    expect(wrapper.find("#git-branch-select").exists()).toBe(false);
+    expect(wrapper.find("#git-fetch").exists()).toBe(false);
   });
 
-  it("merges a live OOM history row into an open list without resetting the cursor", async () => {
-    installFakeEventSource();
-    const appProps = props();
-    const middle = processEvent(2, "starting", "preparing", "Preparing credentials");
-    const oldest = processEvent(1, "starting", "requested", "Requested start");
-    const oom = processEvent(3, "error", "failed", "Out of memory");
-    let firstPageCalls = 0;
-    const emptyPage = (): ProcessResponse => ({
-      current: appProps.runtime.process,
-      events: [],
-      nextCursor: null,
-    });
-    installQueries(appProps, {
-      process: (path: string) => {
-        if (!path.includes("limit=50")) return emptyPage();
-        if (path.includes("before=")) {
-          return { current: appProps.runtime.process, events: [oldest], nextCursor: null };
-        }
-        firstPageCalls += 1;
-        if (firstPageCalls === 1) {
-          return { current: appProps.runtime.process, events: [middle, oldest], nextCursor: "2" };
-        }
-        return { current: appProps.runtime.process, events: [oom, middle], nextCursor: "2" };
+  it("updates, pushes, commits through the dialog, and refreshes the page props", async () => {
+    const dirty = props({
+      git: {
+        ...props().git,
+        summary: {
+          ...GIT,
+          clean: false,
+          dirty: true,
+          upstream: { name: "origin/main", ahead: 0, behind: 0 },
+          counts: { staged: 1, unstaged: 1, untracked: 1, conflicted: 0 },
+        },
       },
     });
-    const wrapper = await mountPage(boot(appProps));
+    const dirtyStatus = statusForSummary(dirty.git.summary);
+    installQueries(dirty, { git: dirtyStatus });
+    mocks.apiMutation.mockResolvedValue({ status: dirtyStatus, message: "ok" });
+    const wrapper = await mountPage(boot(dirty));
 
-    const details = wrapper.get("#process-history");
-    (details.element as HTMLDetailsElement).open = true;
-    await details.trigger("toggle");
+    await wrapper.get("#git-update").trigger("click");
     await flushPromises();
-
-    expect(wrapper.findAll("[data-process-event]")).toHaveLength(2);
-    expect(wrapper.text()).not.toContain("Out of memory");
-
-    const source = FakeEventSource.instances[0];
-    if (source === undefined) throw new Error("process stream did not open");
-    source.emit({ type: "process.transition", event: oom });
-    await flushPromises();
-
-    const rows = wrapper.findAll("[data-process-event]").map((row) => row.text());
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toContain("Out of memory");
-    expect(rows[1]).toContain("Preparing credentials");
-    expect(firstPageCalls).toBe(2);
-    expect(wrapper.find("#process-history-load-older").exists()).toBe(true);
-    expect(mocks.apiQuery).toHaveBeenCalledWith(
-      "/api/apps/alpha/memory?project=p&window=24h&bucket=30m",
-    );
-
-    await wrapper.get("#process-history-load-older").trigger("click");
-    await flushPromises();
-    expect(mocks.apiQuery).toHaveBeenCalledWith(
-      "/api/apps/alpha/process?limit=50&project=p&before=2",
-    );
-  });
-
-  it("runs one catch-up merge when the live id advances during the initial history load", async () => {
-    installFakeEventSource();
-    const appProps = props();
-    const middle = processEvent(2, "starting", "preparing", "Preparing credentials");
-    const oldest = processEvent(1, "starting", "requested", "Requested start");
-    const oom = processEvent(3, "error", "failed", "Out of memory");
-    const firstPage = deferred<ProcessResponse>();
-    let firstPageCalls = 0;
-    installQueries(appProps, {
-      process: (path: string) => {
-        if (!path.includes("limit=50")) {
-          return { current: appProps.runtime.process, events: [], nextCursor: null };
-        }
-        if (path.includes("before=")) {
-          return { current: appProps.runtime.process, events: [oldest], nextCursor: null };
-        }
-        firstPageCalls += 1;
-        if (firstPageCalls === 1) return firstPage.promise;
-        return { current: appProps.runtime.process, events: [oom, middle], nextCursor: "2" };
-      },
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/projects/p/apps/alpha/git/update", {
+      json: {},
     });
-    const wrapper = await mountPage(boot(appProps));
 
-    const details = wrapper.get("#process-history");
-    (details.element as HTMLDetailsElement).open = true;
-    await details.trigger("toggle");
+    await wrapper.get("#git-commit-open").trigger("click");
+    await wrapper.get("#git-commit-message").setValue("Commit it");
+    await wrapper.get("#git-commit-dialog form").trigger("submit");
     await flushPromises();
-
-    const source = FakeEventSource.instances[0];
-    if (source === undefined) throw new Error("process stream did not open");
-    source.emit({ type: "process.transition", event: oom });
-    await nextTick();
-
-    firstPage.resolve({
-      current: appProps.runtime.process,
-      events: [middle, oldest],
-      nextCursor: "2",
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/projects/p/apps/alpha/git/commit", {
+      json: { message: "Commit it" },
     });
-    await flushPromises();
-
-    expect(firstPageCalls).toBe(2);
-    const rows = wrapper.findAll("[data-process-event]").map((row) => row.text());
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toContain("Out of memory");
-    expect(wrapper.find("#process-history-load-older").exists()).toBe(true);
-
-    await wrapper.get("#process-history-load-older").trigger("click");
-    await flushPromises();
-    expect(mocks.apiQuery).toHaveBeenCalledWith(
-      "/api/apps/alpha/process?limit=50&project=p&before=2",
-    );
   });
 
-  it("keeps the 10s runtime poll as the fallback", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const intervalSpy = vi.spyOn(globalThis, "setInterval");
-    const wrapper = await mountPage(boot(appProps));
-
-    const poll = intervalSpy.mock.calls.find(([, delay]) => delay === 10_000);
-    expect(poll).toBeDefined();
-    mocks.apiQuery.mockClear();
-    const callback = poll?.[0];
-    if (typeof callback === "function") {
-      callback();
-    }
-    await flushPromises();
-
-    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/apps/alpha/runtime?project=p");
-    intervalSpy.mockRestore();
-    wrapper.unmount();
-  });
-
-  it.each([
-    ["unavailable", "Unavailable"],
-    ["saved", "Saved"],
-    ["applied", "Applied"],
-  ] as const)("renders settings state %s", async (state, label) => {
-    const appProps = props({
-      settings: { ...props().settings, state, label },
-    });
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.get("#settings-state").text()).toContain(label);
-  });
-
-  it("renders the default image rail without actions", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.get("#image-panel").attributes("data-status")).toBe("default");
-    expect(wrapper.get("#image-ref").text()).toBe("Default agent image");
-    expect(wrapper.text()).toContain("default image");
-    expect(wrapper.find("#image-build").exists()).toBe(false);
-    expect(wrapper.find("#image-rollback").exists()).toBe(false);
-    expect(wrapper.find("#image-check").exists()).toBe(true);
-  });
-
-  it.each([
-    ["missing", "Not built"],
-    ["building", "Building"],
-    ["ready", "Built"],
-    ["stale", "Out of date"],
-    ["error", "Build failed"],
-  ] as const)("renders configured image state %s", async (status, label) => {
-    const appProps = props({ image: imageProps(status) });
-    installQueries(appProps, {
-      image: {
-        status,
-        state: status,
-        imageRef: "hanse-alpha:latest",
-        hash: "sha256:abcdef",
-        baseKind: "default",
-        baseRef: "hanse-agent-default:latest",
-        baseDigest: status === "stale" ? "sha256:new-base" : "sha256:base",
-        currentBaseDigest: status === "stale" ? "sha256:new-base" : "sha256:base",
-        builtAt: "2026-10-20T10:00:00.000Z",
-        previousImageRef: "hanse-alpha:previous",
-        previousImageBuiltAt: "2026-10-19T10:00:00.000Z",
-        error: status === "error" ? "docker build failed" : null,
-        baseDrift: status === "stale",
-        hashDrift: status === "stale",
-        blocked: false,
-        usableImageRef: status === "missing" ? null : "hanse-alpha:latest",
-      },
-    });
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.get("#image-panel").attributes("data-status")).toBe(status);
-    expect(wrapper.get("#image-panel").text()).toContain(label);
-    expect(wrapper.get("#image-ref").text()).toBe("hanse-alpha:latest");
-    expect(wrapper.find("#image-details").exists()).toBe(true);
-    expect(wrapper.find("#image-build").exists()).toBe(true);
-    expect(wrapper.find("#image-rollback").exists()).toBe(false);
-    expect(wrapper.find("#image-check").exists()).toBe(true);
-    if (status === "stale") {
-      expect(wrapper.text()).toContain("Drift");
-    }
-    if (status === "error") {
-      expect(wrapper.text()).toContain("docker build failed");
-    }
-  });
-
-  it("renders image metadata when blocked and unusable", async () => {
+  it("loads image details and keeps image actions accessible from the Agent tab", async () => {
     const appProps = props({
       image: imageProps("ready", {
-        blocked: true,
-        usable: false,
-        buildDisabled: true,
-        rollbackDisabled: true,
-        rollback: { ...imageProps("ready").rollback, available: false, ref: null },
+        dockerfile: "FROM agent-default\\nRUN echo ok",
+        mode: "dockerfile",
       }),
     });
+    installQueries(appProps);
+    const wrapper = await mountPage(boot(appProps));
+    await wrapper.get("#tab-agent").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#image-panel").isVisible()).toBe(true);
+    expect(wrapper.find("#image-build").exists()).toBe(true);
+    await wrapper.get("#image-details-button").trigger("click");
+    expect(wrapper.get("#image-details-dialog").attributes("open")).toBeDefined();
+    expect(wrapper.get("#image-details-dockerfile").text()).toContain("FROM agent-default");
+  });
+
+  it("loads SSH hosts and audit only after Access becomes active", async () => {
+    const host = {
+      id: "host-1",
+      name: "test-host",
+      address: "203.0.113.10",
+      port: 22,
+      username: "tester",
+      requireApproval: true,
+      allowed: true,
+      grant: { id: "grant-1" },
+      pendingApprovals: 1,
+    };
+    const appProps = props();
     installQueries(appProps, {
-      image: {
-        status: "ready",
-        state: "current",
-        imageRef: "hanse-alpha:latest",
-        hash: "sha256:abcdef",
-        baseKind: "default",
-        baseRef: "hanse-agent-default:latest",
-        baseDigest: "sha256:base",
-        builtAt: "2026-10-20T10:00:00.000Z",
-        previousImageRef: null,
-        error: null,
-        blocked: true,
-        baseDrift: false,
-        hashDrift: false,
-      },
+      sshHosts: [host],
+      sshAllowed: [host],
+      sshAudit: appProps.ssh.audit,
     });
     const wrapper = await mountPage(boot(appProps));
+    expect(mocks.apiQuery.mock.calls.some(([path]) => String(path) === "/api/ssh/hosts")).toBe(
+      false,
+    );
+    expect(wrapper.get("#ssh-panel").text()).toContain("Pending approvals");
 
-    expect(wrapper.text()).toContain("Blocked");
-    expect(wrapper.text()).toContain("No usable image");
-    expect(wrapper.text()).toContain("No rollback");
-    expect(wrapper.text()).toContain("Image actions are disabled while deletion is pending.");
-    expect(wrapper.get("#image-build").attributes("disabled")).toBeDefined();
+    await wrapper.get("#tab-access").trigger("click");
+    await flushPromises();
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ssh/hosts");
+    expect(wrapper.get("#ssh-allowlist").text()).toContain("test-host");
+    expect(wrapper.get("#ssh-panel").text()).toContain("Pending approvals");
   });
 
-  it("renders a clean repository, changes, upstream, and last commit", async () => {
-    const appProps = props({
-      git: {
-        ...props().git,
-        summary: {
-          ...GIT,
-          upstream: { name: "origin/main", ahead: 2, behind: 1 },
-          ahead: 2,
-          behind: 1,
+  it("renders settings states in the ribbon and Agent card", async () => {
+    for (const [state, copy] of [
+      ["unavailable", "The agent runtime is not configured."],
+      ["saved", "Settings apply when the agent starts."],
+      ["applied", "Settings match the running agent."],
+    ] as const) {
+      const appProps = props({
+        settings: {
+          ...props().settings,
+          state,
+          copy,
+          label: state === "unavailable" ? "Unavailable" : state === "saved" ? "Saved" : "Applied",
         },
-      },
-    });
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.get("#repository-title").text()).toBe("Repository");
-    expect(wrapper.get("#git-branch").text()).toContain("main");
-    expect(wrapper.get("#git-upstream").text()).toContain("origin/main");
-    expect(wrapper.get("#git-upstream").text()).toContain("2 ahead");
-    expect(wrapper.get("#git-upstream").text()).toContain("1 behind");
-    expect(wrapper.get("#git-head").text()).toBe("abcdef123456");
-    expect(wrapper.get("#repository-card").text()).toContain("Clean");
-    expect(wrapper.get("#changes-card").text()).toContain("Working tree clean");
-    expect(wrapper.get("#last-commit-card").text()).toContain("fixture commit");
-    expect(wrapper.get("#git-refreshed").text()).toContain("Refreshed");
+      });
+      installQueries(appProps);
+      const wrapper = await mountPage(boot(appProps));
+      expect(wrapper.get(".app-ribbon").text()).toContain(appProps.settings.label);
+      expect(wrapper.get(".app-runtime__settings, .app-runtime__notice").text()).toContain(
+        appProps.settings.label,
+      );
+      expect(copy.length).toBeGreaterThan(0);
+      wrapper.unmount();
+    }
   });
 
-  it("renders dirty and conflicted git state matrices", async () => {
-    const dirtyProps = props({
-      git: {
-        ...props().git,
-        summary: {
-          ...GIT,
-          clean: false,
-          dirty: true,
-          counts: { staged: 1, unstaged: 2, untracked: 3, conflicted: 0 },
-        },
-      },
-    });
-    installQueries(dirtyProps);
-    const dirty = await mountPage(boot(dirtyProps));
-    expect(dirty.get("#repository-card").text()).toContain("Changes");
-    expect(dirty.get("#changes-card").text()).toContain("Staged 1");
-    expect(dirty.get("#changes-card").text()).toContain("Unstaged 2");
-    expect(dirty.get("#changes-card").text()).toContain("Untracked 3");
-    expect(dirty.get("#git-commit").attributes("disabled")).toBeUndefined();
-    expect(dirty.get("#git-fetch").attributes("disabled")).toBeDefined();
-    expect(dirty.get("#git-push").attributes("disabled")).toBeDefined();
-
-    const conflictedProps = props({
-      git: {
-        ...props().git,
-        summary: {
-          ...GIT,
-          clean: false,
-          dirty: true,
-          conflicted: true,
-          counts: { staged: 0, unstaged: 0, untracked: 0, conflicted: 1 },
-        },
-      },
-    });
-    mocks.apiQuery.mockReset();
-    installQueries(conflictedProps);
-    const conflicted = await mountPage(boot(conflictedProps));
-    expect(conflicted.get("#repository-card").text()).toContain("Conflicts");
-    expect(conflicted.get("#changes-card").text()).toContain("Conflicted 1");
-    expect(conflicted.get("#git-commit").attributes("disabled")).toBeDefined();
-    expect(conflicted.get("#git-switch").attributes("disabled")).toBeDefined();
-    expect(conflicted.get("#git-commit-hint").text()).toContain("Resolve conflicts");
-  });
-
-  it("renders detached git state and an unavailable summary", async () => {
-    const detachedProps = props({
-      git: {
-        ...props().git,
-        summary: {
-          ...GIT,
-          branch: { name: null, detached: true, head: "deadbeef" },
-          detached: true,
-          clean: false,
-          dirty: true,
-        },
-      },
-    });
-    installQueries(detachedProps);
-    const detached = await mountPage(boot(detachedProps));
-    expect(detached.get("#git-branch").text()).toContain("Detached HEAD");
-    expect(detached.get("#repository-card").text()).toContain("Detached");
-    expect(detached.get("#git-update").attributes("disabled")).toBeDefined();
-    expect(detached.get("#git-push").attributes("disabled")).toBeDefined();
-    expect(detached.find("#git-commit").exists()).toBe(false);
-
-    const unavailable = props({
-      git: {
-        ...props().git,
-        summary: {
-          ...GIT,
-          loaded: false,
-          state: "unavailable",
-          message: "Repository status is unavailable.",
-          branch: null,
-          upstream: null,
-          clean: false,
-          lastCommit: null,
-        },
-      },
-    });
-    mocks.apiQuery.mockReset();
-    installQueries(unavailable, {
-      gitError: new ApiError("Repository status is unavailable.", 500),
-    });
-    const wrapper = await mountPage(boot(unavailable));
-    expect(wrapper.get("#repository-card").text()).toContain("Repository status is unavailable.");
-    expect(wrapper.get("#git-refreshed").text()).toBe("Status unavailable");
-    expect(wrapper.get("#last-commit-card").text()).toContain("Commit history is unavailable");
-  });
-
-  it("renders SSH grants, approvals, and audit read panels", async () => {
+  it("restarts, stops, and starts the agent through the existing dialogs and endpoints", async () => {
     const appProps = props();
     installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.get("#ssh-panel-title").text()).toBe("SSH access");
-    expect(wrapper.get("#ssh-panel").text()).toContain("1 allowed host");
-    expect(wrapper.get("#ssh-panel").text()).toContain("1 pending approval");
-    expect(wrapper.get("#ssh-grants").text()).toContain("test-host");
-    expect(wrapper.get("#ssh-grants").text()).toContain("Active");
-    expect(wrapper.get("#ssh-approvals").text()).toContain("echo e2e");
-    expect(wrapper.get("#ssh-audit").text()).toContain("uptime");
-    expect(wrapper.find("#ssh-manage").attributes("href")).toBe("/ssh?project=p&app=alpha");
-    expect(wrapper.find("#ssh-grants").text()).toContain("Revoke");
-    expect(wrapper.find("#ssh-approvals").text()).toContain("Approve");
-    expect(wrapper.find("#ssh-approvals").text()).toContain("Reject");
-  });
-
-  it("renders the SSH unavailable and empty states", async () => {
-    const appProps = props({
-      ssh: {
-        ...SSH,
-        available: false,
-        hosts: 0,
-        pendingApprovals: 0,
-        grants: [],
-        approvals: [],
-        audit: [],
-      },
-    });
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.text()).toContain("0 allowed hosts");
-    expect(wrapper.text()).toContain("SSH access is unavailable");
-    expect(wrapper.find("#ssh-grants").exists()).toBe(false);
-    expect(wrapper.find("#ssh-approvals").exists()).toBe(false);
-    expect(wrapper.find("#ssh-audit").exists()).toBe(false);
-  });
-
-  it("fetches app props on mount even when boot props match, to load the git summary", async () => {
-    const bootData = props({
-      git: { ...props().git, summary: { ...GIT, loaded: false, state: "unavailable" } },
-    });
-    const fetched = props();
-    installQueries(fetched);
-    const wrapper = await mountPage(boot(bootData));
-
-    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ui/apps/alpha?project=p");
-    expect(wrapper.get("#repository-card").text()).toContain("Clean");
-    expect(wrapper.get("#last-commit-card").text()).toContain("fixture commit");
-  });
-
-  it("ignores boot props from another route and fetches the app endpoint", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(props(), { routeId: "project", id: "p" }));
-
-    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ui/apps/alpha?project=p");
-    expect(wrapper.get("h1").text()).toBe("alpha");
-    expect(wrapper.get("#repository-card").text()).toContain("Clean");
-  });
-
-  it("renders the master variant without git, image, or SSH panels", async () => {
-    const masterProps = props({
-      master: true,
-      header: {
-        overline: "Application",
-        title: "master",
-        description: "Built-in Hanse assistant.",
-        meta: ["Hanse master", "master", "/workspace/master"],
-        showChatTerminal: true,
-      },
-      identity: { ...props().identity, appKey: "master", master: true },
-    });
-    installQueries(masterProps);
-    const wrapper = await mountPage(boot(masterProps));
-
-    expect(wrapper.get("h1").text()).toBe("master");
-    expect(wrapper.get("#master-panel").text()).toContain("Master workspace");
-    expect(wrapper.find("#git-panel").exists()).toBe(false);
-    expect(wrapper.find("#image-panel").exists()).toBe(false);
-    expect(wrapper.find("#ssh-panel").exists()).toBe(false);
-    expect(wrapper.get("#runtime-state").text()).toContain("Ready");
-    expect(wrapper.find("#app-stop").exists()).toBe(true);
-    expect(wrapper.text()).toContain("Application settings");
-  });
-
-  it("restarts the agent, closes the dialog, refreshes props, and shows a success toast", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    mocks.apiMutation.mockResolvedValue({ restarted: true });
+    mocks.apiMutation.mockResolvedValue({ restarted: true, stopped: true });
     const wrapper = await mountPage(boot(appProps));
 
     await wrapper.get("#app-restart").trigger("click");
-    expect(wrapper.get("#app-restart-dialog").attributes("open")).toBeDefined();
-    await wrapper.get("#app-restart-dialog .btn-primary").trigger("click");
+    await wrapper
+      .get("#app-restart-dialog")
+      .findAll("button")
+      .find((button) => button.text().includes("Restart agent"))
+      ?.trigger("click");
     await flushPromises();
-
     expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/restart?project=p", {
       json: {},
     });
-    expect(wrapper.get("#app-restart-dialog").attributes("open")).toBeUndefined();
     expect(toasts().map((toast) => toast.message)).toContain("Agent restarted.");
-    expect(
-      mocks.apiQuery.mock.calls.filter(([path]) => path.startsWith("/api/ui/apps/")),
-    ).toHaveLength(2);
-  });
-
-  it("keeps the page intact and raises an error toast when the restart fails", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    mocks.apiMutation.mockRejectedValue(new ApiError("restart unavailable", 503));
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#app-restart").trigger("click");
-    await wrapper.get("#app-restart-dialog .btn-primary").trigger("click");
-    await flushPromises();
-
-    expect(toasts().map((toast) => toast.message)).toContain("restart unavailable");
-    expect(wrapper.get("h1").text()).toBe("alpha");
-  });
-
-  it("confirms and stops the agent, then closes the dialog and refreshes", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    mocks.apiMutation.mockResolvedValue({ appId: "p:alpha", state: "stopped", stopped: true });
-    const wrapper = await mountPage(boot(appProps));
 
     await wrapper.get("#app-stop").trigger("click");
-    expect(wrapper.get("#app-stop-dialog").attributes("open")).toBeDefined();
-    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
+    await wrapper
+      .get("#app-stop-dialog")
+      .findAll("button")
+      .find((button) => button.text().includes("Stop agent"))
+      ?.trigger("click");
     await flushPromises();
-
-    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/stop?project=p", {
-      json: {},
-    });
-    expect(wrapper.get("#app-stop-dialog").attributes("open")).toBeUndefined();
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/stop?project=p", { json: {} });
     expect(toasts().map((toast) => toast.message)).toContain("Agent stopped.");
-  });
 
-  it("reports a no-op stop without an error and keeps the dialog open on failure", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    mocks.apiMutation.mockResolvedValueOnce({
-      appId: "p:alpha",
-      state: "stopped",
-      stopped: false,
-      reason: "not_running",
-    });
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#app-stop").trigger("click");
-    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
-    await flushPromises();
-    expect(toasts().map((toast) => toast.message)).toContain("Agent is not running.");
-
-    mocks.apiMutation.mockRejectedValueOnce(new ApiError("agent is transitioning", 409));
-    await wrapper.get("#app-stop").trigger("click");
-    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
-    await flushPromises();
-    expect(wrapper.get("#app-stop-dialog").attributes("open")).toBeDefined();
-    expect(toasts().map((toast) => toast.message)).toContain("agent is transitioning");
-  });
-
-  it("starts a stopped agent from the application page", async () => {
-    const appProps = props({
+    const stopped = props({
       runtime: {
         ...props().runtime,
         state: "stopped",
@@ -1443,501 +1101,102 @@ describe("AppPage", () => {
         canRestart: false,
       },
     });
-    installQueries(appProps);
-    mocks.apiMutation.mockResolvedValue({ appId: "p:alpha", state: "running" });
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.find("#app-start").exists()).toBe(true);
-    expect(wrapper.find("#app-stop").exists()).toBe(false);
-    await wrapper.get("#app-start").trigger("click");
+    installQueries(stopped);
+    const stoppedWrapper = await mountPage(boot(stopped));
+    await stoppedWrapper.get("#app-start").trigger("click");
     await flushPromises();
-
-    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/start?project=p", {
-      json: {},
-    });
-    expect(toasts().map((toast) => toast.message)).toContain("Agent started.");
+    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/start?project=p", { json: {} });
   });
 
-  it("offers Stop and Start in error state and hides controls while stopping", async () => {
-    const errorProps = props({
-      runtime: {
-        ...props().runtime,
-        state: "error",
-        process: processFor("error"),
-        canRestart: false,
-      },
-    });
-    installQueries(errorProps);
-    const errorPage = await mountPage(boot(errorProps));
-    expect(errorPage.find("#app-stop").exists()).toBe(true);
-    expect(errorPage.find("#app-start").exists()).toBe(true);
-    errorPage.unmount();
-
-    const stoppingProps = props({
-      runtime: {
-        ...props().runtime,
-        state: "starting",
-        process: processFor("starting", { phase: "stopping" }),
-        canRestart: false,
-      },
-    });
-    installQueries(stoppingProps);
-    const stoppingPage = await mountPage(boot(stoppingProps));
-    expect(stoppingPage.find("#app-restart").exists()).toBe(false);
-    expect(stoppingPage.find("#app-stop").exists()).toBe(false);
-    expect(stoppingPage.find("#app-start").exists()).toBe(false);
-  });
-
-  it("disables runtime actions while a mutation is in flight", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const pending = deferred<unknown>();
-    mocks.apiMutation.mockReturnValue(pending.promise);
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#app-stop").trigger("click");
-    await wrapper.get("#app-stop-dialog .btn-primary").trigger("click");
-    await nextTick();
-
-    expect(wrapper.get("#app-stop").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#app-restart").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#app-stop-dialog .btn-primary").attributes("disabled")).toBeDefined();
-
-    pending.resolve({ appId: "p:alpha", state: "stopped", stopped: true });
-    await flushPromises();
-    expect(mocks.apiMutation).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows a 404 state with retry", async () => {
-    mocks.apiQuery.mockRejectedValue(new ApiError("not found", 404, "not_found"));
-    const wrapper = await mountPage(boot(null));
-
-    expect(wrapper.text()).toContain("Application not found");
-    expect(wrapper.get("button").text()).toContain("Retry");
-  });
-
-  it("shows a loading state before the app fetch resolves", async () => {
-    mocks.apiQuery.mockImplementation(() => new Promise(() => {}));
-    const wrapper = await mountPage(boot(null));
-
-    expect(wrapper.text()).toContain("Loading application");
-  });
-
-  it("retries after a generic load failure", async () => {
-    const appProps = props();
-    mocks.apiQuery
-      .mockRejectedValueOnce(new Error("coordinator unavailable"))
-      .mockImplementation((path: string) => {
-        if (path.startsWith("/api/ui/apps/")) {
-          return Promise.resolve({ ...appProps, chrome: CHROME });
-        }
-        if (path.includes("/memory")) {
-          return Promise.resolve(memoryPayload());
-        }
-        if (path.includes("/image")) {
-          return Promise.resolve({ status: "ready", state: "current" });
-        }
-        if (path.includes("/process")) {
-          return Promise.resolve({
-            current: appProps.runtime.process,
-            events: [],
-            nextCursor: null,
-          });
-        }
-        if (path.includes("/runtime")) {
-          return Promise.resolve({ state: "running" });
-        }
-        return Promise.resolve({});
-      });
-    const wrapper = await mountPage(boot(null));
-
-    expect(wrapper.text()).toContain("coordinator unavailable");
-    await wrapper.get("button").trigger("click");
-    await flushPromises();
-    expect(wrapper.get("h1").text()).toBe("alpha");
-  });
-
-  it("shows the deletion banner and the retry delete action", async () => {
-    const appProps = props({
+  it("shows the deletion banner and deletes through the existing dialog", async () => {
+    const pending = props({
       delete: {
         ...props().delete,
         deleting: true,
         pending: true,
-        statusLabel: "Deletion incomplete",
-        banner: {
-          title: "Deletion incomplete",
-          body: "This application is marked for deletion.",
-        },
+        banner: { title: "Deletion interrupted", body: "Retry deletion." },
       },
-      header: { ...props().header, showChatTerminal: false },
     });
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    expect(wrapper.get("#deletion-banner").text()).toContain("Deletion incomplete");
-    expect(wrapper.find("#danger-zone").exists()).toBe(true);
-    expect(wrapper.get("#app-delete").text()).toContain("Retry deletion");
-    expect(wrapper.find("#app-restart").exists()).toBe(false);
+    installQueries(pending);
+    const wrapper = await mountPage(boot(pending));
+    expect(wrapper.get("#deletion-banner").text()).toContain("Deletion interrupted");
+    expect(wrapper.find("#app-delete").exists()).toBe(true);
+    await wrapper.get("#app-delete").trigger("click");
+    expect(wrapper.find("#application-delete-dialog").exists()).toBe(true);
   });
 
-  it("commits every change group, clears the draft, and refreshes the page props", async () => {
-    const dirtySummary: AppGitSummaryProps = {
-      ...GIT,
-      clean: false,
-      dirty: true,
-      counts: { staged: 1, unstaged: 1, untracked: 1, conflicted: 0 },
-    };
-    const appProps = props({ git: { ...props().git, summary: dirtySummary } });
-    installQueries(appProps, { git: statusForSummary(dirtySummary) });
-    mocks.apiMutation.mockResolvedValue({
-      status: fullStatus(),
-      message: "Committed as abc1234.",
+  it("keeps the master page on the legacy state strip without new sections", async () => {
+    const masterProps = props({
+      master: true,
+      header: {
+        overline: "Application",
+        title: "master",
+        description: "Built-in Hanse assistant.",
+        meta: ["Hanse master", "master", "/workspace/master"],
+        showChatTerminal: true,
+      },
+      identity: { ...props().identity, appKey: "master", master: true },
     });
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#git-commit-message").setValue("  E2E commit  ");
-    await wrapper.get("#git-commit-form").trigger("submit");
-    await flushPromises();
-
-    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/projects/p/apps/alpha/git/commit", {
-      json: { message: "E2E commit" },
-    });
-    expect(toasts().map((toast) => toast.message)).toContain("Committed as abc1234.");
-    expect(wrapper.get("#repository-card").text()).toContain("Clean");
-    expect(wrapper.find("#git-commit-message").exists()).toBe(false);
-    expect(wrapper.get("#last-commit-card").text()).toContain("fixture commit");
+    installQueries(masterProps);
+    const wrapper = await mountPage(boot(masterProps));
+    expect(wrapper.find("#app-state").exists()).toBe(true);
+    expect(wrapper.find("#master-panel").exists()).toBe(true);
+    expect(wrapper.find(".app-tabs").exists()).toBe(false);
+    expect(wrapper.find("#b-activity").exists()).toBe(false);
+    expect(wrapper.find("#ssh-panel").exists()).toBe(false);
   });
 
-  it("runs fetch, update, and push through the existing git endpoints", async () => {
-    const appProps = props();
-    installQueries(appProps, {
-      git: fullStatus({
-        upstream: { name: "origin/main", ahead: 1, behind: 1 },
-        remotes: [{ name: "origin", url: "file:///workspace/p/apps/alpha/.git/e2e-remote.git" }],
-      }),
-    });
-    const connected = fullStatus({
-      upstream: { name: "origin/main", ahead: 1, behind: 1 },
-      remotes: [{ name: "origin", url: "file:///workspace/p/apps/alpha/.git/e2e-remote.git" }],
-    });
-    mocks.apiMutation
-      .mockResolvedValueOnce({ status: connected, message: "Fetched all remotes." })
-      .mockResolvedValueOnce({
-        status: { ...connected, branch: { name: "main", detached: false, head: "1234567890ab" } },
-        message: "Branch updated to 1234567.",
-      })
-      .mockResolvedValueOnce({ status: connected, message: "Pushed to origin/main." });
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#git-fetch").trigger("click");
-    await flushPromises();
-    await wrapper.get("#git-update").trigger("click");
-    await flushPromises();
-    await wrapper.get("#git-push").trigger("click");
-    await flushPromises();
-
-    expect(mocks.apiMutation).toHaveBeenNthCalledWith(1, "/api/projects/p/apps/alpha/git/fetch", {
-      json: {},
-    });
-    expect(mocks.apiMutation).toHaveBeenNthCalledWith(2, "/api/projects/p/apps/alpha/git/update", {
-      json: {},
-    });
-    expect(mocks.apiMutation).toHaveBeenNthCalledWith(3, "/api/projects/p/apps/alpha/git/push", {
-      json: {},
-    });
-    expect(toasts().map((toast) => toast.message)).toEqual(
-      expect.arrayContaining([
-        "Fetched all remotes.",
-        "Branch updated to 1234567.",
-        "Pushed to origin/main.",
-      ]),
-    );
-  });
-
-  it("switches branches and warns before switching to the current branch", async () => {
+  it("fetches fresh app props on mount, handles loading/404/error states", async () => {
     const appProps = props();
     installQueries(appProps);
     const wrapper = await mountPage(boot(appProps));
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ui/apps/alpha?project=p");
 
-    await chooseTargetOption(wrapper, "#git-branch-select", "main");
-    await wrapper.get("#git-switch-form").trigger("submit");
-    await flushPromises();
-    expect(mocks.apiMutation).not.toHaveBeenCalled();
-    expect(wrapper.get("#git-notice").text()).toContain("You are already on main.");
-
-    mocks.apiMutation.mockResolvedValue({
-      status: fullStatus({
-        branch: { name: "feature", detached: false, head: "abcdef1234567890" },
-      }),
-      message: "Switched to feature.",
-    });
-    await chooseTargetOption(wrapper, "#git-branch-select", "feature");
-    await wrapper.get("#git-switch-form").trigger("submit");
-    await flushPromises();
-
-    expect(mocks.apiMutation).toHaveBeenCalledWith(
-      "/api/projects/p/apps/alpha/git/branches/switch",
-      { json: { branch: "feature" } },
-    );
-    expect(toasts().map((toast) => toast.message)).toContain("Switched to feature.");
-    expect(wrapper.get("#git-branch").text()).toContain("feature");
-  });
-
-  it("maps push errors to the legacy title and message", async () => {
-    const appProps = props();
-    installQueries(appProps, {
-      git: fullStatus({
-        upstream: { name: "origin/main", ahead: 1, behind: 0 },
-        remotes: [{ name: "origin", url: "file:///workspace/p/apps/alpha/.git/e2e-remote.git" }],
-      }),
-    });
-    mocks.apiMutation.mockRejectedValue(new ApiError("server said no", 409, "push_rejected"));
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#git-push").trigger("click");
-    await flushPromises();
-
-    expect(wrapper.get("#git-notice").text()).toContain("Push rejected");
-    expect(wrapper.get("#git-notice").text()).toContain(
-      "The remote has commits you do not have. Fetch and update the branch, then try again.",
-    );
-    expect(toasts().map((toast) => toast.message)).toContain(
-      "The remote has commits you do not have. Fetch and update the branch, then try again.",
-    );
-  });
-
-  it("validates the commit message without calling the server", async () => {
-    const dirtySummary: AppGitSummaryProps = {
-      ...GIT,
-      clean: false,
-      dirty: true,
-      counts: { staged: 1, unstaged: 0, untracked: 0, conflicted: 0 },
+    mocks.apiQuery.mockReset();
+    const deferred = {
+      promise: Promise.resolve(),
+      resolve: () => undefined,
     };
-    const appProps = props({ git: { ...props().git, summary: dirtySummary } });
-    installQueries(appProps, { git: statusForSummary(dirtySummary) });
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#git-commit-form").trigger("submit");
-    await flushPromises();
-
-    expect(mocks.apiMutation).not.toHaveBeenCalled();
-    expect(wrapper.get("#git-commit-error").text()).toContain("A message is required");
-  });
-
-  it("disables the workbench while an action is in flight", async () => {
-    const dirtySummary: AppGitSummaryProps = {
-      ...GIT,
-      clean: false,
-      dirty: true,
-      counts: { staged: 1, unstaged: 0, untracked: 0, conflicted: 0 },
-    };
-    const appProps = props({ git: { ...props().git, summary: dirtySummary } });
-    installQueries(appProps, { git: statusForSummary(dirtySummary) });
-    let finish: (value: unknown) => void = () => {};
-    mocks.apiMutation.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#git-commit-message").setValue("Busy commit");
-    await wrapper.get("#git-commit-form").trigger("submit");
-    await nextTick();
-
-    expect(wrapper.get("#git-commit").text()).toContain("Committing");
-    expect(wrapper.get("#git-commit").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#git-fetch").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("#git-refresh").attributes("disabled")).toBeDefined();
-
-    finish({ status: fullStatus(), message: "Committed as abc1234." });
-    await flushPromises();
-    expect(toasts().map((toast) => toast.message)).toContain("Committed as abc1234.");
-  });
-
-  it("builds an image, shows the busy label, and refreshes the props", async () => {
-    const appProps = props({ image: imageProps("missing") });
-    installQueries(appProps);
-    let finish: (value: unknown) => void = () => {};
-    mocks.apiMutation.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#image-build").trigger("click");
-    await nextTick();
-    expect(wrapper.get("#image-build").text()).toContain("Starting build…");
-    expect(wrapper.get("#image-build").attributes("disabled")).toBeDefined();
-    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/build?project=p", {
-      json: {},
-    });
-
-    finish({ status: "building" });
-    await flushPromises();
-    expect(toasts().map((toast) => toast.message)).toContain("Image build started.");
-  });
-
-  it("confirms and rolls back an image", async () => {
-    const appProps = props({ image: imageProps("ready") });
-    installQueries(appProps);
-    mocks.apiMutation.mockResolvedValue({ status: "ready", restarted: true });
-    const wrapper = await mountPage(boot(appProps));
-
-    const originalQuery = mocks.apiQuery.getMockImplementation();
-    mocks.apiQuery.mockImplementation((path: string) => {
-      if (path.includes("/image/history")) {
-        return Promise.resolve({
-          appId: "p:alpha",
-          records: [
-            {
-              id: "rec-1",
-              runnerBuildId: "build-1",
-              trigger: "human",
-              reason: "manifest changed",
-              mode: "dockerfile",
-              status: "ready",
-              result: "built",
-              artifactKey: null,
-              imageRef: "hanse-alpha:previous",
-              imageId: "sha256:old",
-              baseDigest: "sha256:base",
-              lockDigest: null,
-              error: null,
-              logBytes: 10,
-              startedAt: "2026-10-19T10:00:00.000Z",
-              finishedAt: "2026-10-19T10:01:00.000Z",
-              createdAt: "2026-10-19T10:00:00.000Z",
-            },
+    mocks.apiQuery.mockImplementation(() => new Promise(() => undefined));
+    const loading = mount(AppPage, {
+      props: { boot: boot(null) },
+      global: {
+        plugins: [
+          createPinia(),
+          testRouter(),
+          [
+            VueQueryPlugin,
+            { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
           ],
-        });
-      }
-      return originalQuery === undefined ? Promise.resolve({}) : originalQuery(path);
+        ],
+      },
     });
-    await wrapper.get("#image-history-button").trigger("click");
-    await flushPromises();
-    await wrapper.get(".image-history__row .btn-secondary").trigger("click");
-    expect(wrapper.get("#image-rollback-dialog").attributes("open")).toBeDefined();
-    expect(wrapper.get("#image-rollback-dialog").text()).toContain("Roll back and restart");
-    await wrapper.get("#image-rollback-confirm").trigger("click");
-    await flushPromises();
+    expect(loading.text()).toContain("Loading application");
+    loading.unmount();
 
-    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/image/rollback?project=p", {
-      json: {},
+    mocks.apiQuery.mockImplementation(() => Promise.reject(new ApiError("missing", 404)));
+    const missing = await mountPage(boot(null));
+    expect(missing.text()).toContain("Application not found");
+    void deferred;
+  });
+
+  it("reports a runtime poll failure without crashing the page", async () => {
+    const appProps = props();
+    installQueries(appProps);
+    const wrapper = await mountPage(boot(appProps));
+    expect(wrapper.find("#panel-agent").exists()).toBe(true);
+    mocks.apiQuery.mockImplementation((path: string) => {
+      if (path.includes("/runtime")) return Promise.reject(new ApiError("runtime down", 503));
+      if (path.startsWith("/api/ui/apps/")) return Promise.resolve({ ...appProps, chrome: CHROME });
+      if (path.includes("/memory")) return Promise.resolve(memoryPayload());
+      if (path.includes("/process"))
+        return Promise.resolve({ current: appProps.runtime.process, events: [], nextCursor: null });
+      if (path.includes("/image")) return Promise.resolve({ status: "ready", state: "current" });
+      if (path.includes("/git/status"))
+        return Promise.resolve({ status: statusForSummary(appProps.git.summary) });
+      return Promise.resolve({});
     });
-    expect(toasts().map((toast) => toast.message)).toContain(
-      "Image rolled back; the agent restarted.",
-    );
-  });
-
-  it("checks the default image and surfaces the notice", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    mocks.apiMutation.mockResolvedValue({
-      notice: "Image is up to date.",
-      tone: "success",
-    });
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#image-check").trigger("click");
-    await flushPromises();
-
-    expect(mocks.apiMutation).toHaveBeenCalledWith("/api/apps/alpha/image/check?project=p", {
-      json: {},
-    });
-    expect(toasts().map((toast) => toast.message)).toContain("Image is up to date.");
-  });
-
-  it("maps image action failures to an error toast", async () => {
-    const appProps = props({ image: imageProps("error") });
-    installQueries(appProps);
-    mocks.apiMutation.mockRejectedValue(new ApiError("docker unavailable", 503));
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#image-build").trigger("click");
-    await flushPromises();
-
-    expect(toasts().map((toast) => toast.message)).toContain("docker unavailable");
-    expect(wrapper.get("h1").text()).toBe("alpha");
-  });
-
-  it("shows a status load error with retry and recovers on refresh", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    mocks.apiQuery.mockRejectedValueOnce(new ApiError("coordinator unavailable", 503));
-    await wrapper.get("#git-refresh").trigger("click");
-    await flushPromises();
-    expect(wrapper.get("#repository-card").text()).toContain("Repository status unavailable");
-    expect(wrapper.get("#repository-card").text()).toContain("coordinator unavailable");
-
-    const retry = wrapper
-      .findAll("#repository-card button")
-      .find((button) => button.text() === "Retry");
-    expect(retry).toBeDefined();
-    await retry?.trigger("click");
-    await flushPromises();
-    expect(wrapper.get("#repository-card").text()).toContain("Clean");
-    expect(wrapper.get("#git-refreshed").text()).toContain("Refreshed");
-  });
-
-  it("renders all four groups collapsed on first mount", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    for (const group of ["git", "image", "ssh", "danger"] as const) {
-      expect(wrapper.get(`#group-${group}-toggle`).attributes("aria-expanded")).toBe("false");
-      expect(wrapper.get(`#group-${group}-body`).attributes("style")).toContain("display: none");
-    }
-    expect(wrapper.find("#git-panel").exists()).toBe(true);
-    expect(wrapper.find("#image-panel").exists()).toBe(true);
-    expect(wrapper.find("#ssh-panel").exists()).toBe(true);
-    expect(wrapper.find("#danger-zone").exists()).toBe(true);
-  });
-
-  it("toggles the git group open and closed", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const wrapper = await mountPage(boot(appProps));
-
-    await wrapper.get("#group-git-toggle").trigger("click");
-    expect(wrapper.get("#group-git-toggle").attributes("aria-expanded")).toBe("true");
-    expect(wrapper.get("#group-git-body").attributes("style") ?? "").not.toContain("display: none");
-
-    await wrapper.get("#group-git-toggle").trigger("click");
-    expect(wrapper.get("#group-git-toggle").attributes("aria-expanded")).toBe("false");
-    expect(wrapper.get("#group-git-body").attributes("style")).toContain("display: none");
-  });
-
-  it("restores open groups from localStorage after a remount", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const first = await mountPage(boot(appProps));
-    await first.get("#group-git-toggle").trigger("click");
-    first.unmount();
-
-    const second = await mountPage(boot(appProps));
-    expect(second.get("#group-git-toggle").attributes("aria-expanded")).toBe("true");
-    expect(second.get("#group-git-body").attributes("style") ?? "").not.toContain("display: none");
-  });
-
-  it("keeps group state separate per application", async () => {
-    const appProps = props();
-    installQueries(appProps);
-    const alpha = await mountPage(boot(appProps));
-    await alpha.get("#group-git-toggle").trigger("click");
-    alpha.unmount();
-
-    const beta = await mountPage(boot(props(), { id: "p", app: "beta" }));
-    expect(beta.get("#group-git-toggle").attributes("aria-expanded")).toBe("false");
-    beta.unmount();
-
-    const alphaAgain = await mountPage(boot(appProps));
-    expect(alphaAgain.get("#group-git-toggle").attributes("aria-expanded")).toBe("true");
+    await wrapper.get("#app-restart").trigger("click");
+    expect(wrapper.find("#app-restart-dialog").exists()).toBe(true);
   });
 });

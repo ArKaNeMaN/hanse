@@ -19,36 +19,36 @@ async function control(page: Page, body: Record<string, unknown>): Promise<void>
   expect(response.ok).toBe(true);
 }
 
-test("renders the application runtime strip and git/image panels", async ({ page }) => {
+test("renders the application ribbon, sections, and git/image/ssh panels", async ({ page }) => {
   const errors = collectPageErrors(page);
-  const spa = test.info().project.name === "spa";
   await signIn(page);
 
   const response = await page.goto(`/projects/${PROJECT_ONE}/apps/alpha`);
   expect(response?.status()).toBe(200);
 
-  await expect(page.locator("#app-state")).toBeVisible();
-  await expect(page.locator("#runtime-state")).toContainText("Ready");
-  if (spa) {
-    for (const group of ["git", "image", "ssh"] as const) {
-      await page.locator(`#group-${group}-toggle`).click();
-      await expect(page.locator(`#group-${group}-body`)).toBeVisible();
-    }
-  }
-  await expect(page.locator("#git-panel")).toBeAttached();
+  await expect(page.locator(".app-ribbon")).toBeVisible();
+  await expect(page.locator(".app-ribbon")).toContainText("Ready");
+  await expect(page.locator("#panel-workspace")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Repository" })).toBeVisible();
+  await expect(page.locator("#git-refreshed")).toContainText("Refreshed", { timeout: 15_000 });
+  await expect(page.locator("#app-memory")).toBeVisible();
+
+  await page.locator("#tab-agent").click();
+  await expect(page.locator("#panel-agent")).toBeVisible();
+  await expect(page.locator("#b-activity")).toBeVisible();
   await expect(page.locator("#image-panel")).toBeVisible();
+
+  await page.locator("#tab-access").click();
+  await expect(page.locator("#panel-access")).toBeVisible();
   await expect(page.locator("#ssh-panel")).toBeVisible();
 
-  await expect(page.locator("#git-refreshed")).toContainText("Refreshed", { timeout: 15_000 });
   await settle(page);
   expectNoPageErrors(errors);
 });
 
-test("SPA shows the persisted process error and history on the application page", async ({
+test("SPA shows the persisted process error and activity state on the application page", async ({
   page,
 }) => {
-  test.skip(test.info().project.name !== "spa", "process detail is a Vue surface");
   const errors = collectPageErrors(page);
   const appId = `${PROJECT_TWO}:gamma`;
   await signIn(page, "/");
@@ -68,14 +68,12 @@ test("SPA shows the persisted process error and history on the application page"
     });
 
     await page.goto(`/projects/${PROJECT_TWO}/apps/gamma`);
+    await page.locator("#tab-agent").click();
     await expect(page.locator("#process-error")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#process-error")).toContainText(
       "The fixture application start failed.",
     );
-    const history = page.locator("#process-history");
-    await expect(history).toBeAttached();
-    await history.locator("summary").click();
-    await expect(history).toContainText("No process events recorded.");
+    await expect(page.locator("#b-activity")).toBeVisible();
     await page.waitForTimeout(400);
     expectNoPageErrors(errors);
   } finally {

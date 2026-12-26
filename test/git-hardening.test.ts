@@ -283,6 +283,7 @@ describe("GitService repository-controlled execution", () => {
       chmodSync(hook, 0o755);
     }
     writeFileSync(path.join(repo, "tracked.txt"), "two\n");
+    await git(repo, ["add", "tracked.txt"]);
 
     const service = new GitService({ workspaceRoot: root });
     const result = await service.commitAll(await service.resolveRepository(root, "repo"), "commit");
@@ -318,6 +319,7 @@ describe("GitService repository-controlled execution", () => {
     expect(fetched.message).toBe("Fetched all remotes.");
 
     writeFileSync(path.join(repo, "tracked.txt"), "two\n");
+    await git(repo, ["add", "tracked.txt"]);
     const committed = await service.commitAll(resolved, "local change");
     const pushed = await service.push(resolved);
     expect(pushed.message).toBe("Pushed to origin/main.");
@@ -477,6 +479,7 @@ describe("GitService identity", () => {
     await git(repo, ["add", "a.txt"]);
     await git(repo, ["commit", "-m", "seed"]);
     writeFileSync(path.join(repo, "a.txt"), "two\n");
+    await git(repo, ["add", "a.txt"]);
 
     const service = new GitService({
       workspaceRoot: root,

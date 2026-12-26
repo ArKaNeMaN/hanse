@@ -347,7 +347,7 @@ function runnerFetch(calls: RecordedCall[], statusRoot: string): typeof fetch {
         result: {
           status: fakeStatus(statusRoot),
           message: `${body.operation} ok`,
-          ...(body.operation === "commit"
+          ...(body.operation === "commit" || body.operation === "commit-staged-untracked"
             ? { commit: { hash: "abcdef1", shortHash: "abcdef1", subject: "test" } }
             : {}),
         },
@@ -383,7 +383,7 @@ describe("coordinator GitService runner delegation", () => {
       message: "switch ok",
     });
     expect(await git.commitAll(resolved, "  test commit  ")).toMatchObject({
-      message: "commit ok",
+      message: "commit-staged-untracked ok",
       commit: { shortHash: "abcdef1" },
     });
     expect(await git.push(resolved)).toMatchObject({ message: "push ok" });
@@ -401,7 +401,7 @@ describe("coordinator GitService runner delegation", () => {
       branch: "feature",
     });
     expect(JSON.parse(String(calls[4]?.init.body))).toEqual({
-      operation: "commit",
+      operation: "commit-staged-untracked",
       message: "test commit",
     });
   });

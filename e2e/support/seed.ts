@@ -1310,14 +1310,15 @@ export function seed(options: SeedOptions = {}): SeedResult {
       "2099-01-01T00:00:00.000Z",
     );
   }
+  const auditAt = new Date(Date.now() - 60_000).toISOString();
+  const auditFinishedAt = new Date(Date.parse(auditAt) + 1_000).toISOString();
   db.prepare(
     `INSERT INTO ssh_audit
        (app_id, project_id, app_key, host_id, host_name, address, username, action,
         command_hash, command_preview, started_at, finished_at, exit_code, truncated)
      VALUES (?, ?, 'beta', ?, 'test-host', '203.0.113.10', 'tester', 'exec',
-        'e2e-app-audit-hash', 'echo app audit e2e', '2026-10-28T09:00:00.000Z',
-        '2026-10-28T09:00:01.000Z', 0, 0)`,
-  ).run(`${PROJECT_ONE}:beta`, PROJECT_ONE, host.id);
+        'e2e-app-audit-hash', 'echo app audit e2e', ?, ?, 0, 0)`,
+  ).run(`${PROJECT_ONE}:beta`, PROJECT_ONE, host.id, auditAt, auditFinishedAt);
 
   const projectOne = new CoordinatorService(db, PROJECT_ONE);
   const { handoffId } = projectOne.requestSiblingChange({

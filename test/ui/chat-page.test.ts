@@ -536,7 +536,7 @@ describe("ChatPage read-only shell", () => {
     expect(panel.text()).toContain("The readiness probe timed out after 30s.");
     expect(panel.find("[data-chat-retry-agent]").exists()).toBe(true);
     expect(panel.find("[data-chat-process-history]").attributes("href")).toBe(
-      "/projects/p/apps/alpha#process-history",
+      "/projects/p/apps/alpha?tab=agent#b-activity-title",
     );
     expect(wrapper.find("[data-chat-stopped]").exists()).toBe(false);
     wrapper.unmount();

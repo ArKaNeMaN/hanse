@@ -264,6 +264,71 @@ describe("RunnerGitClient.test", () => {
     expect((calls[0]?.init.signal as AbortSignal | undefined)?.aborted).toBe(false);
   });
 
+  it("sends the selective commit operation and maps old sandbox rejections", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const ok = new RunnerGitClient({
+      baseUrl: "http://runner:8790",
+      token: "runtime-token",
+      fetchImpl: async (_url, init) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return new Response(
+          JSON.stringify({ result: { status: null, message: "Committed as abc." } }),
+          {
+            status: 200,
+          },
+        );
+      },
+    });
+    await expect(ok.commitAll(resolved, "message")).resolves.toMatchObject({
+      message: "Committed as abc.",
+    });
+    expect(bodies[0]).toEqual({ operation: "commit-staged-untracked", message: "message" });
+
+    for (const response of [
+      new Response(
+        JSON.stringify({
+          error: "git operation must be one of: status, fetch, update, switch, commit, push",
+          code: "invalid_input",
+        }),
+        { status: 400 },
+      ),
+      new Response(
+        JSON.stringify({
+          error: "git operation must be one of: status, fetch, update, switch, commit, push",
+          code: "git_failed",
+        }),
+        { status: 500 },
+      ),
+    ]) {
+      const old = new RunnerGitClient({
+        baseUrl: "http://runner:8790",
+        token: "runtime-token",
+        fetchImpl: async () => response,
+      });
+      await expect(old.commitAll(resolved, "message")).rejects.toMatchObject({
+        code: "runner_outdated",
+        message: expect.stringContaining("rebuild the application image"),
+      });
+    }
+
+    const oldImage = new RunnerGitClient({
+      baseUrl: "http://runner:8790",
+      token: "runtime-token",
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            error:
+              "sandboxed git exited with code 127 without a result; the app image does not provide /usr/local/bin/hanse git-op",
+            code: "git_failed",
+          }),
+          { status: 500 },
+        ),
+    });
+    await expect(oldImage.commitAll(resolved, "message")).rejects.toMatchObject({
+      code: "runner_outdated",
+    });
+  });
+
   it("maps runner error codes including the new test failures", async () => {
     const cases: Array<{ status: number; code: string }> = [
       { status: 409, code: "not_running" },

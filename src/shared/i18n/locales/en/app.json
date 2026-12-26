@@ -111,7 +111,8 @@
       "unavailable": "Commit history is unavailable for this repository.",
       "emptyTitle": "No commits yet.",
       "emptyBody": "The first commit will appear here."
-    }
+    },
+    "moreActions": "More actions"
   },
   "delete": {
     "badge": "Destructive",
@@ -207,7 +208,8 @@
     "buttons": {
       "history": "Build history",
       "fullLog": "Full log",
-      "refreshStatus": "Refresh image status"
+      "refreshStatus": "Refresh image status",
+      "details": "Details"
     },
     "links": {
       "openFolder": "Open application folder"
@@ -249,7 +251,17 @@
       "pendingLockHint": "Check found a newer package lock; rebuild the image to apply it."
     },
     "details": {
-      "title": "Image details"
+      "title": "Image details",
+      "packagesTitle": "Packages",
+      "dockerfileTitle": "Dockerfile",
+      "loadingPackages": "Loading package details…",
+      "loadingDockerfile": "Loading Dockerfile…",
+      "noPackages": "No packages are declared for this image.",
+      "packagesUnavailable": "Package details are unavailable.",
+      "dockerfilePackages": "Packages mode does not use a Dockerfile.",
+      "dockerfileUnavailable": "Dockerfile content is unavailable.",
+      "dockerfileEmpty": "Dockerfile is empty.",
+      "dockerfileTruncated": "Showing the first 64 KiB of the Dockerfile."
     },
     "driftReasons": {
       "manifest": "manifest",
@@ -401,11 +413,18 @@
       "unavailable": "Changes are unavailable for this repository.",
       "loading": "Loading changes.",
       "cleanTitle": "Working tree clean",
-      "cleanBody": "No staged, unstaged, untracked, or conflicted files."
+      "cleanBody": "No staged, unstaged, untracked, or conflicted files.",
+      "aria": "Changed files by group"
     },
     "commit": {
-      "label": "Commit message (required)",
-      "hint": "Commits all staged, unstaged, and untracked changes. Ignored files stay out."
+      "dialogTitle": "Commit staged and untracked files",
+      "dialogMeta": "Files to commit: {count}",
+      "dialogBody": "Commits all staged and untracked files in one commit. Unstaged files stay in the working tree.",
+      "hint": "Required. Commits staged changes plus untracked files in one commit.",
+      "unstagedHint": "Unstaged files left uncommitted: {count}",
+      "nothingToCommit": "Nothing staged or untracked to commit.",
+      "buttonTitle": "Commit staged and untracked files",
+      "label": "Commit message (required)"
     },
     "commitReasons": {
       "conflicts": "Resolve conflicts in the IDE before committing.",
@@ -533,7 +552,11 @@
       "actionFailedMessage": "The git operation failed.",
       "statusUnavailableTitle": "Repository status unavailable",
       "statusLoadFailed": "The repository status could not be loaded.",
-      "unexpectedStatus": "The server returned an unexpected status."
+      "unexpectedStatus": "The server returned an unexpected status.",
+      "runner_outdated": {
+        "title": "Application image is too old",
+        "message": "Rebuild the application image and restart the agent before committing with the new behavior."
+      }
     },
     "empty": {
       "notGit": {
@@ -581,10 +604,17 @@
     "unavailable": "SSH access is unavailable. Open the SSH console to configure hosts.",
     "allowlist": {
       "summary": "Manage allowed hosts",
-      "hint": "Only checked hosts are available to this application. Unchecking a host revokes its active grant.",
+      "hint": "Host allowlist is saved per application.",
       "loading": "Loading hosts…",
       "saving": "Saving…",
-      "save": "Save allowlist"
+      "save": "Save allowlist",
+      "title": "Allowed hosts",
+      "empty": "No hosts allowed yet.",
+      "remove": "Remove",
+      "addLabel": "Add host",
+      "addPlaceholder": "Choose a host",
+      "add": "Add host",
+      "allAllowed": "All hosts are allowed."
     },
     "grantStates": {
       "active": "Active",
@@ -616,7 +646,9 @@
       "actions": "Actions",
       "expires": "Expires",
       "outcome": "Outcome",
-      "started": "Started"
+      "started": "Started",
+      "address": "Address",
+      "user": "User"
     },
     "grants": {
       "title": "Active grants",
@@ -629,9 +661,26 @@
       "reject": "Reject"
     },
     "audit": {
-      "title": "Recent audit",
+      "title": "SSH audit",
       "empty": "No audit entries.",
-      "refresh": "Refresh SSH audit"
+      "refresh": "Refresh SSH audit",
+      "windowNote": "Last 7 days · max 5 rows",
+      "filterAria": "Filter SSH audit",
+      "filters": {
+        "errors": "Errors",
+        "all": "All",
+        "exec": "Exec"
+      },
+      "caption": "{shown} of {window} in last 7 days",
+      "bounded": "latest {count} loaded",
+      "requestedAgo": "requested {time}",
+      "expiresAt": "expires {time}",
+      "emptyWindow": "No SSH activity in the last 7 days.",
+      "emptyErrors": "No errors in the last 7 days.",
+      "emptyExec": "No exec actions in the last 7 days.",
+      "emptyFilter": "No audit entries match this filter.",
+      "footNote": "Full history stays in the SSH console.",
+      "openFull": "Open full audit in SSH console"
     },
     "errors": {
       "loadAllowlist": "Could not load the SSH allowlist.",
@@ -753,5 +802,85 @@
       "minutesSeconds": "{minutes}m {seconds}s",
       "hoursMinutes": "{hours}h {minutes}m"
     }
+  },
+  "activity": {
+    "title": "Agent activity",
+    "subtitle": "Latest first · 5 per load",
+    "emptyTitle": "Not launched yet",
+    "emptyBody": "Start the agent to see its activity timeline.",
+    "loading": "Loading activity…",
+    "loadError": "Activity history is unavailable.",
+    "loadOlder": "Load older",
+    "perLoad": "5 per load",
+    "moreLoaded": "{count} more · 5 per load",
+    "showSetup": "Show {count} setup steps",
+    "hideSetup": "Hide setup steps",
+    "sources": {
+      "operator": "Operator",
+      "runtime": "Runtime",
+      "system": "System",
+      "reconciler": "Reconciler"
+    },
+    "live": {
+      "running": "Running now",
+      "starting": "Starting now",
+      "stopping": "Stopping now"
+    },
+    "events": {
+      "launchRequested": "Launch requested",
+      "outOfMemory": "Out of memory",
+      "activity": "Activity"
+    },
+    "time": {
+      "unknown": "unknown"
+    },
+    "reasons": {
+      "start": "Started by operator",
+      "restart": "Restart requested",
+      "reconnect": "Reconnected",
+      "lazyStart": "Started on demand",
+      "readinessRecovered": "Readiness recovered",
+      "externalRestart": "External restart",
+      "outOfBandStop": "Stopped outside Hanse",
+      "staleStart": "Stale start",
+      "crashed": "Process exited unexpectedly",
+      "oomKilled": "Memory limit exceeded",
+      "operatorStop": "Stopped by operator",
+      "autoStop": "Stopped automatically after inactivity",
+      "memoryPressure": "Stopped to free host memory",
+      "autoUpdate": "Automatic update",
+      "imageRollback": "Image rollback",
+      "delete": "Application deletion",
+      "statusProbe": "Status refresh",
+      "runtimeStarting": "Starting",
+      "runtimeRunning": "Running",
+      "runtimeStopped": "Stopped",
+      "runtimeError": "Runtime error",
+      "readinessTimeout": "Readiness timeout",
+      "skillsMaterializeFailed": "Skills could not be materialized",
+      "tokenReconcileFailed": "Agent token could not be reconciled"
+    },
+    "launchDurationTitle": "Time from launch request to ready"
+  },
+  "tabs": {
+    "aria": "Application sections",
+    "workspace": "Workspace",
+    "agent": "Agent",
+    "access": "Access"
+  },
+  "ribbon": {
+    "aria": "Application status",
+    "uptime": "uptime",
+    "lastEvent": "Last event",
+    "noEvents": "No events yet",
+    "sshApprovals": "{count} SSH approval | {count} SSH approvals",
+    "restartToApply": "Restart to apply",
+    "activity": "Activity"
+  },
+  "runtime": {
+    "title": "Agent",
+    "restart": "Restart",
+    "stop": "Stop",
+    "start": "Start agent"
   }
 }

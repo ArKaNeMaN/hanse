@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { AppDeleteResult, AppProps, AppResponse, AppRuntimeLive } from "../app-types.js";
 import type { BootPayload } from "../boot.js";
+import AppActivity from "../components/AppActivity.vue";
 import AppDeleteDialog from "../components/AppDeleteDialog.vue";
 import AppGitPanel from "../components/AppGitPanel.vue";
-import AppGitRemotes from "../components/AppGitRemotes.vue";
-import AppGroup from "../components/AppGroup.vue";
 import AppIcon from "../components/AppIcon.vue";
 import AppImagePanel from "../components/AppImagePanel.vue";
 import AppMemoryPanel from "../components/AppMemoryPanel.vue";
@@ -18,14 +17,16 @@ import AppSshPanel from "../components/AppSshPanel.vue";
 import AppStateStrip from "../components/AppStateStrip.vue";
 import AppStopDialog from "../components/AppStopDialog.vue";
 import SmartLink from "../components/SmartLink.vue";
-import { useAgentProcess } from "../composables/useAgentProcess.js";
+import StatusPill from "../components/StatusPill.vue";
+import { useAgentActivity } from "../composables/useAgentActivity.js";
+import { formatElapsed, useAgentProcess } from "../composables/useAgentProcess.js";
 import { useAppGit } from "../composables/useAppGit.js";
-import { useAppGroups } from "../composables/useAppGroups.js";
 import { useAppImage } from "../composables/useAppImage.js";
 import { usePageChrome } from "../composables/usePageChrome.js";
-import { absoluteTime, timeAgo } from "../format.js";
+import { timeAgo } from "../format.js";
 import type { ProcessEvent, ProcessResponse, ProcessSnapshot } from "../process/types.js";
-import type { RuntimeState } from "../status.js";
+import type { PillSpec, RuntimeState } from "../status.js";
+import { processPhaseLabel, processPill } from "../status.js";
 import { useToastStore } from "../stores/toasts.js";
 
 const RUNTIME_POLL_MS = 10_000;
@@ -112,7 +113,6 @@ const {
   loadStatus: refreshGit,
   runAction: runGitAction,
   submitCommit: submitGitCommit,
-  requestSwitch: requestGitSwitch,
 } = useAppGit(
   computed(() => view.value?.git),
   {
@@ -120,10 +120,6 @@ const {
       void refreshApp();
     },
   },
-);
-
-const gitUnavailable = computed(
-  () => gitFailure.value !== null || (gitStatus.value !== null && gitStatus.value.state !== "ok"),
 );
 
 function isRuntimeState(value: unknown): value is RuntimeState {
@@ -164,12 +160,31 @@ const agentProcess = useAgentProcess({
   appKey: () => appKey.value,
   project: () => projectId.value,
   initial: () => processFallback.value,
+  historyLimit: 100,
 });
 
 const processState = computed<RuntimeState>(() => agentProcess.state.value ?? runtimeState.value);
 const processPhase = computed(() => agentProcess.phase.value);
 const processElapsed = computed(() => agentProcess.elapsed.value);
 const processError = computed(() => agentProcess.error.value);
+
+const activityEnabled = computed(() => view.value !== undefined && !view.value.master);
+const activity = useAgentActivity({
+  appKey: () => appKey.value,
+  project: () => projectId.value,
+  enabled: activityEnabled,
+  process: agentProcess,
+});
+const {
+  attempts: activityAttempts,
+  attemptCount: activityAttemptCount,
+  loading: activityLoading,
+  error: activityError,
+  hasMore: activityHasMore,
+  remainingLoaded: activityRemainingLoaded,
+  loadOlder: loadOlderActivity,
+  retry: retryActivity,
+} = activity;
 
 const historyEvents = ref<ProcessEvent[]>([]);
 const historyCursor = ref<string | null>(null);
@@ -345,8 +360,12 @@ watch(
   { immediate: true },
 );
 
+const ribbonNow = ref(Date.now());
+
 onMounted(() => {
+  ribbonNow.value = Date.now();
   runtimeTimer = setInterval(() => {
+    ribbonNow.value = Date.now();
     void refreshRuntime();
   }, RUNTIME_POLL_MS);
 });
@@ -385,62 +404,158 @@ const canStart = computed(() => {
   return processState.value === "stopped" || processState.value === "error";
 });
 
-const lastCommit = computed(() => gitSummary.value.lastCommit ?? null);
 const deletionPending = computed(() => view.value?.delete.pending === true);
 const deletionBanner = computed(() => view.value?.delete.banner ?? null);
 
-const { isOpen: isGroupOpen, setOpen: setGroupOpen } = useAppGroups(projectId, appKey);
+const TAB_IDS = ["workspace", "agent", "access"] as const;
+type TabId = (typeof TAB_IDS)[number];
 
-function imageGroupLabel(status: string | undefined): string {
-  if (status === "missing") return t("app.image.stateLabels.missing");
-  if (status === "building") return t("app.image.stateLabels.building");
-  if (status === "ready") return t("app.image.stateLabels.ready");
-  if (status === "stale") return t("app.image.stateLabels.stale");
-  if (status === "error") return t("app.image.stateLabels.error");
-  if (status === "default") return t("app.image.stateLabels.default");
-  return t("app.image.title");
+function tabFromRoute(): TabId {
+  const value = queryString(route.query.tab);
+  return (TAB_IDS as readonly string[]).includes(value) ? (value as TabId) : "workspace";
 }
 
-const gitGroupSummary = computed(() => {
-  const summary = gitSummary.value;
-  if (!summary.loaded) return t("app.git.pill.unavailable");
-  const branch = summary.detached
-    ? t("app.git.labels.detachedHead")
-    : (summary.branch?.name ?? t("app.git.labels.unknownBranch"));
-  let state: string;
-  if (summary.conflicted) {
-    state = t("app.git.pill.conflicts");
-  } else if (summary.operation !== null && summary.operation.length > 0) {
-    state = t("app.git.pill.inProgress");
-  } else if (summary.clean) {
-    state = t("app.git.pill.clean");
-  } else {
-    const { staged, unstaged, untracked, conflicted } = summary.counts;
-    const total = staged + unstaged + untracked + conflicted;
-    state = t("app.git.summary.changeCount", { count: total }, total);
+const activeTab = ref<TabId>(tabFromRoute());
+
+watch(
+  () => route.query.tab,
+  () => {
+    const next = tabFromRoute();
+    if (next !== activeTab.value) activeTab.value = next;
+  },
+);
+
+function syncTabQuery(tab: TabId): void {
+  const query = { ...route.query };
+  if (tab === "workspace") delete query.tab;
+  else query.tab = tab;
+  void router.replace({ query });
+}
+
+function focusTab(tab: TabId): void {
+  void nextTick().then(() => {
+    const element = document.getElementById(`tab-${tab}`);
+    if (element instanceof HTMLElement) element.focus({ preventScroll: true });
+  });
+}
+
+function selectTab(tab: TabId, focus = false): void {
+  if ((TAB_IDS as readonly string[]).includes(tab) !== true) return;
+  activeTab.value = tab;
+  syncTabQuery(tab);
+  if (focus) focusTab(tab);
+}
+
+function jumpToTab(tab: TabId): void {
+  selectTab(tab);
+  if (tab === "agent") {
+    void nextTick().then(() => {
+      const card = document.getElementById("b-activity-title");
+      if (card instanceof HTMLElement) {
+        card.scrollIntoView({ block: "start", behavior: "smooth" });
+        card.focus({ preventScroll: true });
+      }
+    });
+  } else if (tab === "access") {
+    focusTab(tab);
   }
-  return t("app.git.summary.branchState", { branch, state });
+}
+
+function onTabKeydown(event: KeyboardEvent): void {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const current = TAB_IDS.indexOf(activeTab.value);
+  let next = current;
+  if (event.key === "ArrowRight") next = (current + 1) % TAB_IDS.length;
+  else if (event.key === "ArrowLeft") next = (current - 1 + TAB_IDS.length) % TAB_IDS.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = TAB_IDS.length - 1;
+  else return;
+  event.preventDefault();
+  const tab = TAB_IDS[next];
+  if (tab !== undefined) selectTab(tab, true);
+}
+
+const TAB_ICONS: Record<TabId, string> = {
+  workspace: "branch",
+  agent: "activity",
+  access: "terminal",
+};
+
+const workspaceBadge = computed(() => {
+  if (!gitSummary.value.loaded) return null;
+  const counts = gitSummary.value.counts;
+  const total = counts.staged + counts.unstaged + counts.untracked + counts.conflicted;
+  return total > 0 ? total : null;
+});
+const accessBadge = computed(() => {
+  const pending = view.value?.ssh.pendingApprovals ?? 0;
+  return pending > 0 ? pending : null;
+});
+const agentErrorBadge = computed(() => processState.value === "error");
+
+const ribbonPill = computed<PillSpec>(() =>
+  processPill(processState.value, processPhase.value, processError.value?.code ?? null, null),
+);
+
+const settingsPillSpec = computed<PillSpec | null>(() => {
+  const settings = view.value?.settings;
+  if (settings === undefined) return null;
+  return {
+    variant: "status",
+    dataState: settings.tone,
+    icon: settings.glyph,
+    label: settings.label,
+  };
 });
 
-const imageGroupSummary = computed(() => {
-  const liveStatus = imageLive.value?.status;
-  return imageGroupLabel(liveStatus ?? view.value?.image.status);
+const restartRequired = computed(() => view.value?.settings.state === "restart_required");
+
+const ribbonUptime = computed(() => {
+  const startedAt = agentProcess.startedAt.value;
+  if (
+    startedAt === null ||
+    (processState.value !== "running" && processState.value !== "starting")
+  ) {
+    return "";
+  }
+  const started = Date.parse(startedAt);
+  return Number.isFinite(started) ? formatElapsed(Math.max(0, ribbonNow.value - started)) : "";
 });
 
-const sshGroupSummary = computed(() => {
-  const ssh = view.value?.ssh;
-  if (ssh === undefined || !ssh.available) return t("app.ssh.summary.unavailable");
-  const hosts = t("app.ssh.summary.hostCount", { count: ssh.hosts }, ssh.hosts);
-  if (ssh.pendingApprovals <= 0) return hosts;
-  const pending = t(
-    "app.ssh.summary.pendingCount",
-    { count: ssh.pendingApprovals },
-    ssh.pendingApprovals,
-  );
-  return t("app.ssh.summary.hostsPending", { hosts, pending });
+const ribbonUptimeLabel = computed(() => {
+  if (processPhase.value === "stopping") return t("app.actions.stopping");
+  return processState.value === "starting" ? t("app.actions.starting") : t("app.ribbon.uptime");
 });
 
-const dangerGroupSummary = computed(() => view.value?.delete.statusLabel ?? t("app.delete.badge"));
+const lastTransitionLabel = computed(() => {
+  if (agentProcess.updatedAt.value === null) return "";
+  if (processError.value?.code === "oom_killed") return t("common.status.outOfMemory");
+  if (processPhase.value !== null) return processPhaseLabel(processPhase.value);
+  if (processState.value === "running") return t("common.status.ready");
+  if (processState.value === "starting") return t("common.status.starting");
+  if (processState.value === "error") return t("common.status.error");
+  return t("common.status.stopped");
+});
+
+const lastTransitionTime = computed(() => {
+  const at = agentProcess.updatedAt.value;
+  return at === null ? "" : timeAgo(at);
+});
+
+const agentRuntimeError = computed(() => {
+  const message = processError.value?.message;
+  if (typeof message === "string" && message.trim().length > 0) return message;
+  if (processError.value?.code === "oom_killed") return t("app.state.errors.oomTitle");
+  if (runtimeError.value !== null) return runtimeError.value;
+  if (processState.value === "error") return t("app.state.errors.failedToStart");
+  return "";
+});
+
+const agentRuntimeErrorTitle = computed(() =>
+  processError.value?.code === "oom_killed" ? t("app.state.errors.oomTitle") : "",
+);
+
+const agentRuntimeErrorAt = computed(() => processError.value?.at ?? null);
 
 async function refreshApp(): Promise<void> {
   await appQuery.refetch();
@@ -693,18 +808,19 @@ async function startAgent(): Promise<void> {
   </template>
 
   <template v-else>
-    <header class="page-header">
-      <div class="page-header__main">
-        <p class="overline">{{ view.header.overline }}</p>
-        <h1 class="page-title">{{ view.header.title }}</h1>
-        <p class="page-description">{{ view.header.description }}</p>
-        <div class="page-meta">
-          <span v-for="item in view.header.meta" :key="item" class="mono">{{ item }}</span>
+    <header class="page-header app-page-header">
+      <div class="page-header__main app-page-header__main">
+        <div class="app-page-header__titleline">
+          <h1 class="page-title">{{ view.header.title }}</h1>
+          <span class="badge">{{ view.identity.kind }}</span>
+        </div>
+        <div class="page-meta app-page-header__meta">
+          <span class="mono">{{ view.identity.path }}</span>
         </div>
       </div>
-      <div class="page-header__actions">
+      <div class="page-header__actions app-page-header__actions">
         <template v-if="view.header.showChatTerminal">
-          <SmartLink class="btn btn-secondary" :to="view.links.chat">
+          <SmartLink class="btn btn-primary" :to="view.links.chat">
             <AppIcon name="message" />{{ t("app.page.openChat") }}
           </SmartLink>
           <SmartLink class="btn btn-secondary" :to="view.links.terminal">
@@ -714,16 +830,32 @@ async function startAgent(): Promise<void> {
         <a class="btn btn-secondary" :href="view.links.settings">
           <AppIcon name="settings" />{{ t("app.page.settings") }}
         </a>
-        <a class="btn btn-ghost" :href="view.links.skills"
-          ><AppIcon name="code" />{{ t("app.page.skills") }}</a
-        >
-        <a class="btn btn-ghost" :href="view.links.ide" target="_blank" rel="noreferrer">
-          <AppIcon name="external" />{{ t("app.page.openIde") }}
-        </a>
+        <details class="menu app-more-actions">
+          <summary :aria-label="t('app.page.moreActions')" :title="t('app.page.moreActions')">
+            <AppIcon name="more" />
+          </summary>
+          <div class="menu__panel app-more-actions__panel">
+            <a class="menu__item" :href="view.links.skills">
+              <AppIcon name="code" />{{ t("app.page.skills") }}
+            </a>
+            <a class="menu__item" :href="view.links.ide" target="_blank" rel="noreferrer">
+              <AppIcon name="external" />{{ t("app.page.openIde") }}
+            </a>
+            <div class="app-menu-sep"></div>
+            <button
+              class="menu__item app-menu-danger"
+              id="app-delete-menu"
+              type="button"
+              @click="appDeleteDialog?.open()"
+            >
+              <AppIcon name="trash" />{{ t("app.delete.action") }}
+            </button>
+          </div>
+        </details>
       </div>
     </header>
 
-    <div class="page__body">
+    <div class="page__body app-page__body">
       <p
         v-if="loading && hasData && !visibilityRefreshing"
         class="hint"
@@ -747,188 +879,325 @@ async function startAgent(): Promise<void> {
         </div>
       </div>
 
-      <AppStateStrip
-        :runtime-state="processState"
-        :settings="view.settings"
-        :can-restart="canRestart"
-        :can-start="canStart"
-        :can-stop="canStop"
-        :actions-busy="runtimeActionsBusy"
-        :runtime-error="runtimeError"
-        :process-phase="processPhase"
-        :process-elapsed="processElapsed"
-        :process-error="processError"
-        :history-events="historyEvents"
-        :history-loading="historyLoading"
-        :history-error="historyError"
-        :history-has-more="historyHasMore"
-        @restart="restartDialog?.open()"
-        @stop="stopDialog?.open()"
-        @start="startAgent"
-        @load-history="loadProcessHistory('initial')"
-        @load-older="loadProcessHistory('older')"
-      />
+      <section class="app-ribbon" :aria-label="t('app.ribbon.aria')">
+        <div class="app-ribbon__status">
+          <StatusPill :pill="ribbonPill" />
+          <span v-if="ribbonUptime !== ''" class="app-ribbon__uptime">
+            <strong>{{ ribbonUptime }}</strong>
+            <span>{{ ribbonUptimeLabel }}</span>
+          </span>
+          <span v-if="lastTransitionLabel !== ''" class="app-ribbon__last">
+            <span>{{ t("app.ribbon.lastEvent") }}</span>
+            <strong>{{ lastTransitionLabel }}</strong>
+            <time>{{ lastTransitionTime }}</time>
+          </span>
+          <span v-else class="app-ribbon__last">{{ t("app.ribbon.noEvents") }}</span>
+        </div>
 
-      <AppMemoryPanel
-        :project-id="view.identity.projectId"
-        :app-key="view.identity.appKey"
-        :runtime-state="processState"
-      />
+        <div v-if="restartRequired" class="app-ribbon__notice">
+          <StatusPill v-if="settingsPillSpec !== null" :pill="settingsPillSpec" />
+          <span>{{ view.settings.copy }}</span>
+          <button
+            v-if="canRestart"
+            class="btn btn-secondary btn-sm"
+            id="ribbon-restart-apply"
+            type="button"
+            :disabled="runtimeActionsBusy"
+            @click="restartDialog?.open()"
+          >
+            <AppIcon name="refresh" />{{ t("app.ribbon.restartToApply") }}
+          </button>
+        </div>
+        <span v-else-if="settingsPillSpec !== null" class="app-ribbon__settings">
+          <span class="caption">{{ t("app.page.settings") }}</span>
+          <StatusPill :pill="settingsPillSpec" />
+        </span>
 
-      <AppGroup
-        group-id="git"
-        :title="t('app.page.groups.git')"
-        icon="branch"
-        :open="isGroupOpen('git')"
-        :summary="gitGroupSummary"
-        @update:open="setGroupOpen('git', $event)"
+        <button
+          v-if="view.ssh.pendingApprovals > 0"
+          class="btn btn-ghost btn-sm app-ribbon__ssh"
+          id="ribbon-ssh"
+          type="button"
+          @click="jumpToTab('access')"
+        >
+          <AppIcon name="stamp" />
+          {{
+            t(
+              "app.ribbon.sshApprovals",
+              { count: view.ssh.pendingApprovals },
+              view.ssh.pendingApprovals,
+            )
+          }}
+        </button>
+
+        <div class="app-ribbon__end">
+          <button
+            class="btn btn-secondary btn-sm"
+            id="ribbon-activity"
+            type="button"
+            @click="jumpToTab('agent')"
+          >
+            <AppIcon name="activity" />{{ t("app.ribbon.activity") }}
+            <span class="badge badge--mono">{{ activityAttemptCount }}</span>
+          </button>
+          <button
+            v-if="!restartRequired && canRestart"
+            class="btn btn-secondary btn-sm"
+            id="ribbon-restart"
+            type="button"
+            :disabled="runtimeActionsBusy"
+            @click="restartDialog?.open()"
+          >
+            <AppIcon name="refresh" />{{ t("app.runtime.restart") }}
+          </button>
+          <button
+            v-else-if="!restartRequired && canStart"
+            class="btn btn-secondary btn-sm"
+            id="ribbon-start"
+            type="button"
+            :disabled="runtimeActionsBusy"
+            @click="startAgent"
+          >
+            <AppIcon name="activity" />{{ t("app.runtime.start") }}
+          </button>
+        </div>
+      </section>
+
+      <div class="app-tabs" role="tablist" :aria-label="t('app.tabs.aria')" @keydown="onTabKeydown">
+        <button
+          v-for="tab in TAB_IDS"
+          :key="tab"
+          :id="`tab-${tab}`"
+          class="app-tab"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab ? 'true' : 'false'"
+          :aria-controls="`panel-${tab}`"
+          :tabindex="activeTab === tab ? 0 : -1"
+          :data-tab="tab"
+          @click="selectTab(tab, true)"
+        >
+          <AppIcon :name="TAB_ICONS[tab]" />
+          <span>{{ t(`app.tabs.${tab}`) }}</span>
+          <span v-if="tab === 'workspace' && workspaceBadge !== null" class="app-tab__count">
+            <AppIcon name="branch" />{{ workspaceBadge }}
+          </span>
+          <span
+            v-if="tab === 'agent' && agentErrorBadge"
+            class="app-tab__count app-tab__count--error"
+          >
+            <AppIcon name="alert-triangle" />{{ t("common.status.error") }}
+          </span>
+          <span
+            v-if="tab === 'access' && accessBadge !== null"
+            class="app-tab__count app-tab__count--attention"
+          >
+            <AppIcon name="stamp" />{{ accessBadge }}
+          </span>
+        </button>
+      </div>
+
+      <section
+        v-show="activeTab === 'workspace'"
+        class="app-panel"
+        id="panel-workspace"
+        role="tabpanel"
+        aria-labelledby="tab-workspace"
       >
-        <div id="git-panel">
-          <div class="workbench-grid workbench-grid--detail">
-            <AppGitPanel
-              v-model:commit-draft="gitCommitDraft"
-              :summary="gitSummary"
-              :status="gitStatus"
-              :rules="gitRules"
-              :hint="gitHint"
-              :loading="gitLoading"
-              :busy-action="gitBusyAction"
-              :failure="gitFailure"
-              :notice="gitNotice"
-              :commit-error="gitCommitError"
-              :needs-refresh="gitNeedsRefresh"
-              :refreshed-label="gitRefreshedLabel"
-              :ide-href="view.links.ide"
-              :project-href="projectHref"
-              :live-message="gitLiveMessage"
-              @refresh="refreshGit"
-              @action="runGitAction"
-              @commit="submitGitCommit"
-              @switch="requestGitSwitch"
-            />
-            <aside class="rail-stack" :aria-label="t('app.page.applicationDetails')">
-              <AppGitRemotes
-                :status="gitStatus"
-                :failure="gitFailure !== null"
-                :loaded="gitSummary.loaded"
+        <div class="app-workspace">
+          <AppGitPanel
+            v-model:commit-draft="gitCommitDraft"
+            :summary="gitSummary"
+            :status="gitStatus"
+            :rules="gitRules"
+            :hint="gitHint"
+            :loading="gitLoading"
+            :busy-action="gitBusyAction"
+            :failure="gitFailure"
+            :notice="gitNotice"
+            :commit-error="gitCommitError"
+            :needs-refresh="gitNeedsRefresh"
+            :refreshed-label="gitRefreshedLabel"
+            :ide-href="view.links.ide"
+            :project-href="projectHref"
+            :live-message="gitLiveMessage"
+            @refresh="refreshGit"
+            @action="runGitAction"
+            @commit="submitGitCommit"
+          />
+          <AppMemoryPanel
+            :project-id="view.identity.projectId"
+            :app-key="view.identity.appKey"
+            :runtime-state="processState"
+          />
+        </div>
+      </section>
+
+      <section
+        v-show="activeTab === 'agent'"
+        class="app-panel"
+        id="panel-agent"
+        role="tabpanel"
+        aria-labelledby="tab-agent"
+      >
+        <div class="app-agent">
+          <section class="card app-activity-card" aria-labelledby="b-activity-title">
+            <div class="card__head">
+              <h2 class="card__title" id="b-activity-title" tabindex="-1">
+                {{ t("app.activity.title") }}
+              </h2>
+              <span class="caption">{{ t("app.activity.subtitle") }}</span>
+            </div>
+            <div class="card__body" id="b-activity">
+              <AppActivity
+                :attempts="activityAttempts"
+                :loading="activityLoading"
+                :error="activityError"
+                :has-more="activityHasMore"
+                :remaining-loaded="activityRemainingLoaded"
+                @load-older="loadOlderActivity"
+                @retry="retryActivity"
               />
-              <section class="card" id="last-commit-card" aria-labelledby="last-commit-title">
-                <div class="card__head">
-                  <h2 class="card__title" id="last-commit-title">
-                    {{ t("app.page.lastCommit.title") }}
-                  </h2>
+            </div>
+          </section>
+
+          <div class="app-agent__side">
+            <section class="card" aria-labelledby="agent-runtime-title">
+              <div class="card__head">
+                <h2 class="card__title" id="agent-runtime-title">
+                  {{ t("app.runtime.title") }}
+                </h2>
+                <StatusPill :pill="ribbonPill" />
+              </div>
+              <div class="app-runtime-body">
+                <div class="app-runtime__status">
+                  <span v-if="ribbonUptime !== ''" class="app-runtime__uptime">
+                    <strong>{{ ribbonUptime }}</strong>
+                    <span>{{ ribbonUptimeLabel }}</span>
+                  </span>
+                  <span v-if="lastTransitionLabel !== ''" class="app-runtime__last">
+                    <span>{{ t("app.ribbon.lastEvent") }}</span>
+                    <strong>{{ lastTransitionLabel }}</strong>
+                    <time>{{ lastTransitionTime }}</time>
+                  </span>
+                  <span v-else class="app-runtime__last">{{ t("app.ribbon.noEvents") }}</span>
                 </div>
-                <div class="card__body stack--tight">
-                  <p v-if="gitUnavailable || !gitSummary.loaded" class="hint">
-                    {{ t("app.page.lastCommit.unavailable") }}
-                  </p>
-                  <div v-else-if="lastCommit === null" class="empty-state">
-                    <span class="empty-state__mark">
-                      <AppIcon name="branch" class-name="icon--lg" />
-                    </span>
-                    <h3 class="empty-state__title">{{ t("app.page.lastCommit.emptyTitle") }}</h3>
-                    <p class="empty-state__body">{{ t("app.page.lastCommit.emptyBody") }}</p>
-                  </div>
-                  <template v-else>
-                    <p class="body">{{ lastCommit.subject }}</p>
-                    <div class="cluster">
-                      <span class="mono" :title="lastCommit.hash">{{ lastCommit.shortHash }}</span>
-                      <span class="caption">{{ lastCommit.author }}</span>
-                      <time
-                        class="caption"
-                        :datetime="lastCommit.committedAt"
-                        :title="absoluteTime(lastCommit.committedAt)"
-                      >
-                        {{ timeAgo(lastCommit.committedAt) }}
-                      </time>
-                    </div>
-                  </template>
+
+                <p
+                  v-if="agentRuntimeError !== ''"
+                  class="field-error"
+                  role="alert"
+                  id="process-error"
+                >
+                  <strong v-if="agentRuntimeErrorTitle !== ''"
+                    >{{ agentRuntimeErrorTitle }}
+                    ·
+                  </strong>{{ agentRuntimeError }}
+                  <time v-if="agentRuntimeErrorAt !== null" :datetime="agentRuntimeErrorAt"
+                    >· {{ timeAgo(agentRuntimeErrorAt) }}</time
+                  >
+                </p>
+
+                <div v-if="restartRequired" class="app-runtime__notice">
+                  <StatusPill v-if="settingsPillSpec !== null" :pill="settingsPillSpec" />
+                  <span>{{ view.settings.copy }}</span>
                 </div>
-              </section>
-            </aside>
+                <div v-else-if="settingsPillSpec !== null" class="app-runtime__settings">
+                  <span class="caption">{{ t("app.page.settings") }}</span>
+                  <StatusPill :pill="settingsPillSpec" />
+                </div>
+
+                <div class="app-runtime__actions">
+                  <button
+                    v-if="canRestart"
+                    class="btn btn-primary"
+                    id="app-restart"
+                    type="button"
+                    :disabled="runtimeActionsBusy"
+                    @click="restartDialog?.open()"
+                  >
+                    <AppIcon name="refresh" />{{ t("app.runtime.restart") }}
+                  </button>
+                  <button
+                    v-if="canStop"
+                    class="btn btn-danger"
+                    id="app-stop"
+                    type="button"
+                    :disabled="runtimeActionsBusy"
+                    @click="stopDialog?.open()"
+                  >
+                    <AppIcon name="stop" />{{ t("app.runtime.stop") }}
+                  </button>
+                  <button
+                    v-if="canStart"
+                    class="btn btn-primary"
+                    id="app-start"
+                    type="button"
+                    :disabled="runtimeActionsBusy"
+                    @click="startAgent"
+                  >
+                    <AppIcon name="activity" />{{ t("app.runtime.start") }}
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <AppImagePanel
+              :logs-open="imageLogsOpen"
+              :image="view.image"
+              :live="imageLive"
+              :live-error="imageLiveError"
+              :logs="imageLogs"
+              :logs-error="imageLogsError"
+              :busy-action="imageBusy"
+              :runtime-active="runtimeState === 'running' || runtimeState === 'starting'"
+              :runtime-image-ref="runtimeImageRef"
+              :ide-href="view.links.ide"
+              @build="buildImage"
+              @rollback="rollbackImage"
+              @check="checkImage"
+              @refresh="refreshImage"
+              @refresh-logs="refreshImageLogs"
+              @update:logs-open="setImageLogsOpen"
+            />
           </div>
         </div>
-      </AppGroup>
+      </section>
 
-      <AppGroup
-        group-id="image"
-        :title="t('app.page.groups.image')"
-        icon="layers"
-        :open="isGroupOpen('image')"
-        :summary="imageGroupSummary"
-        @update:open="setGroupOpen('image', $event)"
-      >
-        <AppImagePanel
-          :logs-open="imageLogsOpen"
-          :image="view.image"
-          :live="imageLive"
-          :live-error="imageLiveError"
-          :logs="imageLogs"
-          :logs-error="imageLogsError"
-          :busy-action="imageBusy"
-          :runtime-active="runtimeState === 'running' || runtimeState === 'starting'"
-          :runtime-image-ref="runtimeImageRef"
-          :ide-href="view.links.ide"
-          @build="buildImage"
-          @rollback="rollbackImage"
-          @check="checkImage"
-          @refresh="refreshImage"
-          @refresh-logs="refreshImageLogs"
-          @update:logs-open="setImageLogsOpen"
-        />
-      </AppGroup>
-
-      <AppGroup
-        group-id="ssh"
-        :title="t('app.page.groups.ssh')"
-        icon="terminal"
-        :open="isGroupOpen('ssh')"
-        :summary="sshGroupSummary"
-        @update:open="setGroupOpen('ssh', $event)"
+      <section
+        v-show="activeTab === 'access'"
+        class="app-panel"
+        id="panel-access"
+        role="tabpanel"
+        aria-labelledby="tab-access"
       >
         <AppSshPanel
           :ssh="view.ssh"
           :project-id="view.identity.projectId"
           :app-key="view.identity.appKey"
           :disabled="deletionPending"
+          :active="activeTab === 'access'"
           @changed="refreshApp"
         />
-      </AppGroup>
+      </section>
 
-      <AppGroup
-        group-id="danger"
-        :title="t('app.page.groups.danger')"
-        icon="trash"
-        :open="isGroupOpen('danger')"
-        :summary="dangerGroupSummary"
-        @update:open="setGroupOpen('danger', $event)"
-      >
-        <section class="card section" id="danger-zone" aria-labelledby="danger-zone-title">
-          <div class="card__head">
-            <h2 class="card__title" id="danger-zone-title">{{ t("app.page.groups.danger") }}</h2>
-            <span v-if="view.delete.statusLabel !== null" class="badge">
-              {{ view.delete.statusLabel }}
-            </span>
-            <span v-else class="badge">{{ t("app.delete.badge") }}</span>
-          </div>
-          <div class="card__body stack--tight">
-            <p class="small">
-              {{ t("app.delete.description") }}
-            </p>
-          </div>
-          <div class="card__foot">
-            <button
-              class="btn btn-danger"
-              id="app-delete"
-              type="button"
-              @click="appDeleteDialog?.open()"
-            >
-              <AppIcon name="trash" />
-              {{ view.delete.pending ? t("app.delete.retryAction") : t("app.delete.action") }}
-            </button>
-          </div>
-        </section>
-      </AppGroup>
+      <footer class="app-page-footer">
+        <span class="caption app-page-footer__note">
+          <span class="mono"
+            >{{ view.identity.appKey }}
+            · {{ view.identity.path }} ·
+            {{ view.identity.projectName }}</span
+          >
+        </span>
+        <button
+          class="btn btn-ghost btn-sm app-footer-danger"
+          id="app-delete"
+          type="button"
+          @click="appDeleteDialog?.open()"
+        >
+          <AppIcon name="trash" />{{ t("app.delete.action") }}
+        </button>
+      </footer>
 
       <AppDeleteDialog ref="appDeleteDialog" :deletion="view.delete" @deleted="onDeleted" />
 

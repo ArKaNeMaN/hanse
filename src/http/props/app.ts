@@ -25,6 +25,7 @@ import type {
 import { appDir } from "../apps.js";
 import type { ProcessDetail, SiteModel } from "../dashboard.js";
 import { type IconName, ideFolderUrl, type RuntimeState } from "../ui.js";
+import { readBoundedAppFile } from "./dockerfile.js";
 
 export type AppImageState = "default" | "missing" | "building" | "ready" | "stale" | "error";
 
@@ -177,6 +178,8 @@ export interface AppImageProps {
   readonly pendingLock?: AppImagePendingLockView | null;
   readonly driftReasons?: readonly string[];
   readonly stages?: readonly AppImageStageView[];
+  readonly dockerfile?: string | null;
+  readonly dockerfileTruncated?: boolean;
 }
 
 export interface AppGitBranchProps {
@@ -539,12 +542,17 @@ function settingsProps(
 function imageProps(
   projectId: string,
   app: RegisteredApp,
+  appRoot: string,
   runtime: RuntimeState,
   deletionPending: boolean,
   t: Translate,
 ): AppImageProps {
   const hrefs = imageHrefs(projectId, app.appKey);
   const building = app.imageStatus === "building";
+  const dockerfile =
+    app.buildMode === "dockerfile" && app.buildDockerfile !== null
+      ? readBoundedAppFile(appRoot, app.buildDockerfile)
+      : null;
   if (!app.buildConfigured) {
     return {
       configured: false,
@@ -583,6 +591,8 @@ function imageProps(
       pendingLock: null,
       driftReasons: [],
       stages: [],
+      dockerfile: null,
+      dockerfileTruncated: false,
     };
   }
 
@@ -665,6 +675,8 @@ function imageProps(
           ]
         : [],
     stages: [],
+    dockerfile: dockerfile?.content ?? null,
+    dockerfileTruncated: dockerfile?.truncated ?? false,
   };
 }
 
@@ -951,7 +963,7 @@ export function buildAppProps(input: BuildAppPropsInput): AppProps | undefined {
       links.settings,
       t,
     ),
-    image: imageProps(project.id, app, runtime, deletionPending, t),
+    image: imageProps(project.id, app, folder, runtime, deletionPending, t),
     git: {
       apiBase,
       statusHref: `${apiBase}/status`,

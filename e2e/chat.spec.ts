@@ -374,7 +374,7 @@ test("SPA chat shows the persisted process error with Retry and history", async 
     await expect(page.locator("[data-chat-retry-agent]")).toBeVisible();
     await expect(page.locator("[data-chat-process-history]")).toHaveAttribute(
       "href",
-      `/projects/${PROJECT_TWO}/apps/gamma#process-history`,
+      `/projects/${PROJECT_TWO}/apps/gamma?tab=agent#b-activity-title`,
     );
     await expect(page.locator("[data-chat-stopped]")).toHaveCount(0);
     await page.waitForTimeout(400);

@@ -122,6 +122,7 @@ const GIT_TIMEOUTS: Record<GitOperation, number> = {
   update: 135_000,
   switch: 45_000,
   commit: 45_000,
+  "commit-staged-untracked": 45_000,
   push: 195_000,
 };
 /** Running one-shots older than this are orphans: it exceeds every one-shot operation timeout. */

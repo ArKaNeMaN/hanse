@@ -744,14 +744,43 @@ export class GitService {
           "Set user.name and user.email in the repository or host git config before committing.",
         );
       }
-      if (before.files === undefined || before.files.length === 0) {
+      const files = before.files ?? [];
+      const hasStaged = files.some((file) => file.group === "staged");
+      const hasUntracked = files.some((file) => file.group === "untracked");
+      if (!hasStaged && !hasUntracked) {
         throw new GitError("nothing_to_commit", "Nothing to commit.");
       }
       await this.#assertSigningDisabled(resolved.root);
 
-      const staged = await this.#run(resolved.root, ["add", "-A"], this.#timeouts.mutation);
-      if (staged.code !== 0) {
-        throw failureFromResult("git_failed", staged);
+      if (hasUntracked) {
+        const listed = await this.#run(
+          resolved.root,
+          ["ls-files", "--others", "--exclude-standard", "-z"],
+          this.#timeouts.status,
+        );
+        if (listed.code !== 0) {
+          throw failureFromResult("git_failed", listed);
+        }
+        const untracked = listed.stdout.split("\0").filter((entry) => entry.length > 0);
+        const batchSize = 100;
+        for (let index = 0; index < untracked.length; index += batchSize) {
+          const batch = untracked.slice(index, index + batchSize);
+          const staged = await this.#run(
+            resolved.root,
+            ["--literal-pathspecs", "add", "--", ...batch],
+            this.#timeouts.mutation,
+          );
+          if (staged.code !== 0) {
+            const detail = staged.stderr.trim() || staged.stdout.trim();
+            throw new GitError(
+              "git_failed",
+              redactAndTruncate(
+                `Staging untracked files failed; untracked changes may remain staged.${detail.length > 0 ? ` ${detail}` : ""}`,
+              ),
+              { stderr: redactAndTruncate(detail) },
+            );
+          }
+        }
       }
 
       const committed = await this.#run(

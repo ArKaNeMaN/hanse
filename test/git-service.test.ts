@@ -547,33 +547,90 @@ describe("GitService mutations", () => {
     });
   });
 
-  it("commits tracked and untracked changes while leaving ignored files out", async () => {
+  it("commits staged and untracked changes while leaving unstaged and ignored files out", async () => {
     const root = workspace();
     const { repo } = await setupOrigin(root);
     writeFileSync(path.join(repo, ".gitignore"), "ignored.txt\n");
-    await git(repo, ["add", ".gitignore"]);
-    await git(repo, ["commit", "-m", "ignore"]);
+    writeFileSync(path.join(repo, "staged.txt"), "staged\n");
+    await git(repo, ["add", ".gitignore", "staged.txt"]);
+    await git(repo, ["commit", "-m", "seed"]);
 
-    writeFileSync(path.join(repo, "tracked.txt"), "two\n");
+    writeFileSync(path.join(repo, "staged.txt"), "staged update\n");
+    await git(repo, ["add", "staged.txt"]);
+    writeFileSync(path.join(repo, "tracked.txt"), "unstaged update\n");
     writeFileSync(path.join(repo, "untracked.txt"), "untracked\n");
     writeFileSync(path.join(repo, "ignored.txt"), "ignored\n");
 
     const service = new GitService({ workspaceRoot: root });
     const resolved = await service.resolveRepository(root, "repo");
-    const result = await service.commitAll(resolved, "Commit all");
+    const result = await service.commitAll(resolved, "Commit staged and untracked");
 
     expect(result.message).toBe(`Committed as ${result.commit?.shortHash}.`);
     expect(result.commit).toMatchObject({
       shortHash: expect.any(String),
-      subject: "Commit all",
+      subject: "Commit staged and untracked",
     });
-    expect(result.status?.clean).toBe(true);
+    expect(result.status?.clean).toBe(false);
+    expect(result.status?.files).toEqual([{ path: "tracked.txt", code: "M", group: "unstaged" }]);
 
     const tracked = (await git(repo, ["ls-files"])).stdout;
+    expect(tracked).toContain("staged.txt");
     expect(tracked).toContain("untracked.txt");
     expect(tracked).not.toContain("ignored.txt");
+    expect((await git(repo, ["show", "HEAD:staged.txt"])).stdout).toBe("staged update\n");
+    expect((await git(repo, ["show", "HEAD:tracked.txt"])).stdout).not.toBe("unstaged update\n");
     const ignored = (await git(repo, ["status", "--porcelain", "--ignored"])).stdout;
     expect(ignored).toContain("!! ignored.txt");
+    expect(ignored).toContain(" M tracked.txt");
+  });
+
+  it("rejects committing when only unstaged changes exist", async () => {
+    const root = workspace();
+    const { repo } = await setupOrigin(root);
+    writeFileSync(path.join(repo, "tracked.txt"), "unstaged only\n");
+    const service = new GitService({ workspaceRoot: root });
+    const resolved = await service.resolveRepository(root, "repo");
+    await expect(service.commitAll(resolved, "nothing staged")).rejects.toMatchObject({
+      code: "nothing_to_commit",
+    });
+  });
+
+  it("handles staged deletions and literal pathspec-special untracked names", async () => {
+    const root = workspace();
+    const { repo } = await setupOrigin(root);
+    rmSync(path.join(repo, "tracked.txt"));
+    await git(repo, ["add", "-A"]);
+    writeFileSync(path.join(repo, "special [x].txt"), "brackets\n");
+    writeFileSync(path.join(repo, ":(glob)*.txt"), "magic\n");
+    const service = new GitService({ workspaceRoot: root });
+    const resolved = await service.resolveRepository(root, "repo");
+    const result = await service.commitAll(resolved, "Special commit");
+    expect(result.status?.clean).toBe(true);
+    const tracked = (await git(repo, ["ls-files"])).stdout;
+    expect(tracked).not.toContain("tracked.txt");
+    expect(tracked).toContain("special [x].txt");
+    expect(tracked).toContain(":(glob)*.txt");
+  });
+
+  it("reports staging failure when an untracked file vanishes before the add batch", async () => {
+    const root = workspace();
+    const { repo } = await setupOrigin(root);
+    writeFileSync(path.join(repo, "vanish.txt"), "gone\n");
+    let deleted = false;
+    const runner: GitRunner = async (command) => {
+      const result = await realRunner(command);
+      if (!deleted && command.args.includes("ls-files")) {
+        deleted = true;
+        rmSync(path.join(repo, "vanish.txt"));
+      }
+      return result;
+    };
+    const service = new GitService({ workspaceRoot: root, runner });
+    const resolved = await service.resolveRepository(root, "repo");
+    await expect(service.commitAll(resolved, "vanish")).rejects.toMatchObject({
+      code: "git_failed",
+      message: expect.stringContaining("Staging untracked files failed"),
+    });
   });
 
   it("rejects empty, oversized, and control-character commit messages", async () => {
@@ -626,6 +683,7 @@ describe("GitService mutations", () => {
     const root = workspace();
     const { repo } = await setupOrigin(root);
     writeFileSync(path.join(repo, "tracked.txt"), "two\n");
+    await git(repo, ["add", "tracked.txt"]);
     await git(repo, ["config", "commit.gpgsign", "true"]);
 
     const service = new GitService({ workspaceRoot: root });
@@ -639,7 +697,7 @@ describe("GitService mutations", () => {
   it("does not execute repository hooks", async () => {
     const root = workspace();
     const { repo } = await setupOrigin(root);
-    writeFileSync(path.join(repo, "tracked.txt"), "two\n");
+    writeFileSync(path.join(repo, "hook-untracked.txt"), "two\n");
     for (const name of ["pre-commit", "post-commit"]) {
       const hook = path.join(repo, ".git", "hooks", name);
       writeFileSync(hook, "#!/bin/sh\nexit 1\n");

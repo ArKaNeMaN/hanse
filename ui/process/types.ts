@@ -56,4 +56,6 @@ export interface ProcessResponse {
   readonly current: ProcessSnapshot;
   readonly events: readonly ProcessEvent[];
   readonly nextCursor: string | null;
+  /** Additive total distinct attempt count from `GET /process`; absent on legacy payloads. */
+  readonly attemptCount?: number;
 }

@@ -27,6 +27,10 @@ export interface UseAgentProcessOptions {
   readonly project: () => string;
   /** Latest process payload from `/api/ui/chat` props, or null on a legacy server. */
   readonly initial: () => ProcessSnapshot | null | undefined;
+  /** Optional `limit` for the initial `/process` history read (AppPage uses 100). */
+  readonly historyLimit?: number;
+  /** Optional listener for live process transitions; retains the single SSE owner. */
+  readonly onTransition?: (event: ProcessEvent) => void;
 }
 
 export interface UseAgentProcess {
@@ -38,6 +42,11 @@ export interface UseAgentProcess {
   readonly elapsed: ComputedRef<string>;
   readonly error: ComputedRef<ProcessError | null>;
   readonly lastEventId: ComputedRef<number>;
+  readonly historyEvents: ComputedRef<readonly ProcessEvent[] | undefined>;
+  readonly historyNextCursor: ComputedRef<string | null | undefined>;
+  readonly historyError: ComputedRef<Error | null>;
+  readonly attemptCount: ComputedRef<number | undefined>;
+  readonly subscribeTransition: (listener: (event: ProcessEvent) => void) => () => void;
   readonly refetch: () => Promise<void>;
 }
 
@@ -47,8 +56,11 @@ function encoded(value: string): string {
   return encodeURIComponent(value);
 }
 
-function processPath(appKey: string, project: string): string {
-  return `/api/apps/${encoded(appKey)}/process?project=${encoded(project)}`;
+function processPath(appKey: string, project: string, limit?: number): string {
+  const query = `project=${encoded(project)}`;
+  return `/api/apps/${encoded(appKey)}/process?${query}${
+    limit === undefined ? "" : `&limit=${encoded(String(limit))}`
+  }`;
 }
 
 function processEventsPath(appKey: string, project: string): string {
@@ -143,11 +155,15 @@ export function useAgentProcess(options: UseAgentProcessOptions): UseAgentProces
   let streamKey = "";
   let refetching: Promise<void> | undefined;
   let connectQueued = false;
+  const transitionListeners = new Set<(event: ProcessEvent) => void>();
 
   const processQuery = useQuery<ProcessResponse>({
     queryKey: computed(() => ["agent-process", options.project(), options.appKey()]),
     queryFn: ({ signal }) =>
-      apiQuery<ProcessResponse>(processPath(options.appKey(), options.project()), { signal }),
+      apiQuery<ProcessResponse>(
+        processPath(options.appKey(), options.project(), options.historyLimit),
+        { signal },
+      ),
     enabled: computed(() => options.appKey().length > 0),
     staleTime: 5_000,
     retry: false,
@@ -190,6 +206,23 @@ export function useAgentProcess(options: UseAgentProcessOptions): UseAgentProces
   const updatedAt = computed<string | null>(() => current.value?.updatedAt ?? null);
   const error = computed<ProcessError | null>(() => current.value?.error ?? null);
   const lastEventId = computed(() => current.value?.lastEventId ?? 0);
+  const historyEvents = computed<readonly ProcessEvent[] | undefined>(
+    () => processQuery.data.value?.events,
+  );
+  const historyNextCursor = computed<string | null | undefined>(
+    () => processQuery.data.value?.nextCursor,
+  );
+  const historyError = computed<Error | null>(() =>
+    processQuery.error.value instanceof Error ? processQuery.error.value : null,
+  );
+  const attemptCount = computed<number | undefined>(() => processQuery.data.value?.attemptCount);
+
+  function subscribeTransition(listener: (event: ProcessEvent) => void): () => void {
+    transitionListeners.add(listener);
+    return () => {
+      transitionListeners.delete(listener);
+    };
+  }
 
   const active = computed(() => state.value === "starting" || phase.value === "stopping");
 
@@ -256,6 +289,14 @@ export function useAgentProcess(options: UseAgentProcessOptions): UseAgentProces
           return;
         }
         current.value = snapshotFromTransition(event, previous);
+        options.onTransition?.(event);
+        for (const listener of [...transitionListeners]) {
+          try {
+            listener(event);
+          } catch {
+            // One consumer must not affect the stream or other listeners.
+          }
+        }
       },
       onWarning: () => requestRefetch(),
       onResync: () => requestRefetch(),
@@ -347,6 +388,11 @@ export function useAgentProcess(options: UseAgentProcessOptions): UseAgentProces
     elapsed,
     error,
     lastEventId,
+    historyEvents,
+    historyNextCursor,
+    historyError,
+    attemptCount,
+    subscribeTransition,
     refetch,
   };
 }

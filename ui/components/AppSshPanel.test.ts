@@ -1,8 +1,9 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { chooseTargetOption } from "../../test/ui/target-selector.js";
 import { ApiError } from "../api.js";
-import type { AppSshProps } from "../app-types.js";
+import type { AppSshAuditProps, AppSshHostProps, AppSshProps } from "../app-types.js";
 import { useToastStore } from "../stores/toasts.js";
 import AppSshPanel from "./AppSshPanel.vue";
 
@@ -16,58 +17,28 @@ vi.mock("../api.js", async (importOriginal) => {
   return { ...actual, apiQuery: mocks.apiQuery, apiMutation: mocks.apiMutation };
 });
 
-const SSH: AppSshProps = {
-  href: "/ssh?project=p&app=alpha",
-  available: true,
-  hosts: 1,
-  pendingApprovals: 1,
-  grants: [
-    {
-      id: "grant-1",
-      hostId: "host-1",
-      hostName: "test-host",
-      approvalId: "approval-1",
-      grantedBy: "operator",
-      grantedAt: "2026-10-28T10:00:00.000Z",
-      lastUsedAt: "2026-10-28T10:01:00.000Z",
-      idleExpiresAt: "2099-10-28T10:31:00.000Z",
-      absoluteExpiresAt: "2099-10-28T18:00:00.000Z",
-      revokedAt: null,
-      state: "active",
-    },
-  ],
-  approvals: [
-    {
-      id: "approval-2",
-      hostId: "host-1",
-      hostName: "test-host",
-      action: "exec",
-      commandPreview: "echo e2e",
-      status: "pending",
-      requestedAt: "2026-10-28T10:00:00.000Z",
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      decidedAt: null,
-      grantId: null,
-    },
-  ],
-  audit: [
-    {
-      id: 1,
-      hostId: "host-1",
-      hostName: "test-host",
-      action: "exec",
-      commandPreview: "uptime",
-      startedAt: "2026-10-28T10:00:00.000Z",
-      finishedAt: "2026-10-28T10:00:01.000Z",
-      exitCode: 0,
-      errorCode: null,
-      outcome: "ok",
-    },
-  ],
-};
+const NOW = Date.now();
+const ago = (ms: number): string => new Date(NOW - ms).toISOString();
+const future = (ms: number): string => new Date(NOW + ms).toISOString();
 
-const HOSTS = {
-  hosts: [
+function audit(id: number, overrides: Partial<AppSshAuditProps> = {}): AppSshAuditProps {
+  return {
+    id,
+    hostId: "host-1",
+    hostName: "test-host",
+    action: "exec",
+    commandPreview: `cmd-${id}`,
+    startedAt: ago(id * 60_000),
+    finishedAt: ago(id * 60_000 - 1000),
+    exitCode: 0,
+    errorCode: null,
+    outcome: "ok",
+    ...overrides,
+  };
+}
+
+function hosts(): readonly AppSshHostProps[] {
+  return [
     {
       id: "host-1",
       name: "test-host",
@@ -90,9 +61,65 @@ const HOSTS = {
       grant: null,
       pendingApprovals: 0,
     },
-  ],
-  grants: [],
-};
+  ];
+}
+
+function props(overrides: Partial<AppSshProps> = {}): AppSshProps {
+  return {
+    href: "/ssh?project=p&app=alpha",
+    available: true,
+    hosts: 1,
+    pendingApprovals: 1,
+    grants: [
+      {
+        id: "grant-1",
+        hostId: "host-1",
+        hostName: "test-host",
+        approvalId: "approval-1",
+        grantedBy: "operator",
+        grantedAt: ago(3_600_000),
+        lastUsedAt: ago(600_000),
+        idleExpiresAt: future(1_800_000),
+        absoluteExpiresAt: future(28_800_000),
+        revokedAt: null,
+        state: "active",
+      },
+      {
+        id: "grant-old",
+        hostId: "host-2",
+        hostName: "old-host",
+        approvalId: "approval-old",
+        grantedBy: "operator",
+        grantedAt: ago(7_200_000),
+        lastUsedAt: ago(7_000_000),
+        idleExpiresAt: ago(3_600_000),
+        absoluteExpiresAt: ago(1_000_000),
+        revokedAt: null,
+        state: "expired",
+      },
+    ],
+    approvals: [
+      {
+        id: "approval-2",
+        hostId: "host-1",
+        hostName: "test-host",
+        action: "exec",
+        commandPreview: "echo e2e",
+        status: "pending",
+        requestedAt: ago(120_000),
+        expiresAt: future(600_000),
+        decidedAt: null,
+        grantId: null,
+      },
+    ],
+    audit: [
+      audit(1, { outcome: "error", errorCode: "ssh_failed", commandPreview: "error-cmd" }),
+      audit(2, { commandPreview: "ok-cmd" }),
+      audit(3, { outcome: "exit", commandPreview: "exit-cmd" }),
+    ],
+    ...overrides,
+  };
+}
 
 function toasts() {
   return useToastStore().toasts;
@@ -100,20 +127,38 @@ function toasts() {
 
 function mountPanel(
   overrides: Partial<AppSshProps> = {},
-  disabled = false,
-  listeners: Record<string, unknown> = {},
+  options: { disabled?: boolean; active?: boolean; listeners?: Record<string, unknown> } = {},
 ) {
   return mount(AppSshPanel, {
-    props: { ssh: { ...SSH, ...overrides }, projectId: "p", appKey: "alpha", disabled },
-    attrs: listeners,
+    props: {
+      ssh: props(overrides),
+      projectId: "p",
+      appKey: "alpha",
+      disabled: options.disabled ?? false,
+      active: options.active ?? false,
+    },
+    attrs: options.listeners ?? {},
     global: { plugins: [createPinia()] },
   });
 }
 
-async function openManage(wrapper: ReturnType<typeof mountPanel>): Promise<void> {
-  const manage = wrapper.get("#ssh-access-manage");
-  (manage.element as HTMLDetailsElement).open = true;
-  await manage.trigger("toggle");
+function mockAllowlist(
+  initial: readonly AppSshHostProps[] = [hosts()[0]!],
+  next: readonly AppSshHostProps[] = hosts(),
+): void {
+  mocks.apiQuery.mockImplementation((url: string) => {
+    if (url === "/api/ssh/hosts") return Promise.resolve({ hosts: hosts() });
+    if (url.endsWith("/ssh?project=p&app=alpha") || url === "/api/projects/p/apps/alpha/ssh") {
+      return Promise.resolve({ hosts: initial, grants: [] });
+    }
+    if (url.includes("/ssh/audit?")) return Promise.resolve({ audit: [] });
+    return Promise.reject(new Error(`unexpected query ${url}`));
+  });
+  mocks.apiMutation.mockResolvedValue({ hosts: next, grants: [] });
+}
+
+async function activate(wrapper: VueWrapper): Promise<void> {
+  await wrapper.setProps({ active: true });
   await flushPromises();
 }
 
@@ -124,48 +169,72 @@ describe("AppSshPanel", () => {
     mocks.apiMutation.mockReset();
   });
 
-  it("renders grants, approvals, audit, and the manage link", () => {
+  it("renders access cards, active grants only, approvals, and audit fallback", () => {
     const wrapper = mountPanel();
-    expect(wrapper.get("#ssh-panel").text()).toContain("1 allowed host");
-    expect(wrapper.get("#ssh-panel").text()).toContain("1 pending approval");
+    expect(wrapper.get("#ssh-panel").text()).toContain("Pending approvals");
+    expect(wrapper.get("#ssh-approvals, #ssh-panel").text()).toContain("echo e2e");
     expect(wrapper.get("#ssh-grants").text()).toContain("test-host");
-    expect(wrapper.get("#ssh-grants").text()).toContain("Revoke");
-    expect(wrapper.get("#ssh-approvals").text()).toContain("echo e2e");
-    expect(wrapper.get("#ssh-approvals").text()).toContain("Approve");
-    expect(wrapper.get("#ssh-approvals").text()).toContain("Reject");
-    expect(wrapper.get("#ssh-audit").text()).toContain("uptime");
-    expect(wrapper.find("#ssh-manage").attributes("href")).toBe("/ssh?project=p&app=alpha");
+    expect(wrapper.get("#ssh-grants").text()).not.toContain("old-host");
+    expect(wrapper.text()).toContain("latest 3 loaded");
+    expect(wrapper.get("#ssh-audit").text()).toContain("error-cmd");
     expect(wrapper.find("style").exists()).toBe(false);
     expect(wrapper.html()).not.toContain("PRIVATE KEY");
   });
 
-  it("loads the allowlist, saves checked hosts, and refreshes", async () => {
-    mocks.apiQuery.mockResolvedValue(HOSTS);
-    mocks.apiMutation.mockResolvedValue(HOSTS);
-    const onChanged = vi.fn();
-    const wrapper = mountPanel({}, false, { onChanged });
+  it("loads hosts only when Access becomes active", async () => {
+    mockAllowlist();
+    const wrapper = mountPanel();
+    expect(mocks.apiQuery).not.toHaveBeenCalled();
 
-    await openManage(wrapper);
+    await activate(wrapper);
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/ssh/hosts");
     expect(mocks.apiQuery).toHaveBeenCalledWith("/api/projects/p/apps/alpha/ssh");
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/apps/alpha/ssh/audit?project=p&limit=200");
     expect(wrapper.get("#ssh-allowlist").text()).toContain("test-host");
-    expect(wrapper.get("#ssh-allowlist").text()).toContain("second-host");
+    expect(wrapper.get("#ssh-allowlist").text()).not.toContain("second-host");
+  });
 
-    const checkboxes = wrapper.findAll("#ssh-allowlist input[type='checkbox']");
-    await checkboxes[1]?.setValue(true);
-    await wrapper.get("#ssh-allowlist-save").trigger("click");
+  it("quick-adds an unallowed host and removes an allowed host", async () => {
+    mockAllowlist([hosts()[0]!], hosts());
+    const onChanged = vi.fn();
+    const wrapper = mountPanel({}, { active: true, listeners: { onChanged } });
+    await flushPromises();
+
+    await chooseTargetOption(wrapper, "#ssh-host-add", "second-host · 203.0.113.11");
+    await wrapper.get("#ssh-host-add-button").trigger("click");
     await flushPromises();
 
     expect(mocks.apiMutation).toHaveBeenCalledWith("/api/projects/p/apps/alpha/ssh", {
       json: { hostIds: ["host-1", "host-2"] },
     });
-    expect(toasts().map((toast) => toast.message)).toContain("Allowlist saved");
+    expect(wrapper.get("#ssh-allowlist").text()).toContain("second-host");
     expect(onChanged).toHaveBeenCalledTimes(1);
+
+    mocks.apiMutation.mockResolvedValue({ hosts: [hosts()[1]!], grants: [] });
+    await wrapper.get("[data-remove-host-id='host-1']").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#ssh-allowlist").text()).not.toContain("test-host");
+    expect(wrapper.get("#ssh-allowlist").text()).toContain("second-host");
+    expect(onChanged).toHaveBeenCalledTimes(2);
   });
 
-  it("revokes a grant through the app-scoped handler", async () => {
-    mocks.apiMutation.mockResolvedValue({ revoked: true });
+  it("keeps local state on allowlist failure and shows an error", async () => {
+    mockAllowlist();
+    mocks.apiMutation.mockRejectedValue(new ApiError("denied", 403));
+    const wrapper = mountPanel({}, { active: true });
+    await flushPromises();
+    await wrapper.get("[data-remove-host-id='host-1']").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#ssh-allowlist").text()).toContain("test-host");
+    expect(wrapper.text()).toContain("denied");
+  });
+
+  it("revokes a grant and approves/rejects an approval", async () => {
+    mockAllowlist();
+    mocks.apiMutation.mockResolvedValue({});
     const onChanged = vi.fn();
-    const wrapper = mountPanel({}, false, { onChanged });
+    const wrapper = mountPanel({}, { active: true, listeners: { onChanged } });
+    await flushPromises();
 
     await wrapper
       .get("#ssh-grants")
@@ -173,86 +242,117 @@ describe("AppSshPanel", () => {
       .find((button) => button.text() === "Revoke")
       ?.trigger("click");
     await flushPromises();
-
     expect(mocks.apiMutation).toHaveBeenCalledWith(
       "/api/projects/p/apps/alpha/ssh/grants/grant-1/revoke",
       { json: {} },
     );
-    expect(toasts().map((toast) => toast.message)).toContain("Grant revoked");
-    expect(onChanged).toHaveBeenCalledTimes(1);
-  });
 
-  it("approves and rejects pending approvals", async () => {
-    mocks.apiMutation.mockResolvedValue({ approved: true });
-    const wrapper = mountPanel();
-
-    const approve = wrapper
-      .get("#ssh-approvals")
+    const approval = wrapper.get(".app-approval");
+    await approval
       .findAll("button")
-      .find((button) => button.text() === "Approve");
-    await approve?.trigger("click");
+      .find((button) => button.text().includes("Approve"))
+      ?.trigger("click");
     await flushPromises();
-    const reject = wrapper
-      .get("#ssh-approvals")
+    await approval
       .findAll("button")
-      .find((button) => button.text() === "Reject");
-    await reject?.trigger("click");
+      .find((button) => button.text().includes("Reject"))
+      ?.trigger("click");
     await flushPromises();
-
-    expect(mocks.apiMutation).toHaveBeenNthCalledWith(
-      1,
+    expect(mocks.apiMutation).toHaveBeenCalledWith(
       "/api/apps/alpha/ssh/approvals/approval-2/decision?project=p",
       { json: { decision: "approve" } },
     );
-    expect(mocks.apiMutation).toHaveBeenNthCalledWith(
-      2,
+    expect(mocks.apiMutation).toHaveBeenCalledWith(
       "/api/apps/alpha/ssh/approvals/approval-2/decision?project=p",
       { json: { decision: "reject" } },
     );
+    expect(toasts().map((toast) => toast.message)).toContain("Grant revoked");
     expect(toasts().map((toast) => toast.message)).toContain("Approval recorded");
+    expect(onChanged).toHaveBeenCalledTimes(3);
   });
 
-  it("refreshes the audit read", async () => {
-    mocks.apiQuery.mockResolvedValue({
-      audit: [
-        {
-          ...SSH.audit[0],
-          id: 2,
-          commandPreview: "audit-after-refresh",
-        },
-      ],
+  it("filters audit to the last 7 days, defaults to Errors, caps at 5, and labels bounded data", async () => {
+    const entries = [
+      ...Array.from({ length: 6 }, (_, index) =>
+        audit(10 + index, {
+          action: "download",
+          outcome: "error",
+          errorCode: "ssh_failed",
+          commandPreview: `err-${index}`,
+        }),
+      ),
+      audit(20, {
+        action: "upload",
+        outcome: "ok",
+        commandPreview: "upload-cmd",
+        startedAt: ago(30_000),
+      }),
+      audit(30, {
+        action: "exec",
+        outcome: "ok",
+        commandPreview: "exec-cmd",
+        startedAt: ago(45_000),
+      }),
+      audit(99, {
+        outcome: "error",
+        startedAt: ago(8 * 24 * 60 * 60 * 1000),
+        commandPreview: "old-error",
+      }),
+    ];
+    mocks.apiQuery.mockImplementation((url: string) => {
+      if (url.includes("/ssh/audit?")) return Promise.resolve({ audit: entries });
+      if (url === "/api/ssh/hosts") return Promise.resolve({ hosts: hosts() });
+      return Promise.resolve({ hosts: [hosts()[0]!], grants: [] });
     });
-    const wrapper = mountPanel();
+    const wrapper = mountPanel({}, { active: true });
+    await flushPromises();
+    expect(wrapper.get("#ssh-audit").text()).not.toContain("old-error");
+    expect(wrapper.findAll("#ssh-audit tbody tr")).toHaveLength(5);
+    expect(wrapper.get("#ssh-audit-caption").text()).toBe("5 of 8 in last 7 days");
+    expect(wrapper.get("#ssh-audit").text()).toContain("err-0");
+    expect(wrapper.get("#ssh-audit").text()).not.toContain("upload-cmd");
+
+    await wrapper.get('[data-filter="all"]').trigger("click");
+    expect(wrapper.findAll("#ssh-audit tbody tr")).toHaveLength(5);
+    expect(wrapper.get("#ssh-audit").text()).toContain("upload-cmd");
+
+    await wrapper.get('[data-filter="exec"]').trigger("click");
+    expect(wrapper.get("#ssh-audit").text()).toContain("exec-cmd");
+    expect(wrapper.get("#ssh-audit-caption").text()).toBe("1 of 8 in last 7 days");
 
     await wrapper.get("#ssh-audit-refresh").trigger("click");
     await flushPromises();
-
-    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/apps/alpha/ssh/audit?project=p&limit=30");
-    expect(wrapper.get("#ssh-audit").text()).toContain("audit-after-refresh");
+    expect(mocks.apiQuery).toHaveBeenCalledWith("/api/apps/alpha/ssh/audit?project=p&limit=200");
+    expect(toasts().map((toast) => toast.message)).toContain("Audit refreshed.");
   });
 
-  it("disables destructive actions and maps failures to toasts", async () => {
-    mocks.apiMutation.mockRejectedValue(new ApiError("grant is gone", 404));
-    const wrapper = mountPanel({}, true);
-
-    expect(wrapper.get("#ssh-grants").findAll("button")[0]?.attributes("disabled")).toBeDefined();
-    expect(
-      wrapper.get("#ssh-approvals").findAll("button")[0]?.attributes("disabled"),
-    ).toBeDefined();
-    expect(wrapper.get("#ssh-audit-refresh").attributes("disabled")).toBeUndefined();
-  });
-
-  it("surfaces an action failure as an error toast", async () => {
-    mocks.apiMutation.mockRejectedValue(new ApiError("grant is gone", 404));
-    const wrapper = mountPanel();
-
-    const revoke = wrapper
-      .get("#ssh-grants")
-      .findAll("button")
-      .find((button) => button.text() === "Revoke");
-    await revoke?.trigger("click");
+  it("does not let a prop refresh clobber fetched audit rows and marks the 200 cap", async () => {
+    const capped = Array.from({ length: 200 }, (_, index) =>
+      audit(100 + index, { commandPreview: `row-${index}` }),
+    );
+    mocks.apiQuery.mockImplementation((url: string) => {
+      if (url.includes("/ssh/audit?")) return Promise.resolve({ audit: capped });
+      if (url === "/api/ssh/hosts") return Promise.resolve({ hosts: hosts() });
+      return Promise.resolve({ hosts: [hosts()[0]!], grants: [] });
+    });
+    const wrapper = mountPanel({}, { active: true });
     await flushPromises();
+    expect(wrapper.text()).toContain("latest 200 loaded");
+    await wrapper.get('[data-filter="all"]').trigger("click");
+    await wrapper.setProps({
+      ssh: props({ audit: [audit(1, { commandPreview: "fallback-cmd" })] }),
+    });
+    expect(wrapper.get("#ssh-audit").text()).toContain("row-0");
+    expect(wrapper.get("#ssh-audit").text()).not.toContain("fallback-cmd");
+  });
 
-    expect(toasts().map((toast) => toast.message)).toContain("grant is gone");
+  it("disables destructive actions while disabled and maps failures to toasts", async () => {
+    mockAllowlist();
+    mocks.apiMutation.mockRejectedValue(new ApiError("grant is gone", 404));
+    const wrapper = mountPanel({}, { disabled: true, active: true });
+    await flushPromises();
+    expect(wrapper.get("#ssh-grants").findAll("button")[0]?.attributes("disabled")).toBeDefined();
+    expect(wrapper.get(".app-approval").findAll("button")[0]?.attributes("disabled")).toBeDefined();
+    expect(wrapper.get("#ssh-host-add-button").attributes("disabled")).toBeDefined();
   });
 });

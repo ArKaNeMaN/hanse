@@ -264,6 +264,12 @@ describe("runner git request validation", () => {
       operation: "commit",
       message: "test commit",
     });
+    expect(
+      validateGitRequest({ operation: "commit-staged-untracked", message: "  selective  " }),
+    ).toEqual({
+      operation: "commit-staged-untracked",
+      message: "selective",
+    });
   });
 
   it("rejects unknown operations, fields, and misplaced arguments", () => {
@@ -273,6 +279,7 @@ describe("runner git request validation", () => {
     expectConfigError(() => validateGitRequest({ operation: "fetch", message: "x" }));
     expectConfigError(() => validateGitRequest({ operation: "switch" }));
     expectConfigError(() => validateGitRequest({ operation: "commit" }));
+    expectConfigError(() => validateGitRequest({ operation: "commit-staged-untracked" }));
   });
 
   it("rejects traversal, option-looking, and malformed branch names", () => {
@@ -347,6 +354,10 @@ describe("RunnerService git one-shot execution", () => {
     await service.git("project:a", { operation: "push" });
     await service.git("project:a", { operation: "switch", branch: "feature" });
     await service.git("project:a", { operation: "commit", message: "test commit" });
+    await service.git("project:a", {
+      operation: "commit-staged-untracked",
+      message: "selective commit",
+    });
 
     const networks = docker.creates.map((options) => options.networkMode ?? options.networkName);
     expect(networks).toEqual([
@@ -355,7 +366,10 @@ describe("RunnerService git one-shot execution", () => {
       "hanse-app-project-a",
       "none",
       "none",
+      "none",
     ]);
+    expect(docker.creates[5]?.env.HANSE_GIT_OP).toBe("commit-staged-untracked");
+    expect(docker.creates[5]?.env.HANSE_GIT_MESSAGE).toBe("selective commit");
   });
 
   it("rejects unknown, unmanaged, and stopped app containers", async () => {

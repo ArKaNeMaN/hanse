@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { AppStreamRegistry } from "../attachments/streams.js";
 import { processEvents } from "../opencode/process-events.js";
-import { type ProcessEvent, readProcessEvents, readProcessSnapshot } from "../store/process.js";
+import {
+  type ProcessEvent,
+  readProcessAttemptCount,
+  readProcessEvents,
+  readProcessSnapshot,
+} from "../store/process.js";
 import { findApp } from "./apps.js";
 import { principalFrom } from "./auth.js";
 import { registerSseDrain } from "./deploy.js";
@@ -112,6 +117,7 @@ export function handleProcess(deps: HttpDeps, request: HttpRequest): HttpRespons
       },
       events: page.events,
       nextCursor: page.nextCursor === null ? null : String(page.nextCursor),
+      attemptCount: readProcessAttemptCount(deps.db, found.app.id),
     },
     { "cache-control": "no-store" },
   );

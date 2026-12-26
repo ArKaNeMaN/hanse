@@ -1,6 +1,15 @@
 # Design - Git workbench
 
-Status: approved (Oracle PASS-WITH-CHANGES); implemented and verified (2026-10-19).
+Status: approved (Oracle PASS-WITH-CHANGES); implemented and verified (2026-10-19). Amended by
+[Application page sections redesign](./0059-application-page-redesign.md) (journal 0078):
+- the normal application page shows a summary-only Repository card with `Update` (fetch plus
+  fast-forward update), `Commit`, and `Push`; the file list, fetch button, branch switcher, and
+  remotes card are no longer part of the page;
+- `POST .../git/commit` now commits already-staged entries plus untracked non-ignored files in one
+  commit while leaving unstaged modifications untouched. It is fail-closed with `runner_outdated`
+  when the runner or app image still implements the old commit-all operation.
+
+The original design below remains as historical context for the earlier workbench.
 
 ## Context
 

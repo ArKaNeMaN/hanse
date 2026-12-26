@@ -464,7 +464,7 @@ describe("git HTTP API", () => {
     expect(parse<{ message: string }>(pushed).message).toBe("Pushed to origin/main.");
   });
 
-  it("commits all changes", async () => {
+  it("commits staged and untracked changes while keeping unstaged changes", async () => {
     const f = await fixture();
     writeFileSync(path.join(f.repo, "tracked.txt"), "two\n");
     writeFileSync(path.join(f.repo, "untracked.txt"), "untracked\n");
@@ -474,11 +474,12 @@ describe("git HTTP API", () => {
     const payload = parse<{
       message: string;
       commit: { shortHash: string; subject: string };
-      status: { clean: boolean };
+      status: { clean: boolean; files: Array<{ path: string; group: string }> };
     }>(response);
     expect(payload.message).toBe(`Committed as ${payload.commit.shortHash}.`);
     expect(payload.commit.subject).toBe("API commit");
-    expect(payload.status.clean).toBe(true);
+    expect(payload.status.clean).toBe(false);
+    expect(payload.status.files).toEqual([{ path: "tracked.txt", code: "M", group: "unstaged" }]);
     expect((await git(f.repo, ["ls-files"])).stdout).toContain("untracked.txt");
   });
 

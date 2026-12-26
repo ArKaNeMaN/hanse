@@ -18,12 +18,34 @@ const GIT_TIMEOUTS: Record<GitRequest["operation"], number> = {
   status: 60_000,
   switch: 60_000,
   commit: 60_000,
+  "commit-staged-untracked": 60_000,
   fetch: 150_000,
   update: 150_000,
   push: 210_000,
 };
 const GIT_TEST_TIMEOUT_MS = 75_000;
 const ERROR_EXCERPT_CHARS = 300;
+const OUTDATED_SANDBOX_PATTERNS = [
+  /git operation must be one of:/i,
+  /unknown git request field/i,
+  /invalid git request/i,
+  /does not provide \/usr\/local\/bin\/hanse git-op/i,
+  /exited with code 127 without a result/i,
+  /unknown git operation/i,
+];
+
+function isOutdatedSandboxError(error: unknown): boolean {
+  if (!(error instanceof GitError)) return false;
+  if (
+    error.code !== "invalid_input" &&
+    error.code !== "git_failed" &&
+    error.code !== "runner_required"
+  ) {
+    return false;
+  }
+  const detail = `${error.message} ${error.stderr ?? ""}`;
+  return OUTDATED_SANDBOX_PATTERNS.some((pattern) => pattern.test(detail));
+}
 
 function transportMessage(error: unknown): string {
   if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
@@ -84,7 +106,17 @@ export class RunnerGitClient {
   }
 
   async commitAll(resolved: ResolvedRepository, message: string): Promise<GitActionResult> {
-    return this.#action(resolved, { operation: "commit", message });
+    try {
+      return await this.#action(resolved, { operation: "commit-staged-untracked", message });
+    } catch (error) {
+      if (isOutdatedSandboxError(error)) {
+        throw new GitError(
+          "runner_outdated",
+          "The git runner or application image is outdated; rebuild the application image and restart the agent to use the new commit behavior.",
+        );
+      }
+      throw error;
+    }
   }
 
   async push(resolved: ResolvedRepository): Promise<GitActionResult> {

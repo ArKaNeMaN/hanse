@@ -333,4 +333,63 @@ describe("AppImagePanel", () => {
     expect(wrapper.get("#image-lock").text()).toContain("2.4.1");
     expect(wrapper.get("#image-lock").text()).toContain("4f2a9c1");
   });
+  it("opens image details with packages, Dockerfile, and truncation note", async () => {
+    const wrapper = mount(AppImagePanel, {
+      props: {
+        image: image({
+          mode: "dockerfile",
+          dockerfile: "FROM agent-default:latest\nRUN echo ok\n",
+          dockerfileTruncated: true,
+        }),
+        live: live({}),
+      },
+    });
+    await wrapper.get("#image-details-button").trigger("click");
+    const dialog = wrapper.get("#image-details-dialog");
+    expect(dialog.attributes("open")).toBeDefined();
+    expect(dialog.text()).toContain("Image details");
+    expect(wrapper.get("#image-details-dockerfile").text()).toContain("FROM agent-default:latest");
+    expect(wrapper.get("#image-details-dockerfile-truncated").text()).toContain("64 KiB");
+    expect(
+      wrapper.get("#image-details-packages-empty, #image-details-packages-title").text(),
+    ).toContain("Packages");
+    await wrapper.get("#image-details-dialog .dialog-close").trigger("click");
+    expect(wrapper.get("#image-details-dialog").attributes("open")).toBeUndefined();
+  });
+
+  it("shows package details, loading, and live error states in the details dialog", async () => {
+    const packages = mount(AppImagePanel, {
+      props: {
+        image: image({ mode: "packages", ref: "hanse-alpha:pkg" }),
+        live: live({ mode: "packages", packages: { npm: ["fastify@5.1.0"], pip: ["zod>=3"] } }),
+      },
+    });
+    await packages.get("#image-details-button").trigger("click");
+    const pkgDialog = packages.get("#image-details-dialog");
+    expect(pkgDialog.text()).toContain("Packages mode does not use a Dockerfile");
+    expect(pkgDialog.text()).toContain("fastify");
+    expect(pkgDialog.text()).toContain("zod");
+
+    const loading = mount(AppImagePanel, { props: { image: image({ mode: "dockerfile" }) } });
+    await loading.get("#image-details-button").trigger("click");
+    expect(loading.get("#image-details-dialog").text()).toContain("Loading package details");
+    expect(loading.get("#image-details-dialog").text()).toContain("Loading Dockerfile");
+
+    const failed = mount(AppImagePanel, {
+      props: { image: image({ mode: "dockerfile" }), live: null, liveError: "live read failed" },
+    });
+    await failed.get("#image-details-button").trigger("click");
+    expect(failed.get("#image-details-dialog").text()).toContain("live read failed");
+  });
+
+  it("does not claim empty packages before live data loads", async () => {
+    const wrapper = mount(AppImagePanel, {
+      props: {
+        image: image({ mode: "packages", packages: null }),
+        live: live({ mode: "packages", packages: {} }),
+      },
+    });
+    await wrapper.get("#image-details-button").trigger("click");
+    expect(wrapper.get("#image-details-packages-empty").text()).toContain("No packages");
+  });
 });

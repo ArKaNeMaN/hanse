@@ -370,6 +370,33 @@ const lockGroups = computed<readonly LockGroup[]>(() => {
 const historyDialog = ref<HTMLDialogElement | null>(null);
 const logDialog = ref<HTMLDialogElement | null>(null);
 const rollbackDialog = ref<HTMLDialogElement | null>(null);
+const detailsDialog = ref<HTMLDialogElement | null>(null);
+const detailsOpen = ref(false);
+const dockerfileText = computed(() => props.image.dockerfile ?? null);
+const dockerfileTruncated = computed(() => props.image.dockerfileTruncated === true);
+const liveLoaded = computed(() => props.live !== undefined && props.live !== null);
+const packageDataAvailable = computed(
+  () =>
+    lock.value !== null ||
+    lockGroups.value.length > 0 ||
+    packages.value !== null ||
+    liveLoaded.value,
+);
+const packageDetailsStatus = computed<"default" | "loading" | "error" | "ready">(() => {
+  if (!configured.value) return "default";
+  if (liveLoaded.value) return "ready";
+  if ((props.liveError ?? null) !== null) return "error";
+  if (props.live === undefined) return "loading";
+  return "loading";
+});
+const dockerfileStatus = computed<"packages" | "loading" | "ready" | "empty" | "unavailable">(
+  () => {
+    if (mode.value === "packages") return "packages";
+    if (props.live === undefined && dockerfileText.value === null) return "loading";
+    if (dockerfileText.value === null) return "unavailable";
+    return dockerfileText.value.length === 0 ? "empty" : "ready";
+  },
+);
 const history = ref<AppImageHistoryView | null>(null);
 const historyLoading = ref(false);
 const historyError = ref<string | null>(null);
@@ -387,6 +414,16 @@ function showDialog(dialog: HTMLDialogElement | null): void {
 
 function closeDialog(dialog: HTMLDialogElement | null): void {
   if (dialog?.open) dialog.close();
+}
+
+function openDetails(): void {
+  detailsOpen.value = true;
+  showDialog(detailsDialog.value);
+}
+
+function closeDetails(): void {
+  detailsOpen.value = false;
+  closeDialog(detailsDialog.value);
 }
 
 function errorText(error: unknown, fallback: string): string {
@@ -588,6 +625,17 @@ onMounted(() => {
         <span class="badge badge--mono" id="image-mode">{{ modeLabel }}</span>
       </div>
       <div class="cluster">
+        <button
+          v-if="configured"
+          class="btn btn-ghost btn-sm"
+          id="image-details-button"
+          type="button"
+          :disabled="blocked"
+          @click="openDetails"
+        >
+          <AppIcon name="code" />
+          <span class="btn__label">{{ t("app.image.buttons.details") }}</span>
+        </button>
         <button
           v-if="configured"
           class="btn btn-secondary btn-sm"
@@ -1093,6 +1141,158 @@ onMounted(() => {
                 ? t("app.image.actions.rollBackRestart")
                 : t("app.image.actions.rollBack")
             }}</span>
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog
+      ref="detailsDialog"
+      class="dialog dialog--wide"
+      id="image-details-dialog"
+      aria-labelledby="image-details-title"
+      @cancel.prevent="closeDetails"
+      @keydown.esc="closeDetails"
+      @click="(event) => event.target === detailsDialog && closeDetails()"
+    >
+      <div class="dialog__frame image-dialog">
+        <div class="dialog__head">
+          <div>
+            <h2 class="dialog__title" id="image-details-title">
+              {{ t("app.image.details.title") }}
+            </h2>
+            <p class="dialog__meta">{{ refLabel }} · {{ modeLabel }}</p>
+          </div>
+          <button
+            class="dialog-close"
+            type="button"
+            :aria-label="t('common.close')"
+            @click="closeDetails"
+          >
+            {{ t("common.close") }}
+          </button>
+        </div>
+        <div class="dialog__body image-dialog__body">
+          <dl class="image-facts">
+            <div>
+              <dt>{{ t("app.image.facts.hash") }}</dt>
+              <dd class="mono">{{ hash ?? "—" }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("app.image.facts.base") }}</dt>
+              <dd>
+                {{
+                  baseKind === null
+                    ? t("app.image.baseKinds.unknown")
+                    : (BASE_KIND_LABELS[baseKind] ?? t("app.image.baseKinds.unknown"))
+                }}
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("app.image.facts.baseDigest") }}</dt>
+              <dd class="mono">{{ baseDigest ?? "—" }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("app.image.facts.lock") }}</dt>
+              <dd class="mono">{{ lock?.digest ?? "—" }}</dd>
+            </div>
+            <div>
+              <dt>{{ t("app.image.facts.built") }}</dt>
+              <dd>
+                <time v-if="builtAt !== null" :datetime="builtAt" :title="absoluteTime(builtAt)">{{
+                  absoluteTime(builtAt)
+                }}</time>
+                <span v-else>{{ t("app.image.facts.never") }}</span>
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("app.image.facts.previousImage") }}</dt>
+              <dd class="mono">{{ rollbackRef ?? "—" }}</dd>
+            </div>
+          </dl>
+
+          <section class="image-details-section" aria-labelledby="image-details-packages-title">
+            <h3 class="overline" id="image-details-packages-title">
+              {{ t("app.image.details.packagesTitle") }}
+            </h3>
+            <p v-if="packageDetailsStatus === 'loading'" class="hint" role="status">
+              {{ t("app.image.details.loadingPackages") }}
+            </p>
+            <p v-else-if="packageDetailsStatus === 'error'" class="field-error" role="alert">
+              {{ liveError ?? t("app.image.details.packagesUnavailable") }}
+            </p>
+            <p v-else-if="packageDetailsStatus === 'default'" class="hint">
+              {{ t("app.image.details.noPackages") }}
+            </p>
+            <p
+              v-else-if="packageDetailsStatus === 'ready' && lockGroups.length === 0"
+              class="hint"
+              id="image-details-packages-empty"
+            >
+              {{ t("app.image.details.noPackages") }}
+            </p>
+            <div v-else-if="lockGroups.length > 0" class="image-lock__table-wrap">
+              <table class="table image-lock__table" aria-labelledby="image-details-packages-title">
+                <thead>
+                  <tr>
+                    <th>{{ t("app.image.packageLock.colPackage") }}</th>
+                    <th>{{ t("app.image.packageLock.colRequested") }}</th>
+                    <th>{{ t("app.image.packageLock.colLocked") }}</th>
+                    <th>{{ t("app.image.packageLock.colSource") }}</th>
+                  </tr>
+                </thead>
+                <tbody v-for="group in lockGroups" :key="group.key">
+                  <tr class="image-lock__group">
+                    <td colspan="4">{{ group.label }} · {{ group.rows.length }}</td>
+                  </tr>
+                  <tr v-for="row in group.rows" :key="row.manager + row.name + row.requested">
+                    <td class="mono">
+                      {{ row.name }}<span class="small"> · {{ row.manager }}</span>
+                    </td>
+                    <td class="mono">{{ row.requested }}</td>
+                    <td class="mono">{{ row.locked }}</td>
+                    <td class="mono">{{ row.source }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="image-details-section" aria-labelledby="image-details-dockerfile-title">
+            <h3 class="overline" id="image-details-dockerfile-title">
+              {{ t("app.image.details.dockerfileTitle") }}
+            </h3>
+            <p v-if="dockerfileStatus === 'packages'" class="hint">
+              {{ t("app.image.details.dockerfilePackages") }}
+            </p>
+            <p v-else-if="dockerfileStatus === 'loading'" class="hint" role="status">
+              {{ t("app.image.details.loadingDockerfile") }}
+            </p>
+            <p v-else-if="dockerfileStatus === 'unavailable'" class="hint">
+              {{ t("app.image.details.dockerfileUnavailable") }}
+            </p>
+            <p v-else-if="dockerfileStatus === 'empty'" class="hint">
+              {{ t("app.image.details.dockerfileEmpty") }}
+            </p>
+            <template v-else>
+              <pre class="image-logs" id="image-details-dockerfile">{{
+                dockerfileText
+              }}</pre>
+              <p v-if="dockerfileTruncated" class="hint" id="image-details-dockerfile-truncated">
+                {{ t("app.image.details.dockerfileTruncated") }}
+              </p>
+            </template>
+          </section>
+          <p
+            v-if="packageDataAvailable === false && packageDetailsStatus === 'loading'"
+            class="hint"
+          >
+            {{ t("app.image.details.loadingPackages") }}
+          </p>
+        </div>
+        <div class="dialog__foot">
+          <button class="btn btn-secondary btn-sm" type="button" @click="closeDetails">
+            {{ t("common.close") }}
           </button>
         </div>
       </div>

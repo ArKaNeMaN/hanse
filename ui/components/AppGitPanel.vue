@@ -1,27 +1,23 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AppGitSummaryProps } from "../app-types.js";
 import type { GitCommitError, GitLoadFailure, GitNotice } from "../composables/useAppGit.js";
+import { timeAgo } from "../format.js";
 import {
-  changeCodeLabel,
   GIT_FILE_GROUPS,
   GIT_GROUP_LABEL,
   type GitControlRules,
-  type GitFile,
-  type GitFileGroup,
   type GitMutation,
   type GitRepoEmptyState,
   type GitStatus,
   gitRepoEmptyState,
   pushLabel,
 } from "../git-types.js";
-import type { SelectorOption } from "../selector-types.js";
 import type { PillSpec } from "../status.js";
 import AppIcon from "./AppIcon.vue";
 import SmartLink from "./SmartLink.vue";
 import StatusPill from "./StatusPill.vue";
-import TargetSelector from "./TargetSelector.vue";
 
 const props = defineProps<{
   summary: AppGitSummaryProps;
@@ -50,14 +46,10 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n({ useScope: "global" });
-
-const BUSY_LABEL: Record<GitMutation, string> = {
-  fetch: "app.git.busy.fetch",
-  update: "app.git.busy.update",
-  push: "app.git.busy.push",
-  commit: "app.git.busy.commit",
-  switch: "app.git.busy.switch",
-};
+const commitDialog = ref<HTMLDialogElement | null>(null);
+const commitTextarea = ref<HTMLTextAreaElement | null>(null);
+const commitSubmitted = ref(false);
+const localCommitError = ref<GitCommitError | null>(null);
 
 const pill = computed<PillSpec>(() => {
   const summary = props.summary;
@@ -114,12 +106,6 @@ const branchLabel = computed(() => {
   return props.summary.branch?.name ?? t("app.git.labels.unknownBranch");
 });
 
-const headLabel = computed(() => {
-  const head = props.summary.branch?.head ?? null;
-  if (head === null || head.length === 0) return t("app.git.labels.noCommits");
-  return head.slice(0, 12);
-});
-
 const counts = computed(() => {
   const value = props.summary.counts;
   return GIT_FILE_GROUPS.map((key) => ({
@@ -129,22 +115,29 @@ const counts = computed(() => {
   }));
 });
 
-const changeTotal = computed(() => counts.value.reduce((total, group) => total + group.count, 0));
-const files = computed<readonly GitFile[]>(() => props.status?.files ?? []);
-const filesByGroup = computed(() => {
-  const groups: Record<GitFileGroup, GitFile[]> = {
-    staged: [],
-    unstaged: [],
-    untracked: [],
-    conflicted: [],
-  };
-  for (const file of files.value) {
-    groups[file.group].push(file);
-  }
-  return groups;
+const commitReady = computed(
+  () => props.summary.counts.staged + props.summary.counts.untracked > 0,
+);
+const controlsDisabled = computed(() => props.loading || props.busyAction !== null);
+const commitDisabled = computed(
+  () => props.rules.commit || !commitReady.value || controlsDisabled.value,
+);
+const commitTitle = computed(() => {
+  if (props.rules.commitReason !== null) return props.rules.commitReason;
+  if (!commitReady.value) return t("app.git.commit.nothingToCommit");
+  return t("app.git.commit.buttonTitle");
 });
-const visibleGroups = computed(() =>
-  GIT_FILE_GROUPS.filter((group) => filesByGroup.value[group].length > 0),
+const dialogError = computed(() => localCommitError.value ?? props.commitError);
+const dialogMessage = computed({
+  get: () => props.commitDraft,
+  set: (value: string) => emit("update:commitDraft", value),
+});
+const confirmDisabled = computed(
+  () =>
+    props.busyAction !== null ||
+    props.rules.commit ||
+    props.commitDraft.trim().length === 0 ||
+    !commitReady.value,
 );
 
 const repositoryState = computed<GitRepoEmptyState | null>(() => {
@@ -152,86 +145,7 @@ const repositoryState = computed<GitRepoEmptyState | null>(() => {
   return gitRepoEmptyState(props.status);
 });
 
-const controlsDisabled = computed(() => props.loading || props.busyAction !== null);
-const showCommitForm = computed(
-  () => props.status?.state === "ok" && files.value.length > 0 && props.failure === null,
-);
-const commitHint = computed(() => props.rules.commitReason ?? t("app.git.commit.hint"));
-const commitIdeLink = computed(
-  () => props.rules.commitReason !== null && (props.rules.conflicts || props.rules.operation),
-);
-
-const branchChoices = computed(() => {
-  const choices: string[] = [];
-  for (const branch of props.status?.branches ?? []) {
-    if (branch.length > 0 && !choices.includes(branch)) {
-      choices.push(branch);
-    }
-  }
-  const current =
-    props.status?.branch?.detached === true ? null : (props.status?.branch?.name ?? null);
-  if (current !== null && !choices.includes(current)) {
-    choices.push(current);
-  }
-  return choices;
-});
-
-const currentBranch = computed(() =>
-  props.status?.branch?.detached === true ? null : (props.status?.branch?.name ?? null),
-);
-
-const needsPlaceholder = computed(
-  () =>
-    props.status?.branch !== undefined &&
-    (props.status.branch.detached === true ||
-      props.status.branch.head === null ||
-      props.status.branch.head === undefined),
-);
-
-const selectedBranch = ref(currentBranch.value ?? "");
-
-const branchSelectOptions = computed<readonly SelectorOption[]>(() =>
-  branchChoices.value.map((branch) => ({ value: branch, label: branch, icon: "branch" })),
-);
-const branchPlaceholder = computed(() =>
-  needsPlaceholder.value || currentBranch.value === null ? t("app.git.branch.choose") : undefined,
-);
-
-watch(
-  currentBranch,
-  (current) => {
-    selectedBranch.value = current ?? "";
-  },
-  { immediate: true },
-);
-
-const noBranches = computed(() => branchChoices.value.length === 0);
-const showSwitchForm = computed(
-  () =>
-    branchChoices.value.length > 1 || (branchChoices.value.length > 0 && needsPlaceholder.value),
-);
-const onlyBranchLabel = computed(() => {
-  const only = branchChoices.value.length === 1 ? branchChoices.value[0] : currentBranch.value;
-  return t("app.git.branch.only", { branch: only ?? t("app.git.branch.none") });
-});
-
-const noticeIcon = computed(() => {
-  if (props.notice?.tone === "error") return "alert-triangle";
-  if (props.notice?.tone === "warning") return "alert-circle";
-  return "check";
-});
-
-function labelFor(action: GitMutation): string {
-  if (action === "fetch") return t("app.git.actions.fetch");
-  if (action === "update") return t("app.git.actions.update");
-  if (action === "push") return pushLabel(props.rules);
-  if (action === "commit") return t("app.git.actions.commit");
-  return t("app.git.actions.switch");
-}
-
-function buttonLabel(action: GitMutation): string {
-  return props.busyAction === action ? t(BUSY_LABEL[action]) : labelFor(action);
-}
+const lastCommit = computed(() => props.summary.lastCommit ?? null);
 
 function run(action: GitMutation): void {
   if (props.busyAction !== null) return;
@@ -239,55 +153,82 @@ function run(action: GitMutation): void {
 }
 
 function refresh(): void {
-  if (props.loading || props.busyAction !== null) return;
+  if (controlsDisabled.value) return;
   emit("refresh");
 }
 
-function commit(): void {
-  if (props.rules.commit || controlsDisabled.value) return;
+function openCommit(): void {
+  if (commitDisabled.value) return;
+  localCommitError.value = null;
+  commitSubmitted.value = false;
+  const dialog = commitDialog.value;
+  if (dialog !== null && !dialog.open) dialog.showModal();
+  void nextTick().then(() => commitTextarea.value?.focus());
+}
+
+function closeCommit(): void {
+  const dialog = commitDialog.value;
+  if (dialog?.open) dialog.close();
+}
+
+function submitCommit(): void {
+  localCommitError.value = null;
+  if (props.commitDraft.trim().length === 0) {
+    localCommitError.value = {
+      title: t("app.git.commitErrors.emptyTitle"),
+      message: t("app.git.commitErrors.emptyMessage"),
+    };
+    return;
+  }
+  if (confirmDisabled.value) return;
+  commitSubmitted.value = true;
   emit("commit");
 }
 
-function commitInput(event: Event): void {
-  const target = event.target;
-  if (target instanceof HTMLTextAreaElement) {
-    emit("update:commitDraft", target.value);
-  }
+function onCommitBackdrop(event: MouseEvent): void {
+  if (event.target === commitDialog.value) closeCommit();
 }
 
-function commitKeydown(event: KeyboardEvent): void {
-  if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
-    event.preventDefault();
-    commit();
-  }
+function labelFor(action: "update" | "push"): string {
+  if (action === "update") return t("app.git.actions.update");
+  return pushLabel(props.rules);
 }
 
-function onBranchSelect(value: string): void {
-  selectedBranch.value = value;
-}
+const busyLabel = computed(() => {
+  if (props.busyAction === "update") return t("app.git.busy.update");
+  if (props.busyAction === "push") return t("app.git.busy.push");
+  if (props.busyAction === "commit") return t("app.git.busy.commit");
+  return "";
+});
 
-function submitSwitch(): void {
-  if (props.rules.switch || controlsDisabled.value) return;
-  emit("switch", selectedBranch.value);
-}
+watch(
+  () => [props.busyAction, props.commitError, props.commitDraft] as const,
+  ([busy, error, draft]) => {
+    if (commitSubmitted.value && busy === null && error === null && draft.length === 0) {
+      commitSubmitted.value = false;
+      closeCommit();
+    }
+  },
+);
 </script>
 
 <template>
-  <div class="stack">
+  <div class="stack--tight">
     <p id="git-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true">
       {{ liveMessage }}
     </p>
 
-    <section class="card" id="repository-card" aria-labelledby="repository-title">
+    <section class="card app-git-card" id="repository-card" aria-labelledby="repository-title">
       <div class="card__head">
         <h2 class="card__title" id="repository-title">{{ t("app.git.repository.title") }}</h2>
         <div class="cluster">
-          <span class="mono" id="git-refreshed">{{ refreshedLabel }}</span>
+          <span class="mono small" id="git-refreshed">{{ refreshedLabel }}</span>
+          <StatusPill :pill="pill" />
           <button
             class="btn btn-ghost btn-icon btn-sm"
             type="button"
             id="git-refresh"
-            :disabled="loading || busyAction !== null"
+            :disabled="controlsDisabled"
             :aria-busy="loading ? 'true' : undefined"
             :aria-label="t('app.git.repository.refreshAria')"
             :title="t('app.git.repository.refreshAria')"
@@ -345,74 +286,57 @@ function submitSwitch(): void {
         </p>
 
         <template v-else>
-          <div class="git-status__row">
-            <div class="stack--tight">
-              <span class="overline">{{ t("app.git.labels.currentBranch") }}</span>
-              <div class="git-branch" id="git-branch">
-                <AppIcon name="branch" />
-                <span class="mono" :title="summary.branch?.name ?? undefined">{{
-                  branchLabel
-                }}</span>
-              </div>
-              <div class="cluster" id="git-upstream">
-                <span class="caption">{{ t("app.git.labels.upstream") }}</span>
-                <template v-if="summary.upstream !== null">
-                  <span class="mono">{{ summary.upstream.name }}</span>
-                  <span v-if="summary.ahead > 0" class="badge badge--mono">
-                    {{ t("app.git.labels.ahead", { count: summary.ahead }) }}
-                  </span>
-                  <span v-if="summary.behind > 0" class="badge badge--mono">
-                    {{ t("app.git.labels.behind", { count: summary.behind }) }}
-                  </span>
-                </template>
-                <span v-else class="mono">{{ t("app.git.labels.noUpstream") }}</span>
-              </div>
-              <div class="cluster">
-                <span class="caption">{{ t("app.git.labels.head") }}</span>
-                <span class="mono" id="git-head">{{ headLabel }}</span>
-              </div>
-            </div>
-            <div class="cluster"><StatusPill :pill="pill" /></div>
+          <div class="app-git-branchline" id="git-branch-line">
+            <span class="git-branch" id="git-branch">
+              <AppIcon name="branch" />
+              <span class="mono" :title="summary.branch?.head ?? undefined">{{ branchLabel }}</span>
+            </span>
+            <span class="app-git-upstream mono" id="git-upstream">
+              <template v-if="summary.upstream !== null"> → {{ summary.upstream.name }} </template>
+              <template v-else>{{ t("app.git.labels.noUpstream") }}</template>
+              <span v-if="summary.ahead > 0" class="badge badge--mono git-ahead">{{
+                t("app.git.labels.ahead", { count: summary.ahead }, summary.ahead)
+              }}</span>
+              <span v-if="summary.behind > 0" class="badge badge--mono git-behind">{{
+                t("app.git.labels.behind", { count: summary.behind }, summary.behind)
+              }}</span>
+            </span>
           </div>
 
-          <div class="git-actions" id="git-actions">
+          <div class="app-git-actions" id="git-actions">
             <button
-              class="btn btn-secondary"
-              type="button"
-              id="git-fetch"
-              data-git-action="fetch"
-              :disabled="rules.fetch || controlsDisabled"
-              @click="run('fetch')"
-            >
-              <span v-if="busyAction === 'fetch'" class="spinner" aria-hidden="true" />
-              <AppIcon v-else name="refresh" />
-              <span class="btn__label">{{ buttonLabel("fetch") }}</span>
-            </button>
-            <button
-              class="btn btn-secondary"
+              class="btn btn-secondary btn-sm"
               type="button"
               id="git-update"
-              data-git-action="update"
               :disabled="rules.update || controlsDisabled"
+              :aria-busy="busyAction === 'update' ? 'true' : undefined"
               @click="run('update')"
             >
-              <span v-if="busyAction === 'update'" class="spinner" aria-hidden="true" />
-              <span class="btn__label">{{ buttonLabel("update") }}</span>
+              <AppIcon name="refresh" />
+              {{ busyAction === "update" ? t("app.git.busy.update") : labelFor("update") }}
             </button>
             <button
-              class="btn btn-secondary"
+              class="btn btn-secondary btn-sm"
+              type="button"
+              id="git-commit-open"
+              :disabled="commitDisabled"
+              :title="commitTitle"
+              @click="openCommit"
+            >
+              <AppIcon name="check" />{{ t("app.git.actions.commit") }}
+            </button>
+            <button
+              class="btn btn-secondary btn-sm"
               type="button"
               id="git-push"
-              data-git-action="push"
               :disabled="rules.push || controlsDisabled || needsRefresh"
+              :aria-busy="busyAction === 'push' ? 'true' : undefined"
               @click="run('push')"
             >
-              <span v-if="busyAction === 'push'" class="spinner" aria-hidden="true" />
-              <AppIcon v-else name="arrow-right" />
-              <span class="btn__label">{{ buttonLabel("push") }}</span>
+              <AppIcon name="arrow-right" />
+              {{ busyAction === "push" ? t("app.git.busy.push") : labelFor("push") }}
             </button>
           </div>
-          <p class="hint" id="git-actions-hint">{{ hint }}</p>
 
           <div
             v-if="notice !== null"
@@ -421,164 +345,114 @@ function submitSwitch(): void {
             :data-tone="notice.tone"
             :role="notice.tone === 'error' ? 'alert' : undefined"
           >
-            <AppIcon :name="noticeIcon" />
+            <AppIcon :name="notice.tone === 'error' ? 'alert-triangle' : 'check'" />
             <span>
               <strong v-if="notice.title !== null">{{ notice.title }}. </strong>{{ notice.message }}
             </span>
           </div>
 
-          <hr class="rule">
-
-          <form
-            v-if="showSwitchForm"
-            class="git-switch"
-            id="git-switch-form"
-            @submit.prevent="submitSwitch"
-          >
-            <div class="field">
-              <label class="label" for="git-branch-select">{{
-                t("app.git.branch.switchLabel")
-              }}</label>
-              <TargetSelector
-                id="git-branch-select"
-                :options="branchSelectOptions"
-                :value="selectedBranch"
-                :placeholder="branchPlaceholder"
-                :disabled="rules.switch || controlsDisabled"
-                full-width
-                @select="onBranchSelect"
-              />
-            </div>
-            <button
-              class="btn btn-secondary"
-              type="submit"
-              id="git-switch"
-              :disabled="rules.switch || controlsDisabled"
+          <dl class="app-git-counts" id="git-change-counts" :aria-label="t('app.git.changes.aria')">
+            <div
+              v-for="entry in counts"
+              :key="entry.key"
+              class="app-git-count"
+              :data-zero="entry.count === 0 ? 'true' : 'false'"
             >
-              <span v-if="busyAction === 'switch'" class="spinner" aria-hidden="true" />
-              {{ buttonLabel("switch") }}
-            </button>
-          </form>
-          <p v-else class="hint">
-            {{ noBranches ? t("app.git.branch.noneAvailable") : onlyBranchLabel }}
+              <dt>{{ entry.label }}</dt>
+              <dd class="mono">{{ entry.count }}</dd>
+            </div>
+          </dl>
+
+          <p v-if="lastCommit !== null" class="app-git-last-commit" id="git-last-commit">
+            <span>{{ t("app.page.lastCommit.title") }}</span>
+            <strong>{{ lastCommit.subject }}</strong>
+            <span class="mono" :title="lastCommit.hash">{{ lastCommit.shortHash }}</span>
+            <span class="caption">{{ lastCommit.author }}</span>
+            <time class="caption" :datetime="lastCommit.committedAt">{{
+              timeAgo(lastCommit.committedAt)
+            }}</time>
           </p>
+          <p v-else class="hint" id="git-last-commit">{{ t("app.page.lastCommit.emptyTitle") }}</p>
         </template>
       </div>
     </section>
 
-    <section class="card" id="changes-card" aria-labelledby="changes-title">
-      <div class="card__head">
-        <h2 class="card__title" id="changes-title" tabindex="-1">
-          {{ t("app.git.changes.title") }}
-        </h2>
-        <div class="cluster" id="git-change-counts">
-          <span v-if="changeTotal === 0 || failure !== null" class="mono">
-            {{ t("app.git.changes.fileCount", { count: 0 }, 0) }}
-          </span>
-          <template v-else>
-            <span
-              v-for="group in counts.filter((entry) => entry.count > 0)"
-              :key="group.key"
-              class="badge badge--mono"
-            >
-              {{ group.label }} {{ group.count }}
-            </span>
-          </template>
-        </div>
-      </div>
-      <div class="card__body stack--tight" id="git-changes-body">
-        <p v-if="failure !== null || (status !== null && status.state !== 'ok')" class="hint">
-          {{ t("app.git.changes.unavailable") }}
-        </p>
-        <p v-else-if="!summary.loaded" class="hint">
-          {{ loading ? t("app.git.changes.loading") : t("app.git.changes.unavailable") }}
-        </p>
-        <div v-else-if="changeTotal === 0" class="empty-state" id="git-clean">
-          <span class="empty-state__mark"><AppIcon name="check" class-name="icon--lg" /></span>
-          <h3 class="empty-state__title">{{ t("app.git.changes.cleanTitle") }}</h3>
-          <p class="empty-state__body">{{ t("app.git.changes.cleanBody") }}</p>
-        </div>
-        <p v-else-if="files.length === 0" class="hint">{{ t("app.git.changes.loading") }}</p>
-        <template v-else>
-          <div class="stack">
-            <section
-              v-for="group in visibleGroups"
-              :key="group"
-              class="git-group"
-              :data-group="group"
-            >
-              <div class="git-group__head">
-                <div class="cluster">
-                  <AppIcon
-                    v-if="group === 'conflicted'"
-                    name="alert-triangle"
-                    class-name="icon--sm"
-                  />
-                  <h3 class="overline">{{ GIT_GROUP_LABEL[group] }}</h3>
-                </div>
-                <span class="badge badge--mono">{{ filesByGroup[group].length }}</span>
-              </div>
-              <ul class="git-file-list">
-                <li
-                  v-for="file in filesByGroup[group]"
-                  :key="`${file.group}:${file.path}`"
-                  class="git-file"
-                >
-                  <span class="git-file__path mono" :title="file.oldPath ?? file.path">
-                    {{ file.oldPath === undefined ? file.path : `${file.oldPath} → ${file.path}` }}
-                  </span>
-                  <span class="sr-only">{{ changeCodeLabel(file.code) }}</span>
-                  <span class="git-file__code" aria-hidden="true">{{ file.code || "?" }}</span>
-                </li>
-              </ul>
-            </section>
+    <dialog
+      ref="commitDialog"
+      class="dialog app-commit-dialog"
+      id="git-commit-dialog"
+      aria-labelledby="git-commit-dialog-title"
+      @cancel.prevent="closeCommit"
+      @keydown.esc="closeCommit"
+      @click="onCommitBackdrop"
+    >
+      <form class="dialog__frame" @submit.prevent="submitCommit">
+        <div class="dialog__head">
+          <div>
+            <h2 class="dialog__title" id="git-commit-dialog-title">
+              {{ t("app.git.commit.dialogTitle") }}
+            </h2>
+            <p class="dialog__meta">
+              {{ branchLabel }} ·
+              {{
+                t(
+                  "app.git.commit.dialogMeta",
+                  { count: summary.counts.staged + summary.counts.untracked },
+                  summary.counts.staged + summary.counts.untracked,
+                )
+              }}
+            </p>
           </div>
-
-          <form
-            v-if="showCommitForm"
-            class="git-commit"
-            id="git-commit-form"
-            @submit.prevent="commit"
+        </div>
+        <div class="dialog__body stack--tight">
+          <p class="small">{{ t("app.git.commit.dialogBody") }}</p>
+          <div class="field">
+            <label class="label" for="git-commit-message">{{ t("app.git.commit.label") }}</label>
+            <textarea
+              id="git-commit-message"
+              ref="commitTextarea"
+              v-model="dialogMessage"
+              class="textarea"
+              rows="3"
+              maxlength="4000"
+              :disabled="busyAction !== null"
+              :aria-invalid="dialogError !== null ? 'true' : undefined"
+              aria-required="true"
+              aria-describedby="git-commit-hint git-commit-error"
+              @keydown.enter.meta.prevent="submitCommit"
+              @keydown.enter.ctrl.prevent="submitCommit"
+            />
+            <p class="hint" id="git-commit-hint">{{ t("app.git.commit.hint") }}</p>
+            <p v-if="dialogError !== null" class="field-error" id="git-commit-error" role="alert">
+              {{ dialogError.title }}. {{ dialogError.message }}
+            </p>
+            <p v-else class="hint" id="git-commit-error">
+              {{
+                t(
+                  "app.git.commit.unstagedHint",
+                  { count: summary.counts.unstaged },
+                  summary.counts.unstaged,
+                )
+              }}
+            </p>
+          </div>
+        </div>
+        <div class="dialog__foot">
+          <button class="btn btn-secondary" type="button" @click="closeCommit">
+            {{ t("common.cancel") }}
+          </button>
+          <button
+            class="btn btn-primary"
+            id="git-commit"
+            type="submit"
+            :disabled="confirmDisabled"
+            :aria-busy="busyAction === 'commit' ? 'true' : undefined"
           >
-            <div class="field">
-              <label class="label" for="git-commit-message">{{ t("app.git.commit.label") }}</label>
-              <textarea
-                class="textarea"
-                id="git-commit-message"
-                rows="3"
-                maxlength="4000"
-                :value="commitDraft"
-                :disabled="busyAction !== null"
-                :aria-invalid="commitError !== null ? 'true' : undefined"
-                aria-required="true"
-                aria-describedby="git-commit-hint git-commit-error"
-                @input="commitInput"
-                @keydown="commitKeydown"
-              />
-              <p class="hint" id="git-commit-hint">
-                {{ commitHint }}
-                <a v-if="commitIdeLink" :href="ideHref" target="_blank" rel="noreferrer">{{
-                  t("app.git.actions.openIde")
-                }}</a>
-              </p>
-              <p v-if="commitError !== null" class="field-error" id="git-commit-error" role="alert">
-                {{ commitError.title }} {{ commitError.message }}
-              </p>
-            </div>
-            <div class="git-commit__foot">
-              <button
-                class="btn btn-primary"
-                type="submit"
-                id="git-commit"
-                :disabled="rules.commit || controlsDisabled || needsRefresh"
-              >
-                <span v-if="busyAction === 'commit'" class="spinner" aria-hidden="true" />
-                {{ buttonLabel("commit") }}
-              </button>
-            </div>
-          </form>
-        </template>
-      </div>
-    </section>
+            <AppIcon name="check" />
+            {{ busyAction === "commit" ? busyLabel : t("app.git.actions.commit") }}
+          </button>
+        </div>
+      </form>
+    </dialog>
   </div>
 </template>

@@ -228,6 +228,7 @@ describe("GET /api/apps/:app/process", () => {
       createdAt: "2026-11-07T10:05:00.000Z",
     });
     expect(payload.nextCursor).toBe(String(f.webEventIds[0]));
+    expect(payload.attemptCount).toBe(1);
   });
 
   it("returns system auto-stop and auto-update history entries", () => {

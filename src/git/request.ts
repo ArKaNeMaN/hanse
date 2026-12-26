@@ -9,7 +9,15 @@ import {
 import { validateRemoteUrl } from "./env.js";
 import { GitError } from "./errors.js";
 
-export const GIT_OPERATIONS = ["status", "fetch", "update", "switch", "commit", "push"] as const;
+export const GIT_OPERATIONS = [
+  "status",
+  "fetch",
+  "update",
+  "switch",
+  "commit",
+  "commit-staged-untracked",
+  "push",
+] as const;
 export type GitOperation = (typeof GIT_OPERATIONS)[number];
 
 export interface GitRequest {
@@ -101,7 +109,7 @@ export function validateGitRequest(value: unknown): GitRequest {
     result.branch = safeBranch(value.branch);
   }
   if (value.message !== undefined) {
-    if (operation !== "commit") {
+    if (operation !== "commit" && operation !== "commit-staged-untracked") {
       throw invalid("message is only valid for the commit operation");
     }
     if (typeof value.message !== "string" || value.message.trim().length === 0) {
@@ -116,7 +124,10 @@ export function validateGitRequest(value: unknown): GitRequest {
   if (operation === "switch" && result.branch === undefined) {
     throw invalid("branch is required for the switch operation");
   }
-  if (operation === "commit" && result.message === undefined) {
+  if (
+    (operation === "commit" || operation === "commit-staged-untracked") &&
+    result.message === undefined
+  ) {
     throw invalid("message is required for the commit operation");
   }
   return result;
