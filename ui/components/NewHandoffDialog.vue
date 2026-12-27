@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
+import { projectInitials } from "../project-initials.js";
 import type { NewHandoffDialogProps } from "../project-types.js";
 import type { SelectorOption } from "../selector-types.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -29,7 +30,12 @@ const creating = ref(false);
 const dialogEl = ref<HTMLDialogElement | null>(null);
 
 const appSelectOptions = computed<readonly SelectorOption[]>(() =>
-  props.dialog.appOptions.map((appKey) => ({ value: appKey, label: appKey, icon: "dashboard" })),
+  props.dialog.appOptions.map((appKey) => ({
+    value: appKey,
+    label: appKey,
+    initials: projectInitials(appKey),
+    icon: "dashboard",
+  })),
 );
 const appSelectPlaceholder = computed(() =>
   props.dialog.appOptions.length === 0

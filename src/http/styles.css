@@ -13333,7 +13333,23 @@
   overflow: auto;
 }
 
+.target-divider {
+  flex: none;
+  block-size: 1px;
+  margin-block: var(--space-2) 0;
+  margin-inline: var(--space-1);
+  background: var(--line-strong);
+}
+
+.target-divider--option {
+  margin-block-end: var(--space-1);
+}
+
 .target-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
   margin: var(--space-2) 0 var(--space-1);
   padding-inline: var(--space-2);
   color: var(--text-3);
@@ -13345,6 +13361,30 @@
 
 .target-group:first-child {
   margin-block-start: 0;
+}
+
+.target-group__initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.target-group__label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .target-option {
@@ -13409,6 +13449,24 @@
   inline-size: 0.9375rem;
   block-size: 0.9375rem;
   color: var(--text-3);
+}
+
+.target-option__initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
 }
 
 .target-option__body {

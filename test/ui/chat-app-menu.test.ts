@@ -49,8 +49,13 @@ describe("chat app menu", () => {
     await select.trigger("click");
     await flushPromises();
     const dialog = wrapper.get(`#${select.attributes("aria-controls")}`);
+    expect(dialog.get(".target-group__initials").text()).toBe("PR");
     const options = dialog.findAll('[role="option"]');
     expect(options).toHaveLength(2);
+    expect(dialog.findAll(".target-option__initials").map((initials) => initials.text())).toEqual([
+      "AL",
+      "BE",
+    ]);
     const beta = options.find((option) => option.text().includes("Project / beta"));
     if (beta === undefined) {
       throw new Error("Missing beta application option");

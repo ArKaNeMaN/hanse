@@ -98,6 +98,7 @@ import { usePageChrome } from "../composables/usePageChrome.js";
 import { useWorkspaceShell } from "../composables/useWorkspaceShell.js";
 import { translate } from "../i18n/index.js";
 import type { ProcessError, ProcessPhase, ProcessState } from "../process/types.js";
+import { projectInitials } from "../project-initials.js";
 import type { SelectorOption } from "../selector-types.js";
 import { useChatContextStore } from "../stores/chat-context.js";
 import { useChatFeedStore } from "../stores/chat-feed.js";
@@ -1088,6 +1089,7 @@ const chatAppOptions = computed<readonly SelectorOption[]>(() =>
       value: option.value,
       label: `${group.projectName} / ${option.appKey}`,
       group: group.projectName,
+      initials: projectInitials(option.appKey),
       icon: "dashboard",
       keywords: `${option.appKey} ${group.projectName} ${option.projectId}`,
     })),

@@ -6,6 +6,7 @@ export interface SelectorOption {
   readonly value: string;
   readonly label: string;
   readonly subtitle?: string | null;
+  readonly initials?: string | null;
   readonly icon?: string | null;
   readonly group?: string | null;
   readonly indented?: boolean;

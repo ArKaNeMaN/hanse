@@ -138,6 +138,9 @@ describe("TargetSelector", () => {
 
     const heading = wrapper.get(".target-group");
     expect(heading.attributes("aria-hidden")).toBe("true");
+    expect(optionByLabel(wrapper, "Alpha").find(".target-option__initials").text()).toBe("AL");
+    expect(optionByLabel(wrapper, "api").find(".target-option__initials").text()).toBe("AP");
+    expect(wrapper.findAll(".target-divider--option")).toHaveLength(2);
   });
 
   it("emits project and app targets on selection and closes without navigating", async () => {
@@ -328,9 +331,13 @@ describe("TargetSelector", () => {
       expect(labels[0]).toBe("Master");
       expect(labels).toContain("api");
       expect(labels.filter((label) => label === "web")).toHaveLength(2);
-      expect(wrapper.findAll(".target-group").map((group) => group.text())).toEqual([
+      expect(wrapper.findAll(".target-group__label").map((group) => group.text())).toEqual([
         "Alpha",
         "Beta",
+      ]);
+      expect(wrapper.findAll(".target-group__initials").map((group) => group.text())).toEqual([
+        "AL",
+        "BE",
       ]);
 
       const repeated = wrapper
@@ -377,6 +384,7 @@ describe("TargetSelector", () => {
       expect(labels).not.toContain("Master");
       expect(labels).not.toContain("All applications");
       expect(labels).toContain("api");
+      expect(wrapper.findAll(".target-divider")).toHaveLength(1);
     });
   });
 
@@ -478,7 +486,7 @@ describe("TargetSelector", () => {
         value: "p1",
       });
       await openMenu(wrapper);
-      expect(wrapper.findAll(".target-group").map((group) => group.text())).toEqual([
+      expect(wrapper.findAll(".target-group__label").map((group) => group.text())).toEqual([
         "Alpha",
         "Beta",
       ]);
@@ -487,6 +495,27 @@ describe("TargetSelector", () => {
       expect(optionByLabel(wrapper, "Alpha").find(".target-option__icon").html()).toContain(
         "#i-folder",
       );
+    });
+
+    it("renders project and app initials with a divider between projects", async () => {
+      const { wrapper } = mountOptions({
+        options: [
+          { value: "p1", label: "Alpha", group: "Alpha", initials: "AL" },
+          { value: "a1", label: "web", group: "Alpha", indented: true, initials: "WE" },
+          { value: "p2", label: "Beta", group: "Beta", initials: "BE" },
+        ],
+        value: "p1",
+      });
+      await openMenu(wrapper);
+
+      expect(wrapper.findAll(".target-group__initials").map((group) => group.text())).toEqual([
+        "AL",
+        "BE",
+      ]);
+      expect(optionByLabel(wrapper, "Alpha").find(".target-option__initials").text()).toBe("AL");
+      expect(optionByLabel(wrapper, "web").find(".target-option__initials").text()).toBe("WE");
+      expect(optionByLabel(wrapper, "Alpha").find(".target-option__icon").exists()).toBe(false);
+      expect(wrapper.findAll(".target-divider")).toHaveLength(1);
     });
 
     it("skips disabled options for keyboard navigation and click selection", async () => {

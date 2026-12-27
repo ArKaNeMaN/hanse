@@ -8,6 +8,7 @@
  */
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { projectInitials } from "../project-initials.js";
 import type { SelectorOption } from "../selector-types.js";
 import { sameTarget, targetKey } from "../skills-target.js";
 import type {
@@ -90,11 +91,13 @@ interface ResolvedOption {
   readonly target: Target | null;
   readonly label: string;
   readonly subtitle: string | null;
+  readonly initials: string | null;
   readonly icon: string | null;
   readonly search: string;
   readonly current: boolean;
   readonly disabled: boolean;
   readonly indented: boolean;
+  readonly dividerBefore: boolean;
 }
 
 interface FlatOption extends ResolvedOption {
@@ -105,11 +108,14 @@ interface FlatOption extends ResolvedOption {
 interface SelectorSection {
   readonly key: string;
   readonly heading: string | null;
+  readonly headingInitials: string | null;
+  readonly dividerBefore: boolean;
   readonly options: readonly FlatOption[];
 }
 
 interface BaseSection {
   readonly heading: string | null;
+  readonly headingInitials: string | null;
   readonly options: readonly ResolvedOption[];
 }
 
@@ -217,11 +223,13 @@ function globalOption(): ResolvedOption {
     target,
     label,
     subtitle: null,
+    initials: null,
     icon: "globe",
     search: `global ${label}`.toLowerCase(),
     current: sameTarget(target, currentTarget.value),
     disabled: false,
     indented: false,
+    dividerBefore: false,
   };
 }
 
@@ -233,15 +241,17 @@ function allOption(label: string): ResolvedOption {
     target,
     label,
     subtitle: null,
+    initials: null,
     icon: "layers",
     search: `all ${label}`.toLowerCase(),
     current: sameTarget(target, currentTarget.value),
     disabled: false,
     indented: false,
+    dividerBefore: false,
   };
 }
 
-function projectOption(project: TargetProjectProps): ResolvedOption {
+function projectOption(project: TargetProjectProps, dividerBefore = false): ResolvedOption {
   const target: Target = { kind: "project", projectId: project.id };
   return {
     key: targetKey(target),
@@ -249,11 +259,13 @@ function projectOption(project: TargetProjectProps): ResolvedOption {
     target,
     label: project.name,
     subtitle: null,
+    initials: projectInitials(project.name),
     icon: "folder",
     search: `${project.name} ${project.id}`.toLowerCase(),
     current: sameTarget(target, currentTarget.value),
     disabled: false,
     indented: false,
+    dividerBefore,
   };
 }
 
@@ -266,12 +278,14 @@ function appOption(app: TargetAppProps, subtitle: string | null): ResolvedOption
     target,
     label,
     subtitle,
+    initials: projectInitials(app.appKey),
     icon: "dashboard",
     search:
       `${app.projectName} ${app.appKey} ${app.projectName} / ${app.appKey} ${label}`.toLowerCase(),
     current: sameTarget(target, currentTarget.value),
     disabled: false,
     indented: props.config?.mode === "scope",
+    dividerBefore: false,
   };
 }
 
@@ -289,11 +303,13 @@ function masterOption(app: TargetAppProps): ResolvedOption {
     target,
     label,
     subtitle: null,
+    initials: projectInitials(app.appKey),
     icon: "dashboard",
     search: `master ${label} ${app.projectName} ${app.appKey}`.toLowerCase(),
     current: sameTarget(target, currentTarget.value),
     disabled: false,
     indented: false,
+    dividerBefore: false,
   };
 }
 
@@ -306,23 +322,37 @@ function genericOption(option: SelectorOption): ResolvedOption {
     target: null,
     label: option.label,
     subtitle,
+    initials: option.initials ?? null,
     icon: option.icon ?? null,
     search: `${option.label} ${option.value} ${subtitle ?? ""} ${keywords}`.toLowerCase(),
     current: option.value === (props.value ?? ""),
     disabled: option.disabled === true,
     indented: option.indented === true,
+    dividerBefore: false,
   };
 }
 
 const baseSections = computed<readonly BaseSection[]>(() => {
   if (props.options !== undefined) {
-    const sections: { heading: string | null; options: ResolvedOption[] }[] = [];
-    const byGroup = new Map<string | null, { heading: string | null; options: ResolvedOption[] }>();
+    const sections: {
+      heading: string | null;
+      headingInitials: string | null;
+      options: ResolvedOption[];
+    }[] = [];
+    const byGroup = new Map<
+      string | null,
+      { heading: string | null; headingInitials: string | null; options: ResolvedOption[] }
+    >();
     for (const raw of props.options) {
       const group = raw.group ?? null;
       let section = byGroup.get(group);
       if (section === undefined) {
-        section = { heading: group, options: [] };
+        section = {
+          heading: group,
+          headingInitials:
+            group === null || group.trim().length === 0 ? null : projectInitials(group),
+          options: [],
+        };
         byGroup.set(group, section);
         sections.push(section);
       }
@@ -339,17 +369,23 @@ const baseSections = computed<readonly BaseSection[]>(() => {
   if (config.mode === "scope") {
     const sections: BaseSection[] = [];
     if (config.root === "global") {
-      sections.push({ heading: null, options: [globalOption()] });
+      sections.push({ heading: null, headingInitials: null, options: [globalOption()] });
     }
     const options: ResolvedOption[] = [];
+    let projectIndex = 0;
     for (const project of projects.value) {
-      options.push(projectOption(project));
+      options.push(projectOption(project, projectIndex > 0));
       for (const app of project.apps) {
         options.push(appOption(app, app.projectName));
       }
+      projectIndex += 1;
     }
     if (options.length > 0) {
-      sections.push({ heading: t("route.projects.label"), options });
+      sections.push({
+        heading: t("route.projects.label"),
+        headingInitials: null,
+        options,
+      });
     }
     return sections;
   }
@@ -366,11 +402,16 @@ const baseSections = computed<readonly BaseSection[]>(() => {
       if (config.root === "master") {
         const master = catalog.value?.master ?? null;
         if (master !== null) {
-          sections.push({ heading: null, options: [masterOption(master)] });
+          sections.push({
+            heading: null,
+            headingInitials: null,
+            options: [masterOption(master)],
+          });
         }
       } else if (config.root === "all") {
         sections.push({
           heading: null,
+          headingInitials: null,
           options: [allOption(t("common.targetSelector.allApplications"))],
         });
       }
@@ -390,6 +431,7 @@ const baseSections = computed<readonly BaseSection[]>(() => {
       }
       sections.push({
         heading: fixedProjectId === null ? project.name : null,
+        headingInitials: fixedProjectId === null ? projectInitials(project.name) : null,
         options: project.apps.map((app) =>
           appOption(app, (keyCounts.get(app.appKey) ?? 0) > 1 ? app.projectName : null),
         ),
@@ -399,11 +441,16 @@ const baseSections = computed<readonly BaseSection[]>(() => {
   }
 
   const sections: BaseSection[] = [
-    { heading: null, options: [allOption(t("common.shell.allProjects"))] },
+    {
+      heading: null,
+      headingInitials: null,
+      options: [allOption(t("common.shell.allProjects"))],
+    },
   ];
   if (projects.value.length > 0) {
     sections.push({
       heading: t("route.projects.label"),
+      headingInitials: null,
       options: projects.value.map((project) => projectOption(project)),
     });
   }
@@ -434,6 +481,8 @@ const filteredSections = computed<readonly SelectorSection[]>(() => {
     sections.push({
       key: `section-${sections.length}-${section.heading ?? "root"}`,
       heading: section.heading,
+      headingInitials: section.headingInitials,
+      dividerBefore: sections.length > 0,
       options,
     });
   }
@@ -719,36 +768,63 @@ watch(allOptions, () => {
       >
         <template v-for="section in filteredSections" :key="section.key">
           <div
+            v-if="section.dividerBefore"
+            class="target-divider"
+            role="presentation"
+            aria-hidden="true"
+          ></div>
+          <div
             v-if="section.heading !== null"
             class="target-group"
             role="presentation"
             aria-hidden="true"
           >
-            {{ section.heading }}
+            <span v-if="section.headingInitials !== null" class="target-group__initials">{{
+              section.headingInitials
+            }}</span>
+            <span class="target-group__label">{{ section.heading }}</span>
           </div>
-          <button
-            v-for="option in section.options"
-            :id="option.id"
-            :key="option.key"
-            class="target-option"
-            :class="{ 'target-option--app': option.indented }"
-            type="button"
-            role="option"
-            :data-value="option.value"
-            :disabled="option.disabled"
-            :aria-disabled="option.disabled ? 'true' : undefined"
-            :aria-selected="option.current ? 'true' : 'false'"
-            @click="selectOption(option)"
-          >
-            <AppIcon v-if="option.icon !== null" :name="option.icon" class="target-option__icon" />
-            <span class="target-option__body">
-              <span class="target-option__label">{{ option.label }}</span>
-              <span v-if="option.subtitle !== null" class="target-option__subtitle">
-                {{ option.subtitle }}
+          <template v-for="option in section.options" :key="option.key">
+            <div
+              v-if="option.dividerBefore && option.index > 0"
+              class="target-divider target-divider--option"
+              role="presentation"
+              aria-hidden="true"
+            ></div>
+            <button
+              :id="option.id"
+              class="target-option"
+              :class="{ 'target-option--app': option.indented }"
+              type="button"
+              role="option"
+              :data-value="option.value"
+              :disabled="option.disabled"
+              :aria-disabled="option.disabled ? 'true' : undefined"
+              :aria-selected="option.current ? 'true' : 'false'"
+              @click="selectOption(option)"
+            >
+              <span
+                v-if="option.initials !== null"
+                class="target-option__initials"
+                aria-hidden="true"
+                >{{
+                  option.initials
+                }}</span
+              >
+              <AppIcon
+                v-else-if="option.icon !== null"
+                :name="option.icon"
+                class="target-option__icon"
+              />
+              <span class="target-option__body">
+                <span class="target-option__label">{{ option.label }}</span>
+                <span v-if="option.subtitle !== null" class="target-option__subtitle">
+                  {{ option.subtitle }}
+                </span>
               </span>
-            </span>
-            <AppIcon v-if="option.current" name="check" class="target-option__check" />
-          </button>
+              <AppIcon v-if="option.current" name="check" class="target-option__check" />
+            </button>
+          </template>
         </template>
       </div>
     </div>

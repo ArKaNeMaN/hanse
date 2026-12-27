@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
+import { projectInitials } from "../project-initials.js";
 import type { HandoffDispatchMode, HandoffReplyMode, ProjectPolicy } from "../project-types.js";
 import type { SelectorOption } from "../selector-types.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -38,6 +39,7 @@ const appSelectOptions = computed<readonly SelectorOption[]>(() => [
   ...props.policy.appOptions.map((appKey) => ({
     value: appKey,
     label: appKey,
+    initials: projectInitials(appKey),
     icon: "dashboard",
   })),
 ]);

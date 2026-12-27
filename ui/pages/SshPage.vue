@@ -11,6 +11,7 @@ import TargetSelector from "../components/TargetSelector.vue";
 import { usePageChrome } from "../composables/usePageChrome.js";
 import { useSectionNav } from "../composables/useSectionNav.js";
 import { absoluteTime, timeAgo } from "../format.js";
+import { projectInitials } from "../project-initials.js";
 import type { SelectorOption } from "../selector-types.js";
 import type {
   SshApproval,
@@ -133,13 +134,18 @@ const scopeSelectOptions = computed<readonly SelectorOption[]>(() => {
   return [
     { value: "", label: current.labels.nav.allApplications, icon: "layers" },
     ...current.scope.options.flatMap((group) =>
-      group.options.map((option) => ({
-        value: option.value,
-        label: option.label,
-        group: group.label,
-        icon: "dashboard",
-        keywords: option.value,
-      })),
+      group.options.map((option) => {
+        const separator = option.value.indexOf(":");
+        const appKey = separator >= 0 ? option.value.slice(separator + 1) : option.label;
+        return {
+          value: option.value,
+          label: option.label,
+          group: group.label,
+          initials: projectInitials(appKey),
+          icon: "dashboard",
+          keywords: option.value,
+        };
+      }),
     ),
   ];
 });

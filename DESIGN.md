@@ -1141,10 +1141,13 @@ token. Create/detail keep the existing settings-nav scope ladder.
   are buttons with `aria-selected`. On open the active/selected row scrolls into the centre of the
   list, and search autofocuses only for fine pointers: coarse-pointer opens leave focus on the
   dialog so the mobile keyboard appears only after tapping search, and modal inputs are excluded
-  from chat keyboard chrome collapse. The trigger renders from page props, so a missing/loading
-  catalog never blanks the current target. The same control is the app-wide select: its options
-  mode renders explicit grouped/indented rows with optional icons, subtitles, disabled rows,
-  placeholder labels, and `fullWidth`/`size="sm"`/`compact` variants, replacing native selects.
+  from chat keyboard chrome collapse. Project sections, project rows, and application rows show
+  computed initials (`projectInitials`) in compact monogram tiles when they are not represented by
+  a generic icon, with a horizontal divider between project groups. The trigger renders from page
+  props, so a missing/loading catalog never blanks the current target. The same control is the
+  app-wide select: its options mode renders explicit grouped/indented rows with optional icons,
+  subtitles, initials, disabled rows, placeholder labels, and `fullWidth`/`size="sm"`/`compact`
+  variants, replacing native selects.
 - **Preview drawer:** `.skill-preview-drawer` is a native right sheet using the shared
   `.source-drawer` frame and `.source-drawer--sheet` geometry; it is full-screen below 768. The
   content block caps at 28rem and scrolls inside the sheet. It shows content, metadata, files, and

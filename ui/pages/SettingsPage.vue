@@ -19,6 +19,7 @@ import SmartLink from "../components/SmartLink.vue";
 import TargetSelector from "../components/TargetSelector.vue";
 import { usePageChrome } from "../composables/usePageChrome.js";
 import { useWorkspaceShell } from "../composables/useWorkspaceShell.js";
+import { projectInitials } from "../project-initials.js";
 import type { SelectorOption } from "../selector-types.js";
 import type {
   SettingsProps,
@@ -150,6 +151,7 @@ const scopeSelectOptions = computed<readonly SelectorOption[]>(() =>
       value: project.href,
       label: t("settings.page.scopeOptionProject", { project: project.label }),
       group: project.label,
+      initials: projectInitials(project.label),
       icon: "folder",
       keywords: `${project.projectId} ${project.label}`,
     },
@@ -157,6 +159,7 @@ const scopeSelectOptions = computed<readonly SelectorOption[]>(() =>
       value: app.href,
       label: app.label,
       group: project.label,
+      initials: projectInitials(app.appKey),
       icon: "dashboard",
       indented: true,
       keywords: `${project.label} ${app.appKey} ${app.label}`,

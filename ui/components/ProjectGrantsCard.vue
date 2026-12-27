@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { ApiError, apiMutation } from "../api.js";
+import { projectInitials } from "../project-initials.js";
 import type { ProjectGrantsProps } from "../project-types.js";
 import type { SelectorOption } from "../selector-types.js";
 import { useToastStore } from "../stores/toasts.js";
@@ -64,6 +65,7 @@ function appOption(value: string): SelectorOption {
   return {
     value,
     label: label(value),
+    initials: value === props.grants.wildcard ? null : projectInitials(value),
     icon: value === props.grants.wildcard ? "layers" : "dashboard",
   };
 }
@@ -75,6 +77,7 @@ const targetProjectSelectOptions = computed<readonly SelectorOption[]>(() =>
   props.grants.targetProjects.map((project) => ({
     value: project.id,
     label: project.name,
+    initials: projectInitials(project.name),
     icon: "folder",
   })),
 );
