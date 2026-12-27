@@ -18,6 +18,7 @@ import {
 import type { ContextSnapshot } from "../../../src/opencode/context.js";
 import type { NormalizedSavedPermission, NormalizedTodo } from "../../../src/opencode/prompts.js";
 import type { PreviewView } from "../../../src/preview/types.js";
+import { type ChatCapabilities, supports } from "../../../src/shared/chat-contract.js";
 import type { ChatResponse } from "../../chat/types.js";
 import { currentUiLocale, translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
@@ -34,9 +35,26 @@ const props = defineProps<{
   compactBusy: boolean;
   compactError: string | null;
   deletionPending: boolean;
+  capabilities?: ChatCapabilities;
 }>();
 
 const { t } = useI18n({ useScope: "global" });
+function can(id: string): boolean {
+  return props.capabilities === undefined || supports(props.capabilities, id);
+}
+const canAppIdentity = computed(
+  () => can("target.settings") || can("target.ide") || can("target.processLifecycle"),
+);
+const canIde = computed(() => can("target.ide"));
+const canSettings = computed(() => can("target.settings"));
+const canProcess = computed(() => can("target.processLifecycle"));
+const canPreviews = computed(() => can("target.previews"));
+const canContext = computed(() => can("context.usage") || can("context.compaction"));
+const canContextUsage = computed(() => can("context.usage"));
+const canCompact = computed(() => can("context.compaction"));
+const canTodo = computed(() => can("context.todo"));
+const canSaved = computed(() => can("interactions.savedPermissions"));
+const canHandoffs = computed(() => can("target.handoffs"));
 const emit = defineEmits<{
   close: [];
   collapse: [];
@@ -186,7 +204,11 @@ function requestRevoke(id: string): void {
     </div>
 
     <div class="chat-context__body">
-      <section class="chat-context__section" aria-labelledby="context-app-title">
+      <section
+        v-if="canAppIdentity"
+        class="chat-context__section"
+        aria-labelledby="context-app-title"
+      >
         <div class="summary-row">
           <p class="overline">{{ t("chat.context.application") }}</p>
           <span class="status" :data-state="view.runtime.state">
@@ -201,6 +223,7 @@ function requestRevoke(id: string): void {
         </h2>
         <div class="cluster">
           <a
+            v-if="canIde"
             class="btn btn-secondary btn-sm"
             :href="view.links.ide"
             target="_blank"
@@ -208,10 +231,11 @@ function requestRevoke(id: string): void {
           >
             <AppIcon name="external" />{{ t("chat.context.openIde") }}
           </a>
-          <a class="btn btn-ghost btn-sm" :href="view.links.app">{{
+          <a v-if="canSettings" class="btn btn-ghost btn-sm" :href="view.links.app">{{
             t("chat.context.application")
           }}</a>
           <a
+            v-if="canSettings"
             class="btn btn-ghost btn-sm"
             :href="
               view.pendingRestart ? `${view.links.settings}#settings-restart` : view.links.settings
@@ -221,7 +245,11 @@ function requestRevoke(id: string): void {
           </a>
         </div>
 
-        <div v-if="view.pendingRestart" class="stack--tight" data-chat-restart-pending>
+        <div
+          v-if="canProcess && view.pendingRestart"
+          class="stack--tight"
+          data-chat-restart-pending
+        >
           <div class="cluster">
             <span class="badge badge-warning">{{ t("chat.context.restartRequired") }}</span>
             <span class="small">{{ t("chat.context.settingsChanged") }}</span>
@@ -266,7 +294,7 @@ function requestRevoke(id: string): void {
         </ul>
       </section>
 
-      <div v-if="previews.length > 0" class="chat-context__group" id="chat-previews">
+      <div v-if="canPreviews && previews.length > 0" class="chat-context__group" id="chat-previews">
         <hr class="rule">
         <section class="chat-context__section" aria-labelledby="context-previews-title">
           <div class="cluster summary-row">
@@ -310,6 +338,7 @@ function requestRevoke(id: string): void {
       </div>
 
       <section
+        v-if="canContext"
         class="chat-context__section chat-context-usage"
         id="chat-context-usage"
         :data-state="contextState"
@@ -338,13 +367,13 @@ function requestRevoke(id: string): void {
           />
         </div>
         <p class="caption" data-chat-context-detail>{{ detail }}</p>
-        <div class="cluster summary-row">
-          <p class="hint">{{ autoText }}</p>
-          <a class="btn btn-ghost btn-sm" :href="view.links.settings">
+        <div v-if="canContextUsage || canSettings" class="cluster summary-row">
+          <p v-if="canContextUsage" class="hint">{{ autoText }}</p>
+          <a v-if="canSettings" class="btn btn-ghost btn-sm" :href="view.links.settings">
             <AppIcon name="settings" />{{ t("chat.context.settings") }}
           </a>
         </div>
-        <div class="cluster">
+        <div v-if="canCompact" class="cluster">
           <button
             class="btn btn-secondary btn-sm"
             type="button"
@@ -388,7 +417,7 @@ function requestRevoke(id: string): void {
         </p>
       </section>
 
-      <div v-if="todos.length > 0" class="chat-context__group">
+      <div v-if="canTodo && todos.length > 0" class="chat-context__group">
         <hr class="rule">
         <section
           class="chat-context__section chat-plan-section"
@@ -427,7 +456,7 @@ function requestRevoke(id: string): void {
         </section>
       </div>
 
-      <div v-if="savedPermissions.length > 0" class="chat-context__group">
+      <div v-if="canSaved && savedPermissions.length > 0" class="chat-context__group">
         <hr class="rule">
         <section
           class="chat-context__section"
@@ -487,7 +516,7 @@ function requestRevoke(id: string): void {
         </section>
       </div>
 
-      <div v-if="lastHandoff !== null" class="chat-context__group">
+      <div v-if="canHandoffs && lastHandoff !== null" class="chat-context__group">
         <hr class="rule">
         <section class="chat-context__section" aria-labelledby="context-handoffs-title">
           <div class="cluster summary-row">

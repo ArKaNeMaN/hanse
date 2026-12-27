@@ -44,7 +44,7 @@ describe("deploy contract", () => {
   });
 
   it("pins the machine-readable contract version and the UI build assets", () => {
-    expect(contract.contractVersion).toBe(1);
+    expect(contract.contractVersion).toBe(2);
     expect(contract.requiredAssets).toContain("/assets/app.css");
     expect(contract.requiredAssets).toContain("/assets/favicon.svg");
     expect(contract.requiredAssets).toContain("/assets/ui/.vite/manifest.json");

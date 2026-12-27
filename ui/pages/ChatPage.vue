@@ -35,6 +35,11 @@ import type { CommandEntry } from "../../src/opencode/commands.js";
 import type { ContextSnapshot } from "../../src/opencode/context.js";
 import type { NormalizedTodo } from "../../src/opencode/prompts.js";
 import type { PreviewView } from "../../src/preview/types.js";
+import {
+  type ChatCapabilities,
+  type ChatTargetDescriptor,
+  supports,
+} from "../../src/shared/chat-contract.js";
 import { ApiError, apiMutation, apiQuery } from "../api.js";
 import type { BootPayload } from "../boot.js";
 import type { InboundChatEvent } from "../chat/event-reducer.js";
@@ -52,6 +57,12 @@ import { queueRowsFromIDs } from "../chat/queue.js";
 import { commandListUrl, commandSendUrl, isPendingResolved, localMessageID } from "../chat/send.js";
 import { clearChatSessionState, clearChatWorkspaceState } from "../chat/session-storage.js";
 import { applyChatActions, type RenderIntent } from "../chat/state-actions.js";
+import {
+  type ChatTargetScope,
+  chatScopeQueryKey,
+  localChatScope,
+  managedChatScope,
+} from "../chat/target.js";
 import { useChatTurnStore } from "../chat/turn-state.js";
 import type {
   ChatCommandsResponse,
@@ -60,6 +71,7 @@ import type {
   ChatMessagesResponse,
   ChatMessageView,
   ChatNoticesResponse,
+  ChatPartSupport,
   ChatPromptsResponse,
   ChatResponse,
   ChatRuntimeResponse,
@@ -122,12 +134,20 @@ const routeState = useChatRouteState(router, route, {
   },
   onBeforeAppSwitch: () => {
     composerApi?.flushForSwitch();
+    if (route.name === "local") {
+      const target = typeof route.query.target === "string" ? route.query.target.trim() : "";
+      if (target.length > 0) {
+        clearChatWorkspaceState({ key: `local:${target}` });
+      }
+      return;
+    }
     const previous = normalizeChatQuery(route.query as Record<string, unknown>);
     if (previous.app.length > 0) {
       clearChatWorkspaceState({ app: previous.app, project: previous.project });
     }
   },
 });
+const isLocal = computed(() => routeState.kind.value === "local");
 useWorkspaceShell(
   "page--chat",
   "width=device-width, initial-scale=1, interactive-widget=resizes-content",
@@ -204,14 +224,24 @@ const noApps = computed(() => {
 });
 
 const bootProps = computed<ChatResponse | undefined>(() => {
-  if (props.boot.route.id !== "chat") {
-    return undefined;
-  }
   const value = props.boot.props;
   if (typeof value !== "object" || value === null) {
     return undefined;
   }
   const candidate = value as ChatResponse;
+  if (isLocal.value) {
+    if (props.boot.route.id !== "local" || candidate.local !== true) {
+      return undefined;
+    }
+    const requested = routeState.target.value.trim();
+    if (requested.length > 0 && candidate.target?.id !== requested) {
+      return undefined;
+    }
+    return candidate;
+  }
+  if (props.boot.route.id !== "chat") {
+    return undefined;
+  }
   if (
     candidate.app?.projectId !== routeState.project.value ||
     candidate.app?.appKey !== routeState.app.value
@@ -221,16 +251,134 @@ const bootProps = computed<ChatResponse | undefined>(() => {
   return candidate;
 });
 
-const apiBase = computed(() => `/api/apps/${encoded(routeState.app.value)}`);
-const projectQuery = computed(() =>
-  routeState.project.value.length === 0 ? "" : `?project=${encoded(routeState.project.value)}`,
+const bootLocalProps = computed<ChatResponse | undefined>(() => {
+  if (props.boot.route.id !== "local") return undefined;
+  const value = props.boot.props;
+  if (typeof value !== "object" || value === null) return undefined;
+  const candidate = value as ChatResponse;
+  return candidate.local === true ? candidate : undefined;
+});
+const bootLocalTargets = computed<readonly ChatTargetDescriptor[]>(() => {
+  const local = bootLocalProps.value;
+  if (local === undefined) return [];
+  if (Array.isArray(local.targets)) return local.targets;
+  return local.target ? [local.target] : [];
+});
+const liveLocalProps = ref<ChatResponse | undefined>(undefined);
+const localTargetDescriptor = computed<ChatTargetDescriptor | null>(() => {
+  if (!isLocal.value) return null;
+  const requested = routeState.target.value.trim();
+  const live = liveLocalProps.value;
+  const liveTargets = live?.targets ?? [];
+  const liveTarget = live?.target ?? null;
+  const bootTargets = bootLocalTargets.value;
+  const bootTarget = bootLocalProps.value?.target ?? null;
+  if (requested.length > 0) {
+    const liveMatch =
+      liveTargets.find((target) => target.id === requested) ??
+      (liveTarget?.id === requested ? liveTarget : undefined);
+    if (liveMatch !== undefined) return liveMatch;
+    return (
+      bootTargets.find((target) => target.id === requested) ??
+      (bootTarget?.id === requested ? bootTarget : undefined) ??
+      null
+    );
+  }
+  return liveTarget ?? bootTarget ?? liveTargets[0] ?? bootTargets[0] ?? null;
+});
+const scope = computed<ChatTargetScope>(() => {
+  if (isLocal.value) {
+    return localChatScope(localTargetDescriptor.value, routeState.target.value);
+  }
+  return managedChatScope({ app: routeState.app.value, project: routeState.project.value });
+});
+const capabilities = computed<ChatCapabilities>(() => scope.value.capabilities);
+const canSessionsList = computed(() => supports(capabilities.value, "sessions.list"));
+const canCreateSessions = computed(() => supports(capabilities.value, "sessions.create"));
+const canDeleteSessions = computed(() => supports(capabilities.value, "sessions.delete"));
+const canReadMessages = computed(() => supports(capabilities.value, "messages.read"));
+const canPagination = computed(() => supports(capabilities.value, "messages.pagination"));
+const canEvents = computed(() => supports(capabilities.value, "events.stream"));
+const canTurnSnapshot = computed(() => supports(capabilities.value, "turn.snapshot"));
+const canTurnQueue = computed(() => supports(capabilities.value, "turn.queue"));
+const canQuestions = computed(() => supports(capabilities.value, "interactions.questions"));
+const canPermissions = computed(() => supports(capabilities.value, "interactions.permissions"));
+const canPrompts = computed(() => canQuestions.value || canPermissions.value);
+const canSavedPermissions = computed(() =>
+  supports(capabilities.value, "interactions.savedPermissions"),
 );
+const canCommandsList = computed(() => supports(capabilities.value, "commands.list"));
+const canCommandsRun = computed(() => supports(capabilities.value, "commands.run"));
+const canCommands = computed(() => canCommandsList.value && canCommandsRun.value);
+const canContextUsage = computed(() => supports(capabilities.value, "context.usage"));
+const canContextCompaction = computed(() => supports(capabilities.value, "context.compaction"));
+const canContext = computed(() => canContextUsage.value || canContextCompaction.value);
+const canTodo = computed(() => supports(capabilities.value, "context.todo"));
+const canPlan = computed(() => supports(capabilities.value, "parts.plan"));
+const canReasoning = computed(() => supports(capabilities.value, "parts.reasoning"));
+const canTools = computed(() => supports(capabilities.value, "parts.tools"));
+const canDiffs = computed(() => supports(capabilities.value, "parts.diffs"));
+const canFiles = computed(() => supports(capabilities.value, "parts.files"));
+const canAttachments = computed(() => supports(capabilities.value, "attachments.upload"));
+const canNotices = computed(() => supports(capabilities.value, "target.notices"));
+const canProcess = computed(() => supports(capabilities.value, "target.processLifecycle"));
+const canImage = computed(() => supports(capabilities.value, "target.image"));
+const canPreviews = computed(() => supports(capabilities.value, "target.previews"));
+const canSsh = computed(() => supports(capabilities.value, "target.sshApprovals"));
+const canHandoffs = computed(() => supports(capabilities.value, "target.handoffs"));
+const canIde = computed(() => supports(capabilities.value, "target.ide"));
+const canSettings = computed(() => supports(capabilities.value, "target.settings"));
+const partSupport = computed<ChatPartSupport>(() => ({
+  reasoning: canReasoning.value,
+  tools: canTools.value,
+  diffs: canDiffs.value,
+  files: canFiles.value,
+  plan: canPlan.value,
+}));
+const workspaceReady = computed(() =>
+  isLocal.value ? scope.value.id.length > 0 && scope.value.online : routeState.app.value.length > 0,
+);
+const localTargetCount = computed(
+  () => (liveLocalProps.value?.targets ?? bootLocalTargets.value).length,
+);
+const localEmpty = computed(
+  () => isLocal.value && localTargetDescriptor.value === null && localTargetCount.value === 0,
+);
+const localOffline = computed(
+  () => isLocal.value && localTargetDescriptor.value !== null && !scope.value.online,
+);
+const showContextRail = computed(
+  () =>
+    canContext.value ||
+    canPreviews.value ||
+    canTodo.value ||
+    canSavedPermissions.value ||
+    canHandoffs.value ||
+    canIde.value ||
+    canSettings.value ||
+    canProcess.value,
+);
+const workspaceRouteName = computed<"chat" | "local">(() => (isLocal.value ? "local" : "chat"));
+function workspaceQuery(): Record<string, string> {
+  if (isLocal.value) {
+    const target = routeState.target.value.trim() || scope.value.id;
+    return target.length === 0 ? {} : { target };
+  }
+  return {
+    app: routeState.app.value,
+    ...(routeState.project.value.length === 0 ? {} : { project: routeState.project.value }),
+  };
+}
+
+const apiBase = computed(() => scope.value.apiBase);
+const projectQuery = computed(() => scope.value.query);
 const withProject = (path: string): string => `${path}${projectQuery.value}`;
 
 function projectSuffix(path: string): string {
-  return routeState.project.value.length === 0
-    ? path
-    : `${path}${path.includes("?") ? "&" : "?"}project=${encoded(routeState.project.value)}`;
+  const query = projectQuery.value;
+  if (query.length === 0) return path;
+  const raw = query.replace(/^\?/, "");
+  return `${path}${path.includes("?") ? "&" : "?"}${raw}`;
 }
 
 interface ChatPartBodyResponse {
@@ -251,8 +399,11 @@ async function loadPartBody(
   if (inflight !== undefined) {
     return inflight;
   }
+  if (!canAttachments.value) {
+    return;
+  }
   const sessionID = routeState.session.value;
-  if (sessionID === null || routeState.app.value.length === 0) {
+  if (sessionID === null || scope.value.apiBase.length === 0 || !workspaceReady.value) {
     return;
   }
   feed.setPartBodyPending(partID, true);
@@ -288,11 +439,11 @@ provide(TRANSCRIPT_PART_BODY, {
 } satisfies TranscriptPartBody);
 
 function refreshTurn(reason: string): void {
+  turn.bindScope(scope.value);
   const sessionID = routeState.session.value;
-  if (sessionID === null) {
+  if (sessionID === null || !workspaceReady.value || !canTurnSnapshot.value) {
     return;
   }
-  turn.bindScope(routeState.app.value, routeState.project.value);
   turn.refresh(sessionID, reason);
 }
 
@@ -357,8 +508,8 @@ const paletteFilter = ref("");
 const commandConfirm = ref<CommandConfirmRequest | null>(null);
 let commandConfirmResolver: ((accepted: boolean) => void) | null = null;
 
-function commandScope(): { app: string; project: string } {
-  return { app: routeState.app.value, project: routeState.project.value };
+function commandScope(): ChatTargetScope {
+  return scope.value;
 }
 
 function commandWarningsFrom(value: unknown): { warning: string | null; shadowed: string[] } {
@@ -380,7 +531,7 @@ function commandWarningsFrom(value: unknown): { warning: string | null; shadowed
 }
 
 async function loadCommands(force = false): Promise<void> {
-  if (routeState.app.value.length === 0) return;
+  if (!canCommands.value || !workspaceReady.value) return;
   if (
     !force &&
     commandEntries.value.length > 0 &&
@@ -419,6 +570,7 @@ async function loadCommands(force = false): Promise<void> {
 }
 
 function openCommands(): void {
+  if (!canCommands.value) return;
   paletteOpen.value = true;
   const parsed = parseComposerCommand(composerDraft.value);
   paletteFilter.value = parsed.kind === "command" ? parsed.token : "";
@@ -484,6 +636,7 @@ async function ensureCommandSession(title?: string): Promise<string | null> {
 }
 
 async function sendServerCommand(entry: CommandEntry, args: string): Promise<void> {
+  if (!canCommandsRun.value) return;
   const session = await ensureCommandSession();
   if (session === null) return;
   let confirmShell = shellRequiresConfirmation(entry.shell);
@@ -606,6 +759,10 @@ async function runHanseAction(entry: CommandEntry, args: string): Promise<void> 
 }
 
 async function runComposerCommand(parsed: { token: string; args: string }): Promise<void> {
+  if (!canCommands.value) {
+    await composerSend();
+    return;
+  }
   if (composerAttachments.value.length > 0) {
     toasts.push(translate("chat.commands.removeAttachmentsFirst"), "error");
     return;
@@ -660,6 +817,10 @@ async function runComposerCommand(parsed: { token: string; args: string }): Prom
 }
 
 async function submitComposer(): Promise<void> {
+  if (!canCommands.value) {
+    await composerSend();
+    return;
+  }
   const parsed = parseComposerCommand(composerDraft.value);
   if (parsed.kind !== "command") {
     await composerSend();
@@ -683,13 +844,16 @@ function onAppSelect(value: string): void {
 }
 
 async function loadPrompts(signal?: AbortSignal): Promise<void> {
-  if (routeState.app.value.length === 0) return;
+  if (!workspaceReady.value || !canPrompts.value) return;
   try {
     const data = await apiQuery<ChatPromptsResponse>(
       withProject(`${apiBase.value}/prompts`),
       signal === undefined ? {} : { signal },
     );
-    promptsStore.hydrate(data.questions ?? [], data.permissions ?? []);
+    promptsStore.hydrate(
+      canQuestions.value ? (data.questions ?? []) : [],
+      canPermissions.value ? (data.permissions ?? []) : [],
+    );
     chatUi.setPolicyWarnings(data.warnings ?? []);
   } catch {
     // Keep the last prompt state; a stopped agent or a transient read must not clear the dock.
@@ -697,7 +861,7 @@ async function loadPrompts(signal?: AbortSignal): Promise<void> {
 }
 
 async function loadSavedPermissions(signal?: AbortSignal): Promise<void> {
-  if (routeState.app.value.length === 0) return;
+  if (!workspaceReady.value || !canSavedPermissions.value) return;
   try {
     const data = await apiQuery<ChatSavedPermissionsResponse>(
       withProject(`${apiBase.value}/permissions/saved`),
@@ -710,7 +874,8 @@ async function loadSavedPermissions(signal?: AbortSignal): Promise<void> {
 }
 
 async function loadPreviews(): Promise<void> {
-  if (routeState.app.value.length === 0 || routeState.project.value.length === 0) return;
+  if (!workspaceReady.value || !canPreviews.value) return;
+  if (!isLocal.value && routeState.project.value.length === 0) return;
   try {
     const data = await apiQuery<{ previews?: readonly PreviewView[] }>(
       projectSuffix(`${apiBase.value}/previews`),
@@ -722,6 +887,7 @@ async function loadPreviews(): Promise<void> {
 }
 
 function schedulePreviewRefresh(): void {
+  if (!canPreviews.value) return;
   if (previewRefreshTimer !== undefined) return;
   previewRefreshTimer = setTimeout(() => {
     previewRefreshTimer = undefined;
@@ -730,6 +896,7 @@ function schedulePreviewRefresh(): void {
 }
 
 async function refreshContext(sessionID: string): Promise<void> {
+  if (!workspaceReady.value || !canContext.value) return;
   try {
     const snapshot = await apiQuery<ContextSnapshot>(
       `${apiBase.value}/sessions/${encoded(sessionID)}/context${projectQuery.value}`,
@@ -745,6 +912,7 @@ async function refreshContext(sessionID: string): Promise<void> {
 
 function startContextPolling(sessionID: string): void {
   stopContextPolling();
+  if (!canContext.value) return;
   contextPollStartedAt = Date.now();
   contextPollTimer = setInterval(() => {
     if (Date.now() - contextPollStartedAt >= CONTEXT_POLL_MAX_MS) {
@@ -778,6 +946,7 @@ function contextErrorMessage(error: unknown): string {
 }
 
 async function compactSession(): Promise<void> {
+  if (!canContextCompaction.value) return;
   const sessionID = routeState.session.value;
   if (sessionID === null || compactBusy.value) return;
   compactBusy.value = true;
@@ -804,6 +973,7 @@ async function compactSession(): Promise<void> {
 }
 
 async function startAgent(): Promise<void> {
+  if (!canProcess.value) return;
   if (startingAgent.value || processBusy.value) {
     return;
   }
@@ -827,6 +997,7 @@ async function startAgent(): Promise<void> {
 }
 
 async function restartAgent(): Promise<void> {
+  if (!canProcess.value) return;
   try {
     await apiMutation<unknown>(withProject(`${apiBase.value}/restart`), { json: {} });
     await Promise.all([chatQuery.refetch(), sessionsQuery.refetch(), agentProcess.refetch()]);
@@ -837,6 +1008,7 @@ async function restartAgent(): Promise<void> {
 }
 
 async function closePreview(key: string): Promise<void> {
+  if (!canPreviews.value) return;
   try {
     await apiMutation<unknown>(projectSuffix(`${apiBase.value}/previews/${encoded(key)}/close`), {
       json: {},
@@ -848,6 +1020,7 @@ async function closePreview(key: string): Promise<void> {
 }
 
 async function revokeSavedPermission(id: string): Promise<void> {
+  if (!canSavedPermissions.value) return;
   try {
     await apiMutation<unknown>(
       withProject(`${apiBase.value}/permissions/saved/${encoded(id)}`),
@@ -866,7 +1039,7 @@ function focusComposer(): void {
 }
 
 async function submitQuestion(entry: PromptEntry, answers: string[][]): Promise<void> {
-  if (entry.kind !== "question") return;
+  if (entry.kind !== "question" || !canQuestions.value) return;
   const request = entry.request;
   promptsStore.markBusy(request.key, true);
   promptsStore.setError(request.key, null);
@@ -896,7 +1069,7 @@ async function submitQuestion(entry: PromptEntry, answers: string[][]): Promise<
 }
 
 async function rejectQuestion(entry: PromptEntry): Promise<void> {
-  if (entry.kind !== "question") return;
+  if (entry.kind !== "question" || !canQuestions.value) return;
   const request = entry.request;
   promptsStore.markBusy(request.key, true);
   promptsStore.setError(request.key, null);
@@ -929,7 +1102,7 @@ async function replyPermission(
   reply: "once" | "always" | "reject",
   message?: string,
 ): Promise<void> {
-  if (entry.kind !== "permission") return;
+  if (entry.kind !== "permission" || !canPermissions.value) return;
   const request = entry.request;
   promptsStore.markBusy(request.key, true);
   promptsStore.setError(request.key, null);
@@ -942,7 +1115,7 @@ async function replyPermission(
     );
     promptsStore.resolvePermission(request.id, request.source);
     if (reply === "always") {
-      await loadSavedPermissions();
+      if (canSavedPermissions.value) await loadSavedPermissions();
       if (request.source === "v2") void loadPrompts();
     }
   } catch (error) {
@@ -970,7 +1143,7 @@ function inlineQuestionView(
   part: ChatMessagePartView,
   messageID: string,
 ): InlineQuestionView | null {
-  if (!isQuestionToolPart(part)) return null;
+  if (!canQuestions.value || !isQuestionToolPart(part)) return null;
   const partKey = partCorrelationKey(part, routeState.session.value, messageID);
   if (partKey === null) return null;
   const data = part.data;
@@ -1047,7 +1220,9 @@ function rejectInlineQuestion(view: InlineQuestionView): void {
 
 const dockEntries = computed(() => {
   promptsStore.revision;
-  return promptsStore.dockEntriesForSession(routeState.session.value);
+  return promptsStore
+    .dockEntriesForSession(routeState.session.value)
+    .filter((entry) => (entry.kind === "question" ? canQuestions.value : canPermissions.value));
 });
 const composerEmpty = computed(() => composerDraft.value.trim().length === 0);
 
@@ -1060,6 +1235,10 @@ watch(
 );
 
 const chatPath = computed(() => {
+  if (isLocal.value) {
+    const target = routeState.target.value.trim() || scope.value.id;
+    return target.length === 0 ? "/api/ui/local" : `/api/ui/local?target=${encoded(target)}`;
+  }
   const params = new URLSearchParams({ app: routeState.app.value });
   if (routeState.project.value.length > 0) {
     params.set("project", routeState.project.value);
@@ -1068,7 +1247,7 @@ const chatPath = computed(() => {
 });
 
 const chatQuery = useQuery<ChatResponse>({
-  queryKey: computed(() => ["chat", routeState.project.value, routeState.app.value]),
+  queryKey: computed(() => chatScopeQueryKey("chat", scope.value)),
   queryFn: () => apiQuery<ChatResponse>(chatPath.value),
   initialData: () => bootProps.value,
   initialDataUpdatedAt: 0,
@@ -1076,12 +1255,19 @@ const chatQuery = useQuery<ChatResponse>({
   refetchInterval: CHAT_PROPS_POLL_MS,
   refetchOnWindowFocus: false,
   retry: false,
-  enabled: computed(() => routeState.app.value.length > 0),
+  enabled: computed(() => (isLocal.value ? true : routeState.app.value.length > 0)),
 });
 
 usePageChrome(chatQuery, props.boot);
 
 const view = computed(() => chatQuery.data.value);
+watch(
+  () => chatQuery.data.value,
+  (data) => {
+    liveLocalProps.value = isLocal.value && data?.local === true ? data : undefined;
+  },
+  { immediate: true },
+);
 const chatAppValue = computed(() => `${routeState.project.value}:${routeState.app.value}`);
 const chatAppOptions = computed<readonly SelectorOption[]>(() =>
   (view.value?.appOptions ?? []).flatMap((group) =>
@@ -1096,11 +1282,44 @@ const chatAppOptions = computed<readonly SelectorOption[]>(() =>
   ),
 );
 
+const localTargetOptions = computed<readonly SelectorOption[]>(() => {
+  if (!isLocal.value) return [];
+  const local = liveLocalProps.value ?? bootLocalProps.value;
+  if (local === undefined) return [];
+  const groups = local.targetOptions ?? local.targetGroups ?? [];
+  const out: SelectorOption[] = [];
+  for (const group of groups) {
+    for (const target of group.targets) {
+      out.push({
+        value: target.id,
+        label: target.label,
+        subtitle: target.online
+          ? target.projectName !== undefined && target.projectName !== target.label
+            ? target.projectName
+            : null
+          : t("chat.local.offlineShort"),
+        group: group.machine,
+        icon: "message",
+        keywords: `${group.machine} ${target.projectName ?? ""} ${target.harness.id} ${target.harness.version}`,
+      });
+    }
+  }
+  return out;
+});
+const localTargetValue = computed(() => localTargetDescriptor.value?.id ?? routeState.target.value);
+function onLocalTargetSelect(value: string): void {
+  routeState.switchTarget(value);
+}
+
 const agentProcess = useAgentProcess({
-  appKey: () => routeState.app.value,
-  project: () => routeState.project.value,
+  appKey: () => (isLocal.value ? "" : routeState.app.value),
+  project: () => (isLocal.value ? "" : routeState.project.value),
   initial: () =>
-    view.value?.app.appKey === routeState.app.value ? (view.value?.runtime.process ?? null) : null,
+    isLocal.value
+      ? null
+      : view.value?.app.appKey === routeState.app.value
+        ? (view.value?.runtime.process ?? null)
+        : null,
 });
 
 watch(
@@ -1116,6 +1335,10 @@ watch(
 watch(
   () => view.value?.runtime.state,
   (state) => {
+    if (isLocal.value) {
+      contextStore.setRuntime(null);
+      return;
+    }
     contextStore.setRuntime(state === undefined ? null : state);
   },
   { immediate: true },
@@ -1132,11 +1355,17 @@ watch(
 );
 
 const imageQuery = useQuery<Record<string, unknown>>({
-  queryKey: computed(() => ["chat-image", routeState.project.value, routeState.app.value]),
+  queryKey: computed(() => chatScopeQueryKey("chat-image", scope.value)),
   queryFn: () => apiQuery<Record<string, unknown>>(withProject(`${apiBase.value}/image`)),
   staleTime: 5_000,
   retry: false,
-  enabled: computed(() => routeState.app.value.length > 0),
+  enabled: computed(
+    () =>
+      canImage.value &&
+      (isLocal.value
+        ? scope.value.id.length > 0 && scope.value.online
+        : routeState.app.value.length > 0),
+  ),
 });
 const imageView = computed<unknown>(() => imageQuery.data.value ?? null);
 const imageGate = computed(() => imageGateFromView(imageView.value));
@@ -1156,6 +1385,7 @@ function stopImagePolling(): void {
 }
 
 async function continueImageAction(mode: "build_start" | "rebuild_restart"): Promise<void> {
+  if (!canImage.value) return;
   await apiMutation<unknown>(
     withProject(`${apiBase.value}/${mode === "rebuild_restart" ? "restart" : "start"}`),
     {
@@ -1181,6 +1411,7 @@ function scheduleImagePoll(): void {
 }
 
 async function pollImageBuild(): Promise<void> {
+  if (!canImage.value) return;
   const mode = imagePollMode;
   if (mode === null) {
     return;
@@ -1210,7 +1441,7 @@ async function pollImageBuild(): Promise<void> {
 }
 
 async function runImageAction(action: string): Promise<void> {
-  if (imageActionBusy.value || action === "none") {
+  if (!canImage.value || imageActionBusy.value || action === "none") {
     return;
   }
   imageActionBusy.value = true;
@@ -1242,11 +1473,17 @@ async function runImageAction(action: string): Promise<void> {
 }
 
 const sessionsQuery = useQuery<ChatSessionsResponse>({
-  queryKey: computed(() => ["chat-sessions", routeState.project.value, routeState.app.value]),
+  queryKey: computed(() => chatScopeQueryKey("chat-sessions", scope.value)),
   queryFn: () => apiQuery<ChatSessionsResponse>(withProject(`${apiBase.value}/sessions`)),
   staleTime: 15_000,
   retry: false,
-  enabled: computed(() => routeState.app.value.length > 0),
+  enabled: computed(
+    () =>
+      canSessionsList.value &&
+      (isLocal.value
+        ? scope.value.id.length > 0 && scope.value.online
+        : routeState.app.value.length > 0),
+  ),
 });
 
 const legacyProcess = computed<{
@@ -1254,6 +1491,7 @@ const legacyProcess = computed<{
   readonly phase: ProcessPhase | null;
   readonly error: ProcessError | null;
 } | null>(() => {
+  if (isLocal.value) return null;
   const error = sessionsQuery.error.value;
   if (error instanceof ApiError && error.status === 503) {
     if (error.code === "agent_stopped") {
@@ -1284,22 +1522,24 @@ const legacyProcess = computed<{
   return null;
 });
 
-const activeProcess = computed(
-  () => agentProcess.current.value ?? view.value?.runtime.process ?? null,
+const activeProcess = computed(() =>
+  isLocal.value ? null : (agentProcess.current.value ?? view.value?.runtime.process ?? null),
 );
-const processState = computed<ProcessState | null>(
-  () => activeProcess.value?.state ?? legacyProcess.value?.state ?? null,
+const processState = computed<ProcessState | null>(() =>
+  isLocal.value ? null : (activeProcess.value?.state ?? legacyProcess.value?.state ?? null),
 );
-const processPhase = computed<ProcessPhase | null>(
-  () => activeProcess.value?.phase ?? legacyProcess.value?.phase ?? null,
+const processPhase = computed<ProcessPhase | null>(() =>
+  isLocal.value ? null : (activeProcess.value?.phase ?? legacyProcess.value?.phase ?? null),
 );
-const processError = computed<ProcessError | null>(
-  () => activeProcess.value?.error ?? legacyProcess.value?.error ?? null,
+const processError = computed<ProcessError | null>(() =>
+  isLocal.value ? null : (activeProcess.value?.error ?? legacyProcess.value?.error ?? null),
 );
-const processBusy = computed(() => processState.value === "starting");
-const processElapsed = computed(() => agentProcess.elapsed.value);
+const processBusy = computed(() => !isLocal.value && processState.value === "starting");
+const processElapsed = computed(() => (isLocal.value ? "" : agentProcess.elapsed.value));
 const processHistoryHref = computed(() =>
-  view.value === undefined ? undefined : `${view.value.links.app}?tab=agent#b-activity-title`,
+  isLocal.value || view.value === undefined
+    ? undefined
+    : `${view.value.links.app}?tab=agent#b-activity-title`,
 );
 const stopped = computed(() => processState.value !== null && processState.value !== "running");
 
@@ -1319,6 +1559,9 @@ watch(
   { immediate: true },
 );
 
+const sessionsLoading = computed(
+  () => sessionsQuery.isPending.value && (isLocal.value ? workspaceReady.value : true),
+);
 const sessionsError = computed(() => {
   if (stopped.value || sessionsQuery.error.value === null) {
     return null;
@@ -1328,16 +1571,20 @@ const sessionsError = computed(() => {
     : t("chat.page.sessionsError");
 });
 
-const appEmpty = computed(() => routeState.app.value.length === 0);
+const appEmpty = computed(() =>
+  isLocal.value ? scope.value.id.length === 0 : routeState.app.value.length === 0,
+);
 const viewError = computed(() => {
   const error = chatQuery.error.value;
   if (error === null) {
     return null;
   }
   if (error instanceof ApiError && error.status === 404) {
-    return t("chat.page.chatMissing");
+    return t(isLocal.value ? "chat.local.missing" : "chat.page.chatMissing");
   }
-  return error instanceof Error ? error.message : t("chat.page.chatLoadError");
+  return error instanceof Error
+    ? error.message
+    : t(isLocal.value ? "chat.local.loadError" : "chat.page.chatLoadError");
 });
 
 const deletionPending = computed(
@@ -1362,22 +1609,28 @@ function dropActiveSession(sessionID: string): void {
       return;
     }
     await router.replace({
-      name: "chat",
-      query: {
-        app: routeState.app.value,
-        ...(routeState.project.value.length === 0 ? {} : { project: routeState.project.value }),
-      },
+      name: workspaceRouteName.value,
+      query: workspaceQuery(),
     });
   })();
 }
 
 turn.setSessionGoneHandler((sessionID) => dropActiveSession(sessionID));
 
+const localUnavailable = computed(
+  () => isLocal.value && (localTargetDescriptor.value === null || !scope.value.online),
+);
+const composerStopped = computed(() => stopped.value || localUnavailable.value);
+const composerDisabled = computed(
+  () => composerStopped.value || deletionPending.value || imageBlocked.value,
+);
+
 composerApi = useChatComposer({
   app: routeState.app,
   project: routeState.project,
+  scope,
   sessionID: routeState.session,
-  stopped,
+  stopped: composerStopped,
   deletionPending,
   selectSession: routeState.selectSession,
   hasHistory: () => feed.thread.order.length > 0,
@@ -1424,6 +1677,10 @@ const {
 watch(
   composerDraft,
   (value) => {
+    if (!canCommands.value) {
+      if (paletteOpen.value) closeCommands();
+      return;
+    }
     const tokenDraft = /^\/(?!\/)\S*$/.test(value) ? value.slice(1) : null;
     if (tokenDraft !== null) {
       paletteOpen.value = true;
@@ -1462,8 +1719,8 @@ function errorText(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
 }
 
-function chatStorageScope(): { app: string; project: string } {
-  return { app: routeState.app.value, project: routeState.project.value };
+function chatStorageScope(): { key: string } {
+  return { key: scope.value.storageKey };
 }
 
 function selectSessionFromRail(sessionID: string): void {
@@ -1472,7 +1729,12 @@ function selectSessionFromRail(sessionID: string): void {
 }
 
 async function createSession(): Promise<void> {
-  if (creatingSession.value || routeState.app.value.length === 0) {
+  if (
+    creatingSession.value ||
+    !canCreateSessions.value ||
+    !workspaceReady.value ||
+    appEmpty.value
+  ) {
     return;
   }
   creatingSession.value = true;
@@ -1495,6 +1757,7 @@ async function createSession(): Promise<void> {
 }
 
 async function deleteSession(sessionID: string): Promise<void> {
+  if (!canDeleteSessions.value) return;
   const removed = sessionStore.subtreeIDs(sessionID);
   const targets = removed.length === 0 ? [sessionID] : removed;
   if (deleting.value.has(sessionID)) {
@@ -1512,9 +1775,9 @@ async function deleteSession(sessionID: string): Promise<void> {
       { method: "DELETE" },
     );
     sessionStore.removeSessions(targets);
-    const scope = chatStorageScope();
+    const storageScope = chatStorageScope();
     for (const id of targets) {
-      clearChatSessionState(scope, id);
+      clearChatSessionState(storageScope, id);
     }
     const activeRemoved =
       routeState.session.value !== null && targets.includes(routeState.session.value);
@@ -1526,11 +1789,8 @@ async function deleteSession(sessionID: string): Promise<void> {
         routeState.selectSession(next);
       } else {
         await router.replace({
-          name: "chat",
-          query: {
-            app: routeState.app.value,
-            ...(routeState.project.value.length === 0 ? {} : { project: routeState.project.value }),
-          },
+          name: workspaceRouteName.value,
+          query: workspaceQuery(),
         });
       }
     }
@@ -1603,66 +1863,78 @@ async function loadSidecars(sessionID: string, generation: number): Promise<void
   const signal = messageAbort?.signal;
   const path = (suffix: string): string =>
     `${apiBase.value}/sessions/${encoded(sessionID)}/${suffix}${projectQuery.value}`;
-  try {
-    const notices = await apiQuery<ChatNoticesResponse>(
-      `${path("notices")}${projectQuery.value.length === 0 ? "?" : "&"}limit=50`,
-      { ...(signal === undefined ? {} : { signal }) },
-    );
-    if (generation !== loadGeneration || routeState.session.value !== sessionID) {
-      return;
+  if (canNotices.value) {
+    try {
+      const notices = await apiQuery<ChatNoticesResponse>(
+        `${path("notices")}${projectQuery.value.length === 0 ? "?" : "&"}limit=50`,
+        { ...(signal === undefined ? {} : { signal }) },
+      );
+      if (generation === loadGeneration && routeState.session.value === sessionID) {
+        for (const notice of notices.notices) {
+          feed.upsertNotice({ ...notice });
+        }
+      }
+    } catch {
+      // Notices are best effort; the message feed and notices stream still drive the surface.
     }
-    for (const notice of notices.notices) {
-      feed.upsertNotice({ ...notice });
-    }
-  } catch {
-    // Notices are best effort; the message feed and notices stream still drive the surface.
   }
 
-  try {
-    const snapshot = await apiQuery<ContextSnapshot>(path("context"), {
-      ...(signal === undefined ? {} : { signal }),
-    });
-    if (generation === loadGeneration && routeState.session.value === sessionID) {
-      contextStore.setSnapshot(sessionID, snapshot, true);
+  if (canContext.value) {
+    try {
+      const snapshot = await apiQuery<ContextSnapshot>(path("context"), {
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (generation === loadGeneration && routeState.session.value === sessionID) {
+        contextStore.setSnapshot(sessionID, snapshot, true);
+      }
+    } catch {
+      // Context is optional in the read-only shell.
     }
-  } catch {
-    // Context is optional in the read-only shell.
   }
 
-  try {
-    const todoData = await apiQuery<ChatTodoResponse | readonly NormalizedTodo[]>(path("todo"), {
-      ...(signal === undefined ? {} : { signal }),
-    });
-    const normalized = Array.isArray(todoData)
-      ? { todos: todoData, truncated: false }
-      : (todoData as ChatTodoResponse);
-    const todos = normalized.todos ?? [];
-    const truncated = normalized.truncated === true;
-    if (generation === loadGeneration && routeState.session.value === sessionID) {
-      contextStore.setTodos(sessionID, todos, truncated, true);
+  if (canTodo.value || canPlan.value) {
+    try {
+      const todoData = await apiQuery<ChatTodoResponse | readonly NormalizedTodo[]>(path("todo"), {
+        ...(signal === undefined ? {} : { signal }),
+      });
+      const normalized = Array.isArray(todoData)
+        ? { todos: todoData, truncated: false }
+        : (todoData as ChatTodoResponse);
+      const todos = normalized.todos ?? [];
+      const truncated = normalized.truncated === true;
+      if (generation === loadGeneration && routeState.session.value === sessionID) {
+        contextStore.setTodos(sessionID, todos, truncated, true);
+      }
+    } catch {
+      // Todo/plan is optional in the read-only shell.
     }
-  } catch {
-    // Todo/plan is optional in the read-only shell.
   }
 
-  try {
-    const runtime = await apiQuery<ChatRuntimeResponse>(withProject(`${apiBase.value}/runtime`), {
-      ...(signal === undefined ? {} : { signal }),
-    });
-    if (generation === loadGeneration) {
-      contextStore.setRuntime(runtime.state as RuntimeState);
+  if (canProcess.value) {
+    try {
+      const runtime = await apiQuery<ChatRuntimeResponse>(withProject(`${apiBase.value}/runtime`), {
+        ...(signal === undefined ? {} : { signal }),
+      });
+      if (generation === loadGeneration) {
+        contextStore.setRuntime(runtime.state as RuntimeState);
+      }
+    } catch {
+      // Runtime state also comes from the boot props and stream ready refresh.
     }
-  } catch {
-    // Runtime state also comes from the boot props and stream ready refresh.
   }
 
-  if (generation === loadGeneration) {
+  if (generation === loadGeneration && canCommands.value) {
     void loadCommands();
   }
 }
 
 async function loadMessages(sessionID: string, reset: boolean, attempt = 0): Promise<void> {
-  if (sessionID.length === 0) {
+  if (
+    sessionID.length === 0 ||
+    !workspaceReady.value ||
+    !canReadMessages.value ||
+    scope.value.apiBase.length === 0
+  ) {
     return;
   }
   const generation = ++loadGeneration;
@@ -1740,7 +2012,13 @@ async function loadMessages(sessionID: string, reset: boolean, attempt = 0): Pro
 async function loadEarlier(): Promise<void> {
   const sessionID = routeState.session.value;
   const cursor = historyCursor.value;
-  if (sessionID === null || cursor === null || loadingEarlier.value) {
+  if (
+    sessionID === null ||
+    cursor === null ||
+    loadingEarlier.value ||
+    !canPagination.value ||
+    !workspaceReady.value
+  ) {
     return;
   }
   const generation = loadGeneration;
@@ -1791,6 +2069,17 @@ function scheduleReconcile(reason: string, delayMs: number): void {
     if (sessionID !== null && reason.length > 0) {
       void loadMessages(sessionID, false);
       refreshTurn(reason);
+      if (
+        isLocal.value &&
+        (reason === "stream-gap" ||
+          reason === "stream-warning" ||
+          reason === "stream-reconnect" ||
+          reason === "stream-id")
+      ) {
+        sessionStore.clearAgentStatuses();
+        void loadPrompts();
+        void sessionsQuery.refetch();
+      }
     }
   }, delayMs);
 }
@@ -1827,12 +2116,13 @@ function handleIntents(intents: readonly RenderIntent[]): void {
       feed.setStreamPaused(intent.message !== null);
     } else if (intent.type === "prompt-upsert") {
       if (intent.kind === "question") {
-        promptsStore.upsert("question", intent.request as never);
-      } else {
+        if (canQuestions.value) promptsStore.upsert("question", intent.request as never);
+      } else if (canPermissions.value) {
         promptsStore.upsert("permission", intent.request as never);
       }
     } else if (intent.type === "prompt-resolve") {
       if (intent.kind === "question") {
+        if (!canQuestions.value) continue;
         const outcome =
           intent.outcome === "dismissed"
             ? "dismissed"
@@ -1841,6 +2131,7 @@ function handleIntents(intents: readonly RenderIntent[]): void {
               : "expired";
         promptsStore.resolveQuestion(intent.requestID, intent.source, outcome);
       } else {
+        if (!canPermissions.value) continue;
         promptsStore.resolvePermission(intent.requestID, intent.source);
       }
     }
@@ -1859,7 +2150,7 @@ function eventTouchesPreviews(event: InboundChatEvent): boolean {
 }
 
 function handleEvent(event: InboundChatEvent): void {
-  if (eventTouchesPreviews(event)) {
+  if (canPreviews.value && eventTouchesPreviews(event)) {
     schedulePreviewRefresh();
   }
   if (event.type === "session.error" && composerShouldSuppressAbort(event)) {
@@ -1894,7 +2185,9 @@ function handleEvent(event: InboundChatEvent): void {
 }
 
 const chatStream = useChatStream({
-  url: computed(() => withProject(`${apiBase.value}/events`)).value,
+  url: () => withProject(`${apiBase.value}/events`),
+  enabled: () =>
+    isLocal.value ? canEvents.value && scope.value.id.length > 0 && scope.value.online : true,
   onEvent: handleEvent,
   onReady: () => {
     const sessionID = routeState.session.value;
@@ -1907,6 +2200,9 @@ const chatStream = useChatStream({
     void loadSavedPermissions();
     void loadPreviews();
     void loadCommands(true);
+    if (isLocal.value) {
+      void sessionsQuery.refetch();
+    }
   },
   onResync: (reason) => {
     const message = reason === "gap" ? t("chat.page.streamGap") : t("chat.page.streamReconnect");
@@ -1915,6 +2211,9 @@ const chatStream = useChatStream({
     refreshTurn(`stream-${reason}`);
     sessionStore.clearAgentStatuses();
     void sessionsQuery.refetch();
+    if (isLocal.value) {
+      void loadPrompts();
+    }
   },
   onLimit: (message) => {
     feed.setStreamWarning(message);
@@ -1927,6 +2226,10 @@ const chatStream = useChatStream({
       void loadMessages(sessionID, false);
     }
     refreshTurn("visibility");
+    if (isLocal.value) {
+      void loadPrompts();
+      void sessionsQuery.refetch();
+    }
   },
 });
 
@@ -1958,15 +2261,33 @@ watch(
 );
 
 watch(
-  () => [routeState.app.value, routeState.project.value, routeState.session.value] as const,
-  ([appKey, projectID, sessionID], previous) => {
-    if (previous !== undefined && (previous[0] !== appKey || previous[2] !== sessionID)) {
+  () =>
+    [
+      routeState.kind.value,
+      routeState.app.value,
+      routeState.project.value,
+      routeState.target.value,
+      routeState.session.value,
+    ] as const,
+  ([kind, appKey, projectID, targetID, sessionID], previous) => {
+    if (
+      previous !== undefined &&
+      (previous[0] !== kind ||
+        previous[1] !== appKey ||
+        previous[2] !== projectID ||
+        previous[3] !== targetID ||
+        previous[4] !== sessionID)
+    ) {
       abortLoads();
     }
-    turn.bindScope(appKey, projectID);
+    turn.bindScope(scope.value);
     turn.open(sessionID);
     const workspaceChanged =
-      previous === undefined || previous[0] !== appKey || previous[1] !== projectID;
+      previous === undefined ||
+      previous[0] !== kind ||
+      previous[1] !== appKey ||
+      previous[2] !== projectID ||
+      previous[3] !== targetID;
     if (workspaceChanged) {
       promptsStore.clear();
       chatUi.setPolicyWarnings([]);
@@ -1974,8 +2295,9 @@ watch(
       sshApprovalCount.value = 0;
       stopContextPolling();
       compactError.value = null;
+      contextStore.clear();
     }
-    if (appKey.length === 0) {
+    if (!workspaceReady.value) {
       feed.reset(null);
       feed.applyTurnState(turnProjection.value);
       messageCount.value = 0;
@@ -2132,7 +2454,11 @@ function projectMessage(record: FeedMessageRecord): ChatMessageView {
     if (part === undefined) {
       continue;
     }
-    parts.push(partView(record, part, feed.thread.pendingDeltas.get(partID) ?? ""));
+    const view = partView(record, part, feed.thread.pendingDeltas.get(partID) ?? "");
+    if (view.type === "reasoning" && !canReasoning.value) continue;
+    if (view.type === "tool" && !canTools.value && !isQuestionToolPart(view)) continue;
+    if (view.type === "file" && !canFiles.value) continue;
+    parts.push(view);
   }
   const system = record.system;
   const handoff = record.handoff === undefined ? null : normalizeHandoffMetadata(record);
@@ -2230,6 +2556,7 @@ const threadItems = computed<ChatThreadItem[]>(() => {
   }
   return buildWorkTimeline(
     buildNoticeTimeline(items, { historyComplete: historyCursor.value === null }),
+    { reasoning: canReasoning.value, tools: canTools.value },
   );
 });
 const activeSession = computed(() => {
@@ -2349,10 +2676,7 @@ const generatingLabel = computed(() => {
 // Session discovery is part of loading the conversation: before the first session is selected the
 // thread has nothing to render, so it must not look like an empty chat with the load already done.
 const awaitingSession = computed(
-  () =>
-    routeState.app.value.length > 0 &&
-    routeState.session.value === null &&
-    sessionsQuery.isPending.value,
+  () => workspaceReady.value && routeState.session.value === null && sessionsQuery.isPending.value,
 );
 const threadLoading = computed(() => loadingMessages.value || awaitingSession.value);
 
@@ -2361,11 +2685,33 @@ const empty = computed(
     !threadLoading.value &&
     messagesError.value === null &&
     !stopped.value &&
+    !localOffline.value &&
+    !localEmpty.value &&
     messageNodes.value.length === 0,
 );
 
-const title = computed(() => view.value?.title ?? t("chat.page.title"));
+const title = computed(
+  () => view.value?.title ?? t(isLocal.value ? "route.local.title" : "chat.page.title"),
+);
 const appKey = computed(() => view.value?.app.appKey ?? routeState.app.value);
+const targetLabel = computed(() =>
+  isLocal.value ? (localTargetDescriptor.value?.label ?? scope.value.label) : appKey.value,
+);
+const pageHeading = computed(() => {
+  if (isLocal.value) {
+    return targetLabel.value.length > 0
+      ? t("chat.local.headingWithTarget", { target: targetLabel.value })
+      : t("route.local.title");
+  }
+  return appEmpty.value
+    ? t("chat.page.heading")
+    : t("chat.page.headingWithApp", { app: appKey.value });
+});
+const composerPlaceholder = computed(() =>
+  isLocal.value
+    ? t("chat.local.placeholder", { target: targetLabel.value })
+    : t("chat.page.placeholder", { app: appKey.value }),
+);
 
 function isPrintableKey(event: KeyboardEvent): boolean {
   return (
@@ -2413,7 +2759,7 @@ function isChatWindowTarget(target: EventTarget | null): boolean {
 
 function focusComposerForTyping(event: KeyboardEvent): void {
   if (!isPrintableKey(event)) return;
-  if (stopped.value || deletionPending.value || imageBlocked.value) return;
+  if (composerDisabled.value) return;
   if (hasBlockingDialog()) return;
   if (!isChatWindowTarget(event.target)) return;
   if (isEditableTarget(event.target)) return;
@@ -2484,17 +2830,21 @@ onBeforeUnmount(() => {
   stopPreviewRefresh();
   promptsStore.clear();
   turn.reset();
+  if (isLocal.value) {
+    contextStore.clear();
+    feed.reset(null);
+  }
   disposeHighlightController();
   if (reconcileTimer !== undefined) {
     clearTimeout(reconcileTimer);
     reconcileTimer = undefined;
   }
-  const scope = chatStorageScope();
-  if (scope.app.length > 0) {
+  const storageScope = chatStorageScope();
+  if (storageScope.key.length > 0) {
     if (routeState.session.value !== null) {
-      clearChatSessionState(scope, routeState.session.value);
+      clearChatSessionState(storageScope, routeState.session.value);
     } else {
-      clearChatWorkspaceState(scope);
+      clearChatWorkspaceState(storageScope);
     }
   }
   chatUi.reset();
@@ -2503,19 +2853,36 @@ onBeforeUnmount(() => {
 
 <template>
   <ChatNoAppsPage v-if="noApps" :boot="boot" />
-  <div v-else class="page__body page__body--chat">
+  <div v-else class="page__body page__body--chat" :data-local="isLocal ? 'true' : undefined">
     <h1 class="sr-only">
-      {{ appEmpty ? t("chat.page.heading") : t("chat.page.headingWithApp", { app: appKey }) }}
+      {{ pageHeading }}
     </h1>
 
     <section
-      v-if="viewError !== null"
+      v-if="localEmpty"
+      class="card section"
+      aria-labelledby="local-empty-title"
+      data-local-empty
+    >
+      <div class="card__head">
+        <h2 class="card__title" id="local-empty-title">{{ t("chat.local.emptyTitle") }}</h2>
+      </div>
+      <div class="card__body stack--tight">
+        <p>{{ t("chat.local.emptyBody") }}</p>
+        <p class="hint">{{ t("chat.local.emptyHint") }}</p>
+      </div>
+    </section>
+
+    <section
+      v-else-if="viewError !== null"
       class="card section"
       aria-labelledby="chat-error-title"
       data-chat-error
     >
       <div class="card__head">
-        <h2 class="card__title" id="chat-error-title">{{ t("chat.page.loadErrorTitle") }}</h2>
+        <h2 class="card__title" id="chat-error-title">
+          {{ t(isLocal ? "chat.local.loadErrorTitle" : "chat.page.loadErrorTitle") }}
+        </h2>
       </div>
       <div class="card__body stack--tight">
         <p class="form-error" role="alert">{{ viewError }}</p>
@@ -2532,6 +2899,8 @@ onBeforeUnmount(() => {
       :style="chatShellStyle"
       :data-app-key="routeState.app.value"
       :data-project-id="routeState.project.value"
+      :data-local-target="isLocal ? scope.id : undefined"
+      :data-local-offline="localOffline ? 'true' : undefined"
       :data-chat-sessions="chatUi.sessionsOpen ? 'open' : 'closed'"
       :data-chat-context="chatUi.contextOpen ? 'open' : 'closed'"
       :data-chat-sessions-collapsed="chatLayout.sessionsCollapsed ? 'true' : 'false'"
@@ -2546,10 +2915,13 @@ onBeforeUnmount(() => {
         :expanded="sessionStore.expanded"
         :waiting-counts="sessionStore.waitingCountBySession"
         :status-by-session="sessionStore.statusBySession"
-        :loading="sessionsQuery.isPending.value"
+        :loading="sessionsLoading"
         :error="sessionsError"
         :stopped="stopped"
         :deleting="deleting"
+        :can-create="canCreateSessions"
+        :can-delete="canDeleteSessions"
+        :new-disabled="localUnavailable || localEmpty"
         @select="selectSessionFromRail"
         @toggle="sessionStore.toggleExpanded"
         @delete="deleteSession"
@@ -2580,8 +2952,33 @@ onBeforeUnmount(() => {
           >
             <AppIcon name="panel-left" />
           </button>
-          <label class="sr-only" for="chat-app-select">{{ t("chat.page.application") }}</label>
-          <div v-if="view !== undefined && view.appOptions.length > 0" class="chat-app-select">
+          <label v-if="!isLocal" class="sr-only" for="chat-app-select">{{
+            t("chat.page.application")
+          }}</label>
+          <label v-else class="sr-only" for="chat-target-select">{{
+            t("chat.local.targetLabel")
+          }}</label>
+          <div v-if="isLocal && localTargetOptions.length > 0" class="chat-app-select">
+            <TargetSelector
+              id="chat-target-select"
+              data-chat-target-select
+              data-local-target-select
+              :options="localTargetOptions"
+              :value="localTargetValue"
+              icon="message"
+              full-width
+              :dialog-label="t('chat.local.selectorTitle')"
+              :search-label="t('chat.local.selectorSearch')"
+              :listbox-label="t('chat.local.selectorList')"
+              :empty-label="t('chat.local.selectorEmpty')"
+              :no-results-label="t('chat.local.selectorNoResults')"
+              @select="onLocalTargetSelect"
+            />
+          </div>
+          <div
+            v-else-if="!isLocal && view !== undefined && view.appOptions.length > 0"
+            class="chat-app-select"
+          >
             <TargetSelector
               id="chat-app-select"
               data-chat-app-select
@@ -2592,14 +2989,18 @@ onBeforeUnmount(() => {
               @select="onAppSelect"
             />
           </div>
+          <span v-if="localOffline" class="badge badge-warning" data-local-offline-label>{{
+            t("chat.local.offlineShort")
+          }}</span>
           <span v-if="view === undefined" class="chat-pane-head__title">{{ title }}</span>
           <button
+            v-if="canCreateSessions"
             class="btn btn-ghost btn-icon btn-sm chat-pane-head__new"
             type="button"
             :aria-label="t('chat.page.newSession')"
             :title="t('chat.page.newSession')"
             data-chat-new-session-head
-            :disabled="stopped || creatingSession"
+            :disabled="composerStopped || creatingSession"
             @click="createSession"
           >
             <AppIcon name="plus" />
@@ -2624,13 +3025,14 @@ onBeforeUnmount(() => {
           :process-error="processError"
           :process-history-href="processHistoryHref"
           :process-busy="processBusy"
-          :load-earlier-enabled="historyCursor !== null"
+          :load-earlier-enabled="canPagination && historyCursor !== null"
           :generating-label="generatingLabel"
-          :queued-count="turnQueuedCount"
-          :queued-truncated="turnQueuedTruncated"
-          :starting-agent="startingAgent"
+          :queued-count="canTurnQueue ? turnQueuedCount : 0"
+          :queued-truncated="canTurnQueue ? turnQueuedTruncated : false"
+          :starting-agent="isLocal ? false : startingAgent"
           :session-title="sessionTitle"
-          :approval-count="sshApprovalCount"
+          :approval-count="canSsh ? sshApprovalCount : 0"
+          :part-support="partSupport"
           :question-view-for-part="inlineQuestionView"
           @load-earlier="loadEarlier"
           @question-submit="submitInlineQuestion"
@@ -2640,10 +3042,16 @@ onBeforeUnmount(() => {
           @start="startAgent"
         >
           <template #image-gate>
-            <ChatImageGate :view="imageView" :busy="imageActionBusy" @action="runImageAction" />
+            <ChatImageGate
+              v-if="canImage"
+              :view="imageView"
+              :busy="imageActionBusy"
+              @action="runImageAction"
+            />
           </template>
           <template #image-warning>
             <ChatImageWarning
+              v-if="canImage"
               :view="imageView"
               :blocked="imageBlocked"
               :busy="imageActionBusy"
@@ -2652,7 +3060,7 @@ onBeforeUnmount(() => {
           </template>
           <template #approvals>
             <ChatSshApprovals
-              v-if="view !== undefined && !stopped"
+              v-if="canSsh && view !== undefined && !stopped"
               class="ssh-approval-slot"
               :app-key="view.app.appKey"
               :project="view.app.projectId"
@@ -2661,8 +3069,11 @@ onBeforeUnmount(() => {
             />
           </template>
           <template #session-notice>
+            <div v-if="localOffline" class="chat-session-notice" role="status" data-local-offline>
+              {{ t("chat.local.offlineMessage", { target: targetLabel }) }}
+            </div>
             <div
-              v-if="deletionPending"
+              v-else-if="deletionPending"
               class="chat-session-notice"
               role="status"
               data-chat-deletion-pending
@@ -2672,12 +3083,12 @@ onBeforeUnmount(() => {
           </template>
           <template #prompt-dock>
             <ChatPromptDock
-              v-if="!stopped && !appEmpty"
+              v-if="canPrompts && !stopped && !localOffline && !appEmpty"
               :entries="dockEntries"
               :busy-for="(key: string) => promptsStore.isBusy(key)"
               :error-for="(key: string) => promptsStore.errorFor(key)"
               :auto-focus="composerEmpty"
-              :disabled="deletionPending"
+              :disabled="deletionPending || localOffline"
               @question-submit="submitQuestion"
               @question-reject="rejectQuestion"
               @permission-once="(entry: PromptEntry) => replyPermission(entry, 'once')"
@@ -2690,6 +3101,7 @@ onBeforeUnmount(() => {
           </template>
           <template #command-palette>
             <ChatCommandPalette
+              v-if="canCommands"
               :open="paletteOpen"
               :filter="paletteFilter"
               :commands="commandEntries"
@@ -2711,15 +3123,18 @@ onBeforeUnmount(() => {
               :error="composerError"
               :pending="composerPendingRows"
               :mode="composerMode"
-              :disabled="stopped || deletionPending || imageBlocked"
+              :disabled="composerDisabled"
               :send-disabled="composerSendDisabled"
               :stop-disabled="composerStopDisabled"
               :show-recovery="composerShowRecovery"
               :aria-busy="composerAbortPending"
               :command-active="
-                paletteOpen || parseComposerCommand(composerDraft).kind === 'command'
+                canCommands &&
+                (paletteOpen || parseComposerCommand(composerDraft).kind === 'command')
               "
-              :placeholder="t('chat.page.placeholder', { app: appKey })"
+              :attachments-enabled="canAttachments"
+              :commands-enabled="canCommands"
+              :placeholder="composerPlaceholder"
               @update:draft="composerHandleInput"
               @send="submitComposer"
               @stop="composerStop"
@@ -2739,11 +3154,13 @@ onBeforeUnmount(() => {
             >
               <template #attachments>
                 <ChatAttachments
+                  v-if="canAttachments"
                   :attachments="composerAttachments"
                   :quota-percent="composerAttachmentQuota"
-                  :disabled="stopped || deletionPending || imageBlocked"
+                  :disabled="composerDisabled"
                   :command-active="
-                    paletteOpen || parseComposerCommand(composerDraft).kind === 'command'
+                    canCommands &&
+                    (paletteOpen || parseComposerCommand(composerDraft).kind === 'command')
                   "
                   @add-files="composerAddFiles"
                   @retry="composerRetryAttachment"
@@ -2760,8 +3177,9 @@ onBeforeUnmount(() => {
       <ChatImageLightbox :image="lightboxImage" @close="closeImage" />
 
       <ChatContextRail
-        v-if="view !== undefined"
+        v-if="showContextRail && view !== undefined"
         :view="view"
+        :capabilities="scope.capabilities"
         :session-id="routeState.session.value"
         :snapshot="contextStore.snapshot"
         :todos="contextStore.todos"
@@ -2782,9 +3200,10 @@ onBeforeUnmount(() => {
       />
 
       <ChatRailResizeHandle rail="sessions" />
-      <ChatRailResizeHandle rail="context" />
+      <ChatRailResizeHandle v-if="showContextRail" rail="context" />
 
       <ChatQueueDialog
+        v-if="canTurnQueue"
         :open="chatUi.queueOpen"
         :rows="queueRows"
         :running-id="turn.runningPromptID"

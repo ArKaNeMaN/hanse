@@ -8,18 +8,24 @@ import { type ChatSessionSummary, chatSessionLabel } from "../../stores/chat-ses
 import AppIcon from "../AppIcon.vue";
 import ChatSessionNode from "./ChatSessionNode.vue";
 
-const props = defineProps<{
-  sessions: readonly ChatSessionSummary[];
-  tree: SessionTree | null;
-  activeSession: string | null;
-  expanded: ReadonlySet<string>;
-  loading: boolean;
-  error: string | null;
-  stopped: boolean;
-  deleting: ReadonlySet<string>;
-  waitingCounts: ReadonlyMap<string, number>;
-  statusBySession: ReadonlyMap<string, HanseSessionStatus>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    sessions: readonly ChatSessionSummary[];
+    tree: SessionTree | null;
+    activeSession: string | null;
+    expanded: ReadonlySet<string>;
+    loading: boolean;
+    error: string | null;
+    stopped: boolean;
+    deleting: ReadonlySet<string>;
+    waitingCounts: ReadonlyMap<string, number>;
+    statusBySession: ReadonlyMap<string, HanseSessionStatus>;
+    canCreate?: boolean;
+    canDelete?: boolean;
+    newDisabled?: boolean;
+  }>(),
+  { canCreate: true, canDelete: true, newDisabled: false },
+);
 
 const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
@@ -110,6 +116,7 @@ const waitingTotals = computed<ReadonlyMap<string, number>>(() => {
 });
 
 function requestDelete(sessionID: string): void {
+  if (props.canDelete !== true) return;
   const tree = props.tree;
   const session = tree?.nodes.get(sessionID) as ChatSessionSummary | undefined;
   const subtree = tree === null ? [sessionID] : collectSubtreeIds(tree, sessionID);
@@ -157,12 +164,13 @@ function requestDelete(sessionID: string): void {
           <AppIcon name="panel-left" />
         </button>
         <button
+          v-if="canCreate"
           class="btn btn-ghost btn-icon btn-sm"
           type="button"
           data-chat-new-session
           :aria-label="t('chat.session.new')"
           :title="t('chat.session.new')"
-          :disabled="stopped"
+          :disabled="stopped || newDisabled"
           @click="emit('new')"
         >
           <AppIcon name="plus" />
@@ -215,6 +223,7 @@ function requestDelete(sessionID: string): void {
           :deleting="deleting"
           :waiting-totals="waitingTotals"
           :status-by-session="statusBySession"
+          :can-delete="canDelete"
           @select="emit('select', $event)"
           @toggle="emit('toggle', $event)"
           @delete="requestDelete"

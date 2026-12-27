@@ -8,9 +8,20 @@ import {
 } from "../agent-media/projection.js";
 import { appStreamBudget, type RawStreamBudget } from "../attachments/budget.js";
 import type { AgentMediaProjector, EventAttachmentResolver } from "../attachments/projection.js";
-import type { AttachmentView } from "../attachments/types.js";
-import type { HandoffEventResolver, HandoffMessageMeta } from "../coordinator/handoff-messages.js";
-import type { ContextSnapshot } from "./context.js";
+import type { HandoffEventResolver } from "../coordinator/handoff-messages.js";
+import type {
+  ChatActivityCause,
+  ChatEnvelopedEvent,
+  ChatEvent,
+  ChatMessageUsage,
+  ChatPartType,
+  ChatPermissionRequest,
+  ChatQuestionRequest,
+  ChatSessionStatus,
+  ChatStreamWarningCode,
+  ChatTruncation,
+  ChatTruncationLimit,
+} from "../shared/chat-contract.js";
 import {
   MAX_HEADER_LENGTH,
   MAX_LABEL_LENGTH,
@@ -22,14 +33,11 @@ import {
   MAX_TODOS,
   type NormalizedPermissionRequest,
   type NormalizedQuestion,
-  type NormalizedQuestionRequest,
-  type NormalizedTodo,
   normalizePermissionRequest,
   normalizeQuestionRequest,
   normalizeTodos,
   type PromptSource,
 } from "./prompts.js";
-import type { SessionNoticeView } from "./recovery.js";
 
 export const MAX_SSE_FRAME_BYTES = 1024 * 1024;
 /** App-stream parser frame cap: a 20 MiB inline PDF/video fits after base64 (design §D5). */
@@ -67,7 +75,7 @@ const MAX_ANSWER_VALUES = 100;
 const MAX_ANSWER_LENGTH = 2_000;
 
 export type SseWarningCode = "frame_too_large" | "stream_budget";
-export type StreamWarningCode = SseWarningCode | "invalid_json" | "delta_too_large";
+export type StreamWarningCode = ChatStreamWarningCode;
 
 export interface SseFrame {
   data: string;
@@ -93,150 +101,26 @@ export interface SseParserOptions {
   isPriority?: () => boolean;
 }
 
-export type PartType =
-  | "text"
-  | "reasoning"
-  | "tool"
-  | "step-start"
-  | "step-finish"
-  | "patch"
-  | "file"
-  | "subtask"
-  | "retry"
-  | "compaction"
-  | "snapshot"
-  | "agent";
+export type PartType = ChatPartType;
 
-export type TruncationLimit = "per-file" | "total" | "content" | "patch" | "output" | "files";
+export type TruncationLimit = ChatTruncationLimit;
 
-export interface Truncation {
-  /** Dotted paths that were shortened, for example `state.metadata.output`. */
-  fields: string[];
-  omittedBytes: number;
-  /** Most severe budget that was hit; additive to the existing wire shape. */
-  limit?: TruncationLimit;
-}
+export type Truncation = ChatTruncation;
 
-export type BoundedQuestionRequest = NormalizedQuestionRequest & { summary?: string };
+export type BoundedQuestionRequest = ChatQuestionRequest;
 
-export type BoundedPermissionRequest = NormalizedPermissionRequest & {
-  tooLarge?: boolean;
-  tooLargeReason?: string;
-  summary?: string;
-};
+export type BoundedPermissionRequest = ChatPermissionRequest;
 
-export interface HanseSessionStatus {
-  type: "idle" | "busy" | "retry";
-  attempt?: number;
-  message?: string;
-  next?: number;
-  action?: unknown;
-}
+export type HanseSessionStatus = ChatSessionStatus;
 
-export type HanseActivityCause = "message" | "status" | "removed" | "unknown";
+export type HanseActivityCause = ChatActivityCause;
 
-export interface HanseMessageUsage {
-  input: number;
-  output: number;
-  reasoning: number;
-  cacheRead: number;
-  cacheWrite: number;
-}
+export type HanseMessageUsage = ChatMessageUsage;
 
-export type HanseEvent =
-  | { type: "stream.ready" }
-  | { type: "question.asked"; request: BoundedQuestionRequest }
-  | {
-      type: "question.replied";
-      sessionID: string;
-      requestID: string;
-      source: PromptSource;
-    }
-  | {
-      type: "question.rejected";
-      sessionID: string;
-      requestID: string;
-      source: PromptSource;
-    }
-  | { type: "permission.asked"; request: BoundedPermissionRequest }
-  | {
-      type: "permission.replied";
-      sessionID: string;
-      requestID: string;
-      reply: string;
-      source: PromptSource;
-    }
-  | {
-      type: "todo.updated";
-      sessionID: string;
-      todos: NormalizedTodo[];
-      truncated: boolean;
-    }
-  | {
-      type: "message.updated";
-      sessionID: string;
-      messageID: string;
-      role: "user" | "assistant";
-      parentID?: string;
-      finish?: string;
-      time?: { created?: number; completed?: number };
-      usage?: HanseMessageUsage;
-      model?: { providerID: string; modelID: string };
-      summary?: boolean;
-      attachments?: AttachmentView[];
-      handoff?: HandoffMessageMeta;
-    }
-  | {
-      type: "message.part.updated";
-      sessionID: string;
-      messageID: string;
-      partID: string;
-      partType: PartType;
-      part: Record<string, unknown>;
-      truncated?: Truncation;
-    }
-  | {
-      type: "message.part.delta";
-      sessionID: string;
-      messageID: string;
-      partID: string;
-      field: "text";
-      delta: string;
-      partType?: "text" | "reasoning";
-    }
-  | {
-      type: "message.part.omitted";
-      sessionID: string;
-      messageID: string;
-      partID: string;
-      partType?: PartType;
-      reason: "too_large";
-    }
-  | {
-      type: "session.status";
-      sessionID: string;
-      status: HanseSessionStatus;
-      truncated?: Truncation;
-    }
-  | {
-      type: "session.error";
-      sessionID: string;
-      name?: string;
-      message: string;
-    }
-  | { type: "session.compacted"; sessionID: string }
-  | { type: "notice.created"; notice: SessionNoticeView }
-  | { type: "context.updated"; sessionID: string; context: ContextSnapshot }
-  | { type: "session.activity"; sessionID: string; cause?: HanseActivityCause }
-  | {
-      type: "stream.warning";
-      code: StreamWarningCode;
-      message?: string;
-      sessionID?: string;
-    };
+export type HanseEvent = ChatEvent;
 
 /** Wire form: every frame carries the per-connection sequence and stream identity. */
-export type EnvelopedHanseEvent = HanseEvent & { seq: number; streamID: string };
+export type EnvelopedHanseEvent = ChatEnvelopedEvent;
 
 export interface EventProjectorOptions {
   includeUsage?: boolean;

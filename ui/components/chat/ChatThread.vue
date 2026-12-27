@@ -25,7 +25,12 @@ import {
   type TranscriptMemory,
 } from "../../chat/transcript-memory.js";
 import { computeTranscriptWindow, type TranscriptWindow } from "../../chat/transcript-window.js";
-import type { ChatMessagePartView, ChatThreadItem, InlineQuestionView } from "../../chat/types.js";
+import type {
+  ChatMessagePartView,
+  ChatPartSupport,
+  ChatThreadItem,
+  InlineQuestionView,
+} from "../../chat/types.js";
 import { absoluteTime, timeAgo } from "../../format.js";
 import { translate } from "../../i18n/index.js";
 import type { ProcessError, ProcessPhase, ProcessState } from "../../process/types.js";
@@ -72,6 +77,7 @@ const props = defineProps<{
   processHistoryHref?: string;
   processBusy?: boolean;
   approvalCount?: number;
+  partSupport?: ChatPartSupport;
   questionViewForPart?: (part: ChatMessagePartView, messageID: string) => InlineQuestionView | null;
 }>();
 
@@ -1360,6 +1366,7 @@ defineExpose({
               :ref="rowSetter(threadItemKey(item))"
               :record="item.message"
               :app-key="appKey"
+              :part-support="partSupport"
               :question-view-for-part="questionViewForPart"
               :data-message-id="item.message.id"
               :data-thread-key="threadItemKey(item)"
@@ -1377,12 +1384,14 @@ defineExpose({
               v-else-if="item.type === 'work-group'"
               :ref="rowSetter(threadItemKey(item))"
               :group="item.group"
+              :part-support="partSupport"
               :data-thread-key="threadItemKey(item)"
             />
             <ChatNoticeGroupRow
               v-else-if="item.type === 'notice-group'"
               :ref="rowSetter(threadItemKey(item))"
               :group="item.group"
+              :part-support="partSupport"
               :data-thread-key="threadItemKey(item)"
             />
           </template>

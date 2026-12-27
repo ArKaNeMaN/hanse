@@ -48,6 +48,7 @@ import { t as serverT } from "../i18n/server.js";
 import { upsertPrincipalWithToken } from "../identity/principals.js";
 import { RunnerImageClient } from "../images/client.js";
 import { ImageService, ImageServiceError } from "../images/service.js";
+import { LocalInstanceService } from "../local/service.js";
 import { createLogger, type Logger } from "../logging/logger.js";
 import { ensureMasterAgent } from "../master/bootstrap.js";
 import { isMasterProject, MASTER_DIR_NAME } from "../master/constants.js";
@@ -1188,6 +1189,7 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
         }),
       })
     : undefined;
+  const localService = new LocalInstanceService({ db, logger });
   const server = createHttpServer({
     db,
     workspaceRoot: workspace,
@@ -1217,6 +1219,7 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
     drain,
     hostMemory,
     ...(ideController === undefined ? {} : { ide: ideController }),
+    local: localService,
     logger,
   });
 
@@ -1287,6 +1290,7 @@ export async function serveCommand(options: ServeOptions, ctx: CommandContext): 
         graceMs: shutdownGraceMs(),
         logger,
         stopBackground: async () => {
+          localService.dispose();
           maintenance.stop();
           notifierRouter?.stop();
           try {

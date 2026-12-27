@@ -169,6 +169,32 @@ describe("chat turn state", () => {
     expect(turn.status).toBeNull();
   });
 
+  it("builds local turn URLs from the target scope without a project query", async () => {
+    const fetchMock = vi.fn(async () =>
+      response(200, snapshot({ sessionID: "s1", status: { type: "busy" } })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const turn = useChatTurnStore();
+    turn.bindScope({
+      key: "local:lt_a",
+      storageKey: "local:lt_a",
+      kind: "local",
+      id: "lt_a",
+      apiBase: "/api/local/targets/lt_a",
+      query: "",
+      capabilities: {},
+      label: "alpha",
+      online: true,
+      harness: { id: "opencode", version: "1.19.3" },
+      target: null,
+      app: "",
+      project: "",
+    });
+    turn.open("s1");
+    await turn.refresh("s1", "open");
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/local/targets/lt_a/sessions/s1/turn");
+  });
+
   it("keeps the current phase for an unknown snapshot status", async () => {
     const fetchMock = vi
       .fn()

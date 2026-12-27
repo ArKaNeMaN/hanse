@@ -20,6 +20,7 @@ import type { GitService } from "../git/service.js";
 import { authenticate } from "../identity/auth.js";
 import type { Principal } from "../identity/principals.js";
 import type { ImageService } from "../images/service.js";
+import type { LocalInstanceService } from "../local/service.js";
 import type { Logger } from "../logging/logger.js";
 import { verifyAgentToken } from "../mcp/agent-tokens.js";
 import type { ModelCatalogSource } from "../model-catalog/types.js";
@@ -90,6 +91,8 @@ export interface HttpDeps {
   hostMemory?: { view(): HostMemoryView | null };
   /** Shared IDE lifecycle controller (runner mode); absent keeps the legacy always-on proxy. */
   ide?: Pick<IdeController, "status" | "ensureAccess" | "touch" | "trackWebSocket">;
+  /** Local OpenCode plugin instances service (optional for tests/embeds; local routes 503). */
+  local?: LocalInstanceService;
   /** Structured operator log; optional so tests and embeds may omit it. */
   logger?: Logger;
 }

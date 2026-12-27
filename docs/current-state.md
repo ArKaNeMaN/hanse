@@ -454,8 +454,8 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
 - Authenticated pages: `/` fleet overview, `/projects`, `/projects/:id`,
   `/projects/:id/apps/:appKey`, `/settings`, `/projects/:id/settings`,
   `/projects/:id/apps/:appKey/settings`, `/skills`, `/projects/:id/skills`,
-  `/projects/:id/apps/:appKey/skills`, `/handoffs`, and the
-  `/chat?app=<key>&project=<id>` workspace.
+  `/projects/:id/apps/:appKey/skills`, `/handoffs`, the `/chat?app=<key>&project=<id>` workspace,
+  and the `/local?target=<id>&session=<sid>` local OpenCode workspace.
   `/login` is a public, JS-required SPA cover page with no server-rendered form. All other HTML
   pages except `/assets/*` require a **human** principal; unauthenticated requests redirect to
   `/login?next=<validated local path>`.
@@ -550,8 +550,8 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
 ## UI rendering modes (all pages SPA; login is JS-required)
 
 - Every page route is SPA: `/`, `/projects`, `/projects/:id`, `/projects/:id/apps/:app`,
-  `/handoffs`, `/ssh`, the three settings scopes, the five skills routes, `/terminal`, `/chat`, and
-  `/login`. The shared registry (`src/shared/routes.ts`) has no rollback flags. `/login` is
+  `/handoffs`, `/ssh`, the three settings scopes, the five skills routes, `/terminal`, `/chat`,
+  `/local`, and `/login`. The shared registry (`src/shared/routes.ts`) has no rollback flags. `/login` is
   `public: true`, is served without a session, and is JS-required; there is no server-rendered form
   or no-JS fallback. A missing or invalid UI build returns a self-contained static `503` and logs
   `ui.manifest_invalid`. Unknown paths and known missing resources return the Vue 404 when the UI is
@@ -929,7 +929,7 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   order; migrations v10 (applied settings/profile state), v11 (deletion markers), v12 (skills),
   v13 (skill bundles), v14 (session-bound handoffs, reply routing, and handoff policy), and v15
   (chat drafts, session state, and pending sends) and v16 (file-only attachments and deliveries)
-  follow. The current schema versions are `[1..33]` (v17 adds handoff message-id lookup indexes;
+  follow. The current schema versions are `[1..34]` (v17 adds handoff message-id lookup indexes;
   v18 adds agent image validity; v19 adds the global custom model provider registry; v20 adds the
   process-rule hash, runtime epoch/exit fields, and the session resume/notice tables; v21 adds
   `agent_media` for agent-published chat images; v22 adds the handoff-thread header fields, ordered
@@ -946,7 +946,9 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   `agent_media.kind` and `agent_media.tool`; v31 adds declarative package build records,
   artifacts, and image identity fields; v32 adds the `host_memory` notification kind; v33 adds
   nullable diagnostic columns to `app_memory_samples` and the `app_process_samples`,
-  `host_memory_samples`, and `service_memory_samples` tables).
+  `host_memory_samples`, and `service_memory_samples` tables; v34 adds `local_plugin_tokens`,
+  `local_targets`, and `local_drafts` for local OpenCode plugin tokens, registered targets, and
+  text drafts).
 - Live on `deployment-host` (`sha-e2d89a2`): a temporary SSH target pinned and authenticated, an approval was
   approved, `echo QA_OK` and a 65 s `sleep` succeeded, upload/download round-tripped, a real
   `opencode` turn called `hanse_ssh_exec` and received the result after 65 s, and audit rows survived
@@ -1416,6 +1418,58 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   **warning-only** result (no startup block). For built-in web drivers `webfetch`/`websearch` remain
   allowed; a managed search/fetch driver denies the corresponding built-in and allows
   `hanse_web_search`/`hanse_web_fetch`.
+
+## Local OpenCode targets
+
+- A local `opencode` v1 plugin (supported `1.18.x-1.19.x`) connects outbound over a trusted LAN to
+  `GET /api/local/link` (hello-token auth, protocol 1, heartbeat 20 s, 45 s offline timeout, 8 MiB
+  total frame cap across fragments, bounded event queue with `events.dropped` resync). It is
+  installed globally outside OpenCode's auto-discovered plugin directories and auto-registers every
+  local project instance on a valid token with no approval; reconnect uses bounded backoff, and
+  drain/shutdown closes links with code `1012`.
+- The coordinator adds `/local?target=<id>&session=<sid>` as a first-class SPA route (lazy
+  `ChatPage` chunk, sidebar `local`, `nav: "local"`), reusing the existing chat UI, renderers,
+  session tree, composer, and prompt/permission cards. Cookie-only `GET /api/ui/local` serves the
+  local page props (selected target + machine-grouped selector). The human-only target API is
+  `/api/local/targets` and `/api/local/targets/:id/*` (`sessions` GET/POST, `messages` GET/POST,
+  `turn`, `abort`, `draft`, `touch`, `delete-if-empty`, `prompts`, `questions/:req/reply|reject`,
+  `permissions/:req/reply`, and SSE `events`); plugin channel routes are `/api/local/link` and
+  `/api/local/plugin.js`.
+- `src/shared/chat-contract.ts` defines the harness-neutral target descriptor, capability ids, and
+  canonical wire types. The OpenCode adapter owns the manifest: `sessions.list`, `sessions.create`,
+  `sessions.tree`, `sessions.status`, `messages.read`, `messages.send`, `messages.pagination`,
+  `events.stream`, `turn.snapshot`, `turn.abort`, `turn.queue`, `parts.reasoning`, `parts.tools`,
+  `parts.diffs`, `parts.files`, `interactions.questions`, and `interactions.permissions` are true.
+  `sessions.delete`, `attachments.upload`, `commands.*`, `context.*`, `parts.plan`, saved
+  permissions, and all `target.*` managed-app features are false/absent; unsupported static routes
+  return `404` and capability-gated calls return `409 unsupported_capability`. The UI gates
+  controls and requests on the same capability ids and never issues unsupported app-only requests.
+- Local targets support all sessions (including subagents and `idle`/`busy`/`retry` status, active
+  ordering), session creation, prompt send with OpenCode's own queue semantics, manual
+  question/permission answers, abort, and text drafts. There is no session delete (`delete-if-empty`
+  returns `{deleted:false}`), attachments/uploads, commands palette, context meter/compaction,
+  Todo/plan, saved permissions, previews, image, process/runtime lifecycle, SSH approvals,
+  handoffs, notices, IDE/settings/terminal/master, pending sends, or history mirroring. Message
+  history stays in local OpenCode and is never persisted in Hanse; only text drafts live in
+  `local_drafts`. Local targets are not managed apps/projects (no registry, container, overview,
+  notification, or handoff integration); managed-app `/chat` and `/api/apps/*` are unchanged.
+- Plugin tokens are a separate per-machine class in `local_plugin_tokens` (SHA-256 hash only,
+  unique active name, 128-char cap) managed only through
+  `hanse plugin-token create --name <machine> | list | revoke --name <machine>`. Tokens are
+  accepted only by `/api/local/link` and `/api/local/plugin.js`, never by UI/app/operator/agent
+  routes; revoke is transactional/idempotent, removes the token's targets/drafts, and closes its
+  live peers (the running service also revalidates tokens/targets from the DB on inbound frames and
+  every 5 s for cross-process revocation). Local target/UI APIs are human-only; mutations require
+  same-origin and `X-Hanse-UI-Version`, responses are `no-store`, and message/draft bodies use the
+  256 KiB cap.
+- Schema migration v34 (`local-opencode-instances`, additive and online-applicable) adds
+  `local_plugin_tokens`, `local_targets`, and `local_drafts` with FK cascades, bounded CHECKs, a
+  unique `(token_id, instance_key)`, and online/token indexes. Target rows are marked offline at
+  coordinator startup; a duplicate connection for one `(token, harness, project, directory)`
+  replaces the old peer (`4001`). The link transport is plain HTTP/WS over a trusted LAN with no
+  internet relay, TLS termination, VPN, or mDNS built in; a TLS reverse proxy is recommended beyond
+  a trusted LAN. Plugin tokens never appear in drafts, errors, logs, or artifacts; target
+  directory/path metadata is operator-local and not logged wholesale.
 
 ## IDE lifecycle (shared code-server)
 
@@ -2066,6 +2120,9 @@ Host `HANSE_HOST_MOUNTS` is mounted at the same absolute path read-write in `han
   `hanse migrate --online` applies only additive/expand migrations while the coordinator serves.
 - `hanse metrics export --window <Nh|Nd> [--state-home <p>] [--db <p>]` - stream memory-diagnostics
   observations as NDJSON from a read-only database connection (default `7d`, max 30 days).
+- `hanse plugin-token create --name <machine> | list | revoke --name <machine>` - manage local
+  OpenCode plugin tokens (plaintext shown once on create; metadata-only list; idempotent revoke
+  removes targets/drafts and closes live peers).
 - `hanse runner` - internal B1 container runner (`--hostname`, `--port`; default `0.0.0.0:8790`).
 - `hanse agent-supervisor` / `hanse agent-host` - internal B0 compatibility commands, not used by the
   B1 Compose stack.

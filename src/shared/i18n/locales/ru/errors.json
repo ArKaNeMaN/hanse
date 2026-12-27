@@ -353,5 +353,23 @@
     "humanOnly": "управлять остановкой развёртывания может только оператор",
     "notConfigured": "остановка развёртывания не настроена",
     "invalidTimeout": "timeoutSeconds должно быть неотрицательным числом"
+  },
+  "local": {
+    "humanOnly": "локальные цели доступны только оператору",
+    "targetNotFound": "локальная цель не найдена",
+    "targetOffline": "локальная цель не в сети",
+    "targetNotConnected": "локальная цель не подключена",
+    "unsupportedCapability": "цель не поддерживает возможность {capability}",
+    "localUnavailable": "локальные экземпляры не настроены",
+    "pluginTimeout": "локальный плагин не ответил вовремя",
+    "localRequestFailed": "локальный запрос не выполнен",
+    "pluginProtocolError": "локальный плагин вернул некорректный ответ",
+    "invalidLocalSession": "некорректный идентификатор локальной сессии",
+    "sessionNotFound": "сессия не найдена",
+    "invalidAnswers": "некорректные ответы",
+    "pluginArtifactUnavailable": "артефакт локального плагина недоступен",
+    "streamLimit": "слишком много локальных потоков событий",
+    "invalidPluginToken": "некорректный токен плагина",
+    "upgradeRequired": "требуется обновление соединения до websocket"
   }
 }

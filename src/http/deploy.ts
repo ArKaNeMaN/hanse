@@ -11,6 +11,7 @@ const LONG_LIVED_PATHS = [
   /^\/api\/apps\/[^/]+\/events$/,
   /^\/api\/apps\/[^/]+\/sessions\/[^/]+\/events$/,
   /^\/api\/apps\/[^/]+\/process\/events$/,
+  /^\/api\/local\/targets\/[^/]+\/events$/,
 ];
 
 function json(status: number, value: unknown, headers?: Record<string, string>): HttpResponse {

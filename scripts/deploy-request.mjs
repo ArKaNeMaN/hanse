@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 const PUBLISH_RUN_ID = /^\d+$/;
-const CONTRACT_VERSION = 1;
+const CONTRACT_VERSION = 2;
 
 const ROUTE_FILES = new Set([
   "src/shared/routes.ts",

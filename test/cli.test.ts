@@ -5,9 +5,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CliIo, runCli } from "../src/cli/cli.js";
 import { serveCommand } from "../src/cli/commands.js";
 import type { ImageServiceOptions } from "../src/images/service.js";
+import { hashPluginToken } from "../src/local/tokens.js";
 import { ModelCatalogService } from "../src/model-catalog/index.js";
 import { coordinatorDbPath, coordinatorStateDir } from "../src/runtime/paths.js";
-import { claimPersistedRestart, openCoordinatorDatabase } from "../src/store/index.js";
+import {
+  claimPersistedRestart,
+  openCoordinatorDatabase,
+  openDatabase,
+} from "../src/store/index.js";
 
 const cliEvents = vi.hoisted(() => ({
   events: [] as string[],
@@ -489,5 +494,144 @@ describe("serve startup order", () => {
       stopSpy.mockRestore();
       snapshotSpy.mockRestore();
     }
+  });
+});
+
+describe("plugin-token CLI", () => {
+  it("creates a token once, lists metadata only, and revokes idempotently with cascade", async () => {
+    const stateHome = tempDir("hanse-cli-plugin-token-");
+    const created = collector();
+    const createCode = await runCli(
+      ["plugin-token", "create", "--name", "laptop", "--state-home", stateHome],
+      created.io,
+    );
+    expect(createCode).toBe(0);
+    const createdText = created.lines.join("\n");
+    const id = /^id: (.+)$/m.exec(createdText)?.[1];
+    const token = /^token: (.+)$/m.exec(createdText)?.[1];
+    expect(id).toBeTruthy();
+    expect(createdText).toContain("name: laptop");
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(created.lines.filter((line) => line.includes(token ?? "missing"))).toHaveLength(1);
+    const tokenHash = hashPluginToken(token ?? "");
+
+    const db = openDatabase(coordinatorDbPath(stateHome));
+    try {
+      const row = db
+        .prepare("SELECT id, name, token_hash, revoked_at FROM local_plugin_tokens WHERE id = ?")
+        .get(id) as {
+        id: string;
+        name: string;
+        token_hash: string;
+        revoked_at: string | null;
+      };
+      expect(row).toEqual({ id, name: "laptop", token_hash: tokenHash, revoked_at: null });
+      expect(JSON.stringify(row)).not.toContain(token);
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO local_targets (
+           id, token_id, instance_key, harness, harness_version, plugin_version, label,
+           capabilities_json, created_at, updated_at
+         ) VALUES ('lt_1', ?, 'instance-1', 'opencode', '1.19.3', '0.1.0', 'repo', '{}', ?, ?)`,
+      ).run(id, now, now);
+      db.prepare(
+        "INSERT INTO local_drafts (target_id, session_id, text, updated_at) VALUES ('lt_1', 'ses_1', 'draft', ?)",
+      ).run(now);
+    } finally {
+      db.close();
+    }
+
+    const list = collector();
+    expect(await runCli(["plugin-token", "list", "--state-home", stateHome], list.io)).toBe(0);
+    const listText = list.lines.join("\n");
+    expect(listText).toContain(String(id));
+    expect(listText).toContain("name=laptop");
+    expect(listText).toContain("last_used=never");
+    expect(listText).toContain("revoked=no");
+    expect(listText).not.toContain(token);
+    expect(listText).not.toContain(tokenHash);
+
+    const duplicate = collector();
+    expect(
+      await runCli(
+        ["plugin-token", "create", "--name", "laptop", "--state-home", stateHome],
+        duplicate.io,
+      ),
+    ).toBe(1);
+    expect(duplicate.lines.join("\n")).toContain("already active");
+
+    const revoke = collector();
+    expect(
+      await runCli(
+        ["plugin-token", "revoke", "--name", "laptop", "--state-home", stateHome],
+        revoke.io,
+      ),
+    ).toBe(0);
+    expect(revoke.lines.join("\n")).toContain(`Revoked plugin token laptop (${id})`);
+
+    const verifyDb = openDatabase(coordinatorDbPath(stateHome));
+    try {
+      const row = verifyDb
+        .prepare("SELECT revoked_at FROM local_plugin_tokens WHERE id = ?")
+        .get(id) as { revoked_at: string | null };
+      expect(row.revoked_at).not.toBeNull();
+      expect(verifyDb.prepare("SELECT COUNT(*) AS count FROM local_targets").get()).toEqual({
+        count: 0,
+      });
+      expect(verifyDb.prepare("SELECT COUNT(*) AS count FROM local_drafts").get()).toEqual({
+        count: 0,
+      });
+    } finally {
+      verifyDb.close();
+    }
+
+    const again = collector();
+    expect(
+      await runCli(
+        ["plugin-token", "revoke", "--name", "laptop", "--state-home", stateHome],
+        again.io,
+      ),
+    ).toBe(0);
+    expect(again.lines.join("\n")).toContain("was already revoked");
+
+    const listRevoked = collector();
+    expect(await runCli(["plugin-token", "list", "--state-home", stateHome], listRevoked.io)).toBe(
+      0,
+    );
+    expect(listRevoked.lines.join("\n")).not.toContain("revoked=no");
+
+    const recreated = collector();
+    expect(
+      await runCli(
+        ["plugin-token", "create", "--name", "laptop", "--state-home", stateHome],
+        recreated.io,
+      ),
+    ).toBe(0);
+    const newToken = /^token: (.+)$/m.exec(recreated.lines.join("\n"))?.[1];
+    expect(newToken).toBeTruthy();
+    expect(newToken).not.toBe(token);
+  });
+
+  it("validates plugin-token usage and lists the command in help", async () => {
+    const stateHome = tempDir("hanse-cli-plugin-token-usage-");
+    const help = collector();
+    expect(await runCli(["--help"], help.io)).toBe(0);
+    expect(help.lines.join("\n")).toContain("plugin-token");
+
+    const missingAction = collector();
+    expect(await runCli(["plugin-token", "--state-home", stateHome], missingAction.io)).toBe(2);
+    expect(missingAction.lines.join("\n")).toContain("plugin-token: unknown action");
+
+    const missingName = collector();
+    expect(
+      await runCli(["plugin-token", "create", "--state-home", stateHome], missingName.io),
+    ).toBe(2);
+    expect(missingName.lines.join("\n")).toContain("--name <machine> is required");
+
+    const unknownAction = collector();
+    expect(
+      await runCli(["plugin-token", "frobnicate", "--state-home", stateHome], unknownAction.io),
+    ).toBe(2);
+    expect(unknownAction.lines.join("\n")).toContain("unknown action: frobnicate");
   });
 });

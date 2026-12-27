@@ -14,6 +14,7 @@ export const useChatUiStore = defineStore("chat-ui", () => {
   const ideHref = ref("");
   const needsInputCount = ref(0);
   const policyVisible = ref(false);
+  const contextToggle = ref(true);
   const sessionsOpen = ref(false);
   const contextOpen = ref(false);
   const queueOpen = ref(false);
@@ -25,11 +26,13 @@ export const useChatUiStore = defineStore("chat-ui", () => {
     ideHref: string;
     needsInputCount?: number;
     policyVisible?: boolean;
+    contextToggle?: boolean;
   }): void {
     active.value = true;
     ideHref.value = topbar.ideHref;
     needsInputCount.value = topbar.needsInputCount ?? 0;
     policyVisible.value = topbar.policyVisible ?? false;
+    contextToggle.value = topbar.contextToggle !== false;
   }
 
   function setPolicyWarnings(warnings: readonly string[]): void {
@@ -88,6 +91,7 @@ export const useChatUiStore = defineStore("chat-ui", () => {
     ideHref.value = "";
     needsInputCount.value = 0;
     policyVisible.value = false;
+    contextToggle.value = true;
     sessionsOpen.value = false;
     contextOpen.value = false;
     queueOpen.value = false;
@@ -101,6 +105,7 @@ export const useChatUiStore = defineStore("chat-ui", () => {
     ideHref,
     needsInputCount,
     policyVisible,
+    contextToggle,
     sessionsOpen,
     contextOpen,
     queueOpen,

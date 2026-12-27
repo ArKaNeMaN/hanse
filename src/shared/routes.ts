@@ -22,6 +22,7 @@ export type RouteId =
   | "app"
   | "terminal"
   | "chat"
+  | "local"
   | "login"
   | "not-found";
 
@@ -33,6 +34,7 @@ export type NavId =
   | "settings"
   | "skills"
   | "ssh"
+  | "local"
   | "none";
 
 export interface RouteDefinition {
@@ -147,6 +149,12 @@ const ROUTE_DEFINITIONS: readonly RouteDefinition[] = [
     path: "/chat",
     nav: "none",
     label: "Chat",
+  },
+  {
+    id: "local",
+    path: "/local",
+    nav: "local",
+    label: "Local",
   },
   {
     id: "login",

@@ -5,6 +5,27 @@ import type { Duplex } from "node:stream";
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 export const MAX_WEBSOCKET_MESSAGE_BYTES = 1024 * 1024;
 
+export interface AcceptWebSocketOptions {
+  /** Per-message byte cap, applied both per frame and across continuation fragments. */
+  maxMessageBytes?: number;
+  /** Reject binary frames with close code 1003 (the local plugin link is UTF-8 JSON text only). */
+  rejectBinary?: boolean;
+  /** Override the close reason strings; defaults preserve the runner behavior. */
+  closeReasons?: {
+    messageTooLarge?: string;
+    protocolError?: string;
+    binaryRejected?: string;
+  };
+}
+
+interface ResolvedWebSocketOptions {
+  maxMessageBytes: number;
+  rejectBinary: boolean;
+  messageTooLargeReason: string;
+  protocolErrorReason: string;
+  binaryRejectedReason: string;
+}
+
 const OPCODE_CONTINUATION = 0x0;
 const OPCODE_TEXT = 0x1;
 const OPCODE_BINARY = 0x2;
@@ -62,16 +83,19 @@ function frame(opcode: number, payload: Buffer): Buffer {
 
 class WebSocketPeerImpl implements WebSocketPeer {
   readonly #socket: Duplex;
+  readonly #options: ResolvedWebSocketOptions;
   #buffer = Buffer.alloc(0);
   #fragments: Buffer[] = [];
   #fragmentType: "text" | "binary" | undefined;
+  #fragmentBytes = 0;
   #messageListeners: Array<(data: Buffer, type: "text" | "binary") => void> = [];
   #closeListeners: Array<() => void> = [];
   #closed = false;
   #closeEmitted = false;
 
-  constructor(socket: Duplex, head: Buffer) {
+  constructor(socket: Duplex, head: Buffer, options: ResolvedWebSocketOptions) {
     this.#socket = socket;
+    this.#options = options;
     socket.on("data", (chunk: Buffer) => this.#consume(chunk));
     socket.on("close", () => this.#emitClose());
     socket.on("end", () => this.#emitClose());
@@ -138,11 +162,19 @@ class WebSocketPeerImpl implements WebSocketPeer {
     const opcode = first & 0x0f;
     const masked = (second & 0x80) !== 0;
     if ((first & 0x70) !== 0) {
-      this.#fail(1002, "reserved bits set");
+      this.#fail(1002, this.#options.protocolErrorReason);
       return false;
     }
     if (!masked) {
       this.#fail(1002, "client frame is not masked");
+      return false;
+    }
+    if (
+      this.#options.rejectBinary &&
+      (opcode === OPCODE_BINARY ||
+        (opcode === OPCODE_CONTINUATION && this.#fragmentType === "binary"))
+    ) {
+      this.#fail(1003, this.#options.binaryRejectedReason);
       return false;
     }
 
@@ -155,15 +187,15 @@ class WebSocketPeerImpl implements WebSocketPeer {
     } else if (length === 127) {
       if (buffer.length < 10) return false;
       const big = buffer.readBigUInt64BE(2);
-      if (big > BigInt(MAX_WEBSOCKET_MESSAGE_BYTES)) {
-        this.#fail(1009, "message too large");
+      if (big > BigInt(this.#options.maxMessageBytes)) {
+        this.#fail(1009, this.#options.messageTooLargeReason);
         return false;
       }
       length = Number(big);
       offset = 10;
     }
-    if (length > MAX_WEBSOCKET_MESSAGE_BYTES) {
-      this.#fail(1009, "message too large");
+    if (length > this.#options.maxMessageBytes) {
+      this.#fail(1009, this.#options.messageTooLargeReason);
       return false;
     }
     if (buffer.length < offset + 4 + length) return false;
@@ -198,12 +230,17 @@ class WebSocketPeerImpl implements WebSocketPeer {
         this.#fail(1002, "unexpected continuation frame");
         return;
       }
+      if (this.#fragmentBytes + payload.length > this.#options.maxMessageBytes) {
+        this.#resetFragments();
+        this.#fail(1009, this.#options.messageTooLargeReason);
+        return;
+      }
+      this.#fragmentBytes += payload.length;
       this.#fragments.push(payload);
       if (!fin) return;
       const data = Buffer.concat(this.#fragments);
       const type = this.#fragmentType;
-      this.#fragments = [];
-      this.#fragmentType = undefined;
+      this.#resetFragments();
       this.#emitMessage(data, type);
       return;
     }
@@ -223,6 +260,13 @@ class WebSocketPeerImpl implements WebSocketPeer {
     }
     this.#fragmentType = type;
     this.#fragments = [payload];
+    this.#fragmentBytes = payload.length;
+  }
+
+  #resetFragments(): void {
+    this.#fragments = [];
+    this.#fragmentType = undefined;
+    this.#fragmentBytes = 0;
   }
 
   #emitMessage(data: Buffer, type: "text" | "binary"): void {
@@ -250,6 +294,7 @@ export function acceptWebSocket(
   request: IncomingMessage,
   socket: Duplex,
   head: Buffer,
+  options: AcceptWebSocketOptions = {},
 ): WebSocketPeer {
   const key = request.headers["sec-websocket-key"] ?? "";
   socket.write(
@@ -262,5 +307,12 @@ export function acceptWebSocket(
       "",
     ].join("\r\n"),
   );
-  return new WebSocketPeerImpl(socket, head);
+  const resolved: ResolvedWebSocketOptions = {
+    maxMessageBytes: options.maxMessageBytes ?? MAX_WEBSOCKET_MESSAGE_BYTES,
+    rejectBinary: options.rejectBinary === true,
+    messageTooLargeReason: options.closeReasons?.messageTooLarge ?? "message too large",
+    protocolErrorReason: options.closeReasons?.protocolError ?? "protocol error",
+    binaryRejectedReason: options.closeReasons?.binaryRejected ?? "binary frames are not accepted",
+  };
+  return new WebSocketPeerImpl(socket, head, resolved);
 }

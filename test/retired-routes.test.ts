@@ -96,6 +96,7 @@ function boot(body: string): Record<string, unknown> {
 describe("chat and terminal routes", () => {
   it("keeps both routes in the shared registry", () => {
     expect(routeById("chat")).toMatchObject({ path: "/chat", nav: "none" });
+    expect(routeById("local")).toMatchObject({ path: "/local", nav: "local" });
     expect(routeById("terminal")).toMatchObject({ path: "/terminal", nav: "project" });
   });
 
@@ -164,6 +165,22 @@ describe("chat and terminal routes", () => {
       override: "chat-no-apps",
     });
     expect(noApps?.body).not.toContain("/assets/app-content.js");
+  });
+
+  it("serves the local empty boot and 404s an unknown explicit local target", () => {
+    const f = fixture();
+    process.env.HANSE_UI_DEV_URL = "http://127.0.0.1:5173";
+    const local = maybeServeSpa(f.deps, request("/local", f.token));
+    expect(local?.status).toBe(200);
+    expect(boot(local?.body ?? "")).toMatchObject({
+      route: { id: "local", params: {} },
+      props: { local: true, target: null, targets: [], targetOptions: [] },
+    });
+    expect(boot(local?.body ?? "").chrome).toMatchObject({ active: "local" });
+
+    const unknown = maybeServeSpa(f.deps, request("/local", f.token, { target: "lt_missing" }));
+    expect(unknown?.status).toBe(404);
+    expect(boot(unknown?.body ?? "")).toMatchObject({ override: "not-found" });
   });
 
   it("serves a Vue 404 boot for terminal without a valid app", () => {

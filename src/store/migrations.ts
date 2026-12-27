@@ -1436,4 +1436,78 @@ CREATE TABLE service_memory_samples (
 CREATE INDEX service_memory_samples_sampled_at ON service_memory_samples(sampled_at);
 `,
   },
+  {
+    version: 34,
+    name: "local-opencode-instances",
+    backwardCompatible: true,
+    requiresExclusive: false,
+    estimatedMs: 100,
+    sql: `
+-- v34: local OpenCode plugin tokens, registered targets, and text-only drafts
+CREATE TABLE local_plugin_tokens (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 128),
+  token_hash TEXT NOT NULL UNIQUE CHECK (
+    length(token_hash) = 64 AND token_hash NOT GLOB '*[^0-9a-f]*'
+  ),
+  created_at TEXT NOT NULL CHECK (
+    created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  revoked_at TEXT CHECK (
+    revoked_at IS NULL OR revoked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  last_used_at TEXT CHECK (
+    last_used_at IS NULL OR last_used_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  )
+);
+CREATE UNIQUE INDEX local_plugin_tokens_active_name
+  ON local_plugin_tokens(name) WHERE revoked_at IS NULL;
+
+CREATE TABLE local_targets (
+  id TEXT PRIMARY KEY,
+  token_id TEXT NOT NULL REFERENCES local_plugin_tokens(id) ON DELETE CASCADE,
+  instance_key TEXT NOT NULL CHECK (length(instance_key) BETWEEN 1 AND 128),
+  harness TEXT NOT NULL CHECK (length(harness) BETWEEN 1 AND 128),
+  harness_version TEXT NOT NULL CHECK (length(harness_version) BETWEEN 1 AND 64),
+  plugin_version TEXT NOT NULL CHECK (length(plugin_version) BETWEEN 1 AND 64),
+  label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 256),
+  project_id TEXT CHECK (project_id IS NULL OR length(project_id) BETWEEN 1 AND 256),
+  project_name TEXT CHECK (project_name IS NULL OR length(project_name) BETWEEN 1 AND 512),
+  directory TEXT CHECK (directory IS NULL OR length(directory) BETWEEN 1 AND 4096),
+  worktree TEXT CHECK (worktree IS NULL OR length(worktree) BETWEEN 1 AND 4096),
+  capabilities_json TEXT NOT NULL CHECK (
+    json_valid(capabilities_json) AND length(CAST(capabilities_json AS BLOB)) <= 16384
+  ),
+  online INTEGER NOT NULL DEFAULT 0 CHECK (online IN (0, 1)),
+  connected_at TEXT CHECK (
+    connected_at IS NULL OR connected_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  last_seen_at TEXT CHECK (
+    last_seen_at IS NULL OR last_seen_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  disconnected_at TEXT CHECK (
+    disconnected_at IS NULL OR disconnected_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  created_at TEXT NOT NULL CHECK (
+    created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  updated_at TEXT NOT NULL CHECK (
+    updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  UNIQUE (token_id, instance_key)
+);
+CREATE INDEX local_targets_token_online ON local_targets(token_id, online);
+CREATE INDEX local_targets_online ON local_targets(online, updated_at);
+
+CREATE TABLE local_drafts (
+  target_id TEXT NOT NULL REFERENCES local_targets(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL CHECK (length(session_id) BETWEEN 1 AND 256),
+  text TEXT NOT NULL DEFAULT '' CHECK (length(CAST(text AS BLOB)) <= 32768),
+  updated_at TEXT NOT NULL CHECK (
+    updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
+  ),
+  PRIMARY KEY (target_id, session_id)
+);
+`,
+  },
 ];

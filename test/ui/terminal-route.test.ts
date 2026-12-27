@@ -21,6 +21,15 @@ describe("terminal and chat route records", () => {
     expect(routeById("chat")).toMatchObject({ path: "/chat", nav: "none" });
   });
 
+  it("registers the lazy /local page as a chat workspace route", () => {
+    expect(router.hasRoute("local")).toBe(true);
+    const record = router.getRoutes().find((route) => route.name === "local");
+    expect(record?.path).toBe("/local");
+    expect(record?.meta.workspace).toBe("chat");
+    expect(typeof record?.components?.default).toBe("function");
+    expect(routeById("local")).toMatchObject({ path: "/local", nav: "local" });
+  });
+
   it("allows known workspace routes and page-like unknown paths", () => {
     const load = vi.fn();
     const guard = createSpaNavigationGuard({ load });
@@ -37,6 +46,14 @@ describe("terminal and chat route records", () => {
         path: "/chat",
         fullPath: "/chat?app=alpha&project=p",
         query: { app: "alpha", project: "p" },
+        meta: {},
+      } as never),
+    ).toBe(true);
+    expect(
+      guard({
+        path: "/local",
+        fullPath: "/local?target=lt_a",
+        query: { target: "lt_a" },
         meta: {},
       } as never),
     ).toBe(true);

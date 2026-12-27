@@ -24,6 +24,16 @@ describe("chat session storage", () => {
     expect(readImageIntent(BETA)).toBeNull();
   });
 
+  it("uses an explicit scope key for local targets", () => {
+    const local = { key: "local:lt_a", kind: "local" as const };
+    writeImageIntent(local, { action: "rebuild", startedAt: 99 });
+    expect(imageIntentStorageKey(local)).toBe("hanse.chat.imageIntent:local:lt_a");
+    expect(readImageIntent(local)).toEqual({ action: "rebuild", startedAt: 99 });
+    expect(readImageIntent({ key: "local:lt_b", kind: "local" })).toBeNull();
+    clearChatWorkspaceState(local);
+    expect(readImageIntent(local)).toBeNull();
+  });
+
   it("round-trips the rebuild-only image intent", () => {
     writeImageIntent(ALPHA, { action: "rebuild", startedAt: 321 });
 

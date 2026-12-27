@@ -8,6 +8,7 @@ import net from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { gzipSync } from "node:zlib";
+import { handleLocalEvents, handleLocalHttp, isLocalEventsPath } from "../local/http.js";
 import { verifyAgentToken } from "../mcp/agent-tokens.js";
 import { handleAgentMediaDownload } from "./agent-media.js";
 import { findApp } from "./apps.js";
@@ -109,7 +110,10 @@ function bodyLimitFor(url: string): number {
     return MAX_INTERNAL_MCP_BODY_BYTES;
   }
   const pathname = url.split("?")[0] ?? url;
-  if (/^\/api\/apps\/[^/]+\/sessions\/[^/]+\/(?:draft|messages)$/.test(pathname)) {
+  if (
+    /^\/api\/apps\/[^/]+\/sessions\/[^/]+\/(?:draft|messages)$/.test(pathname) ||
+    /^\/api\/local\/targets\/[^/]+\/sessions\/[^/]+\/(?:draft|messages)$/.test(pathname)
+  ) {
     return MAX_CHAT_BODY_BYTES;
   }
   return MAX_BODY_BYTES;
@@ -164,7 +168,10 @@ function isManagedAgentToken(deps: HttpDeps, request: IncomingMessage): boolean 
 }
 
 function rejectAgentToken(response: ServerResponse, tr: ServerTranslator): void {
-  response.writeHead(403, { "content-type": "application/json; charset=utf-8" });
+  response.writeHead(403, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
   response.end(
     JSON.stringify({
       error: tr("errors.api.agentTokenForbidden"),
@@ -307,7 +314,11 @@ export function createHttpServer(deps: HttpDeps): Server {
     const locale = () => (localeCache ??= httpLocale(deps.settings));
     const tr: ServerTranslator = (key, params, count) => locale().tr(key, params, count);
 
-    if (url.pathname !== "/internal/mcp" && isManagedAgentToken(deps, request)) {
+    if (
+      url.pathname !== "/internal/mcp" &&
+      url.pathname !== "/api/local/plugin.js" &&
+      isManagedAgentToken(deps, request)
+    ) {
       rejectAgentToken(response, tr);
       return;
     }
@@ -640,6 +651,15 @@ export function createHttpServer(deps: HttpDeps): Server {
     void readBody(request, bodyLimitFor(request.url ?? ""))
       .then(async (body) => {
         const httpRequest = httpRequestFor(request, url, body);
+        if (isLocalEventsPath(url.pathname)) {
+          await handleLocalEvents(deps, httpRequest, response);
+          return;
+        }
+        const localResult = await handleLocalHttp(deps, httpRequest);
+        if (localResult !== undefined) {
+          writeHttpResponse(request, response, localResult);
+          return;
+        }
         const deployResult = await handleDeploy(deps, httpRequest);
         if (deployResult !== undefined) {
           writeHttpResponse(request, response, deployResult);
@@ -746,11 +766,18 @@ export function createHttpServer(deps: HttpDeps): Server {
       })
       .catch((error: unknown) => {
         if (error instanceof PayloadTooLargeError) {
-          response.writeHead(413, { "content-type": "application/json; charset=utf-8" });
+          const localMessageSend =
+            request.method === "POST" &&
+            /^\/api\/local\/targets\/[^/]+\/sessions\/[^/]+\/messages$/.test(url.pathname);
+          response.writeHead(413, {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+          });
           response.end(
             JSON.stringify({
               error: tr("errors.api.payloadTooLarge"),
               code: "payload_too_large",
+              ...(localMessageSend ? { outcome: "not_sent" } : {}),
             }),
           );
           return;
@@ -777,6 +804,24 @@ export function createHttpServer(deps: HttpDeps): Server {
   });
 
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = request.url ?? "";
+    const upgradeUrl = new URL(url, "http://localhost");
+    if (upgradeUrl.pathname === "/api/local/link") {
+      if (deps.drain?.isDraining() === true || deps.drain?.isShuttingDown() === true) {
+        rejectUpgrade(socket, 503, "Service Unavailable");
+        return;
+      }
+      if (deps.local === undefined) {
+        rejectUpgrade(socket, 503, "Service Unavailable");
+        return;
+      }
+      const unregisterStream = deps.drain?.registerStream(() => closeWebSocket(socket));
+      if (unregisterStream !== undefined) {
+        socket.once("close", unregisterStream);
+      }
+      deps.local.acceptLink(request, socket, head);
+      return;
+    }
     if (isManagedAgentToken(deps, request)) {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
@@ -789,12 +834,10 @@ export function createHttpServer(deps: HttpDeps): Server {
     if (unregisterStream !== undefined) {
       socket.once("close", unregisterStream);
     }
-    const url = request.url ?? "";
     if (/^\/api\/apps\/[^/]+\/terminal(?:\?|$)/.test(url)) {
       void proxyTerminalUpgrade(deps, request, socket, head).catch(() => socket.destroy());
       return;
     }
-    const upgradeUrl = new URL(url, "http://localhost");
     if (upgradeUrl.pathname === "/preview" || upgradeUrl.pathname.startsWith("/preview/")) {
       const match = PREVIEW_PATH.exec(upgradeUrl.pathname);
       if (match === null) {

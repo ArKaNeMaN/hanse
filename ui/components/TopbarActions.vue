@@ -21,8 +21,16 @@ const layout = useChatLayoutStore();
 const { t } = useI18n({ useScope: "global" });
 
 const chat = computed(() => props.workspace === "chat" || chatUi.active);
+const contextVisible = computed(() =>
+  chatUi.active ? chatUi.contextToggle : props.topbar.contextToggle !== false,
+);
+const chatActionsVisible = computed(() => chat.value && contextVisible.value);
 const policyVisible = computed(() =>
-  chat.value ? (chatUi.active ? chatUi.policyVisible : props.topbar.policyVisible === true) : false,
+  chatActionsVisible.value
+    ? chatUi.active
+      ? chatUi.policyVisible
+      : props.topbar.policyVisible === true
+    : false,
 );
 
 function openPolicy(): void {
@@ -43,7 +51,7 @@ function expandContext(): void {
 
 <template>
   <Teleport to=".topbar__actions">
-    <template v-if="chat">
+    <template v-if="chatActionsVisible">
       <button
         class="btn btn-ghost btn-sm policy-chip"
         id="chat-policy-chip"

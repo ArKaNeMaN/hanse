@@ -97,6 +97,12 @@ const routes: readonly RouteRecordRaw[] = [
     meta: { workspace: "chat" },
   },
   {
+    path: "/local",
+    name: "local",
+    component: () => import("./pages/ChatPage.vue"),
+    meta: { workspace: "chat" },
+  },
+  {
     path: "/login",
     name: "login",
     component: () => import("./pages/LoginPage.vue"),

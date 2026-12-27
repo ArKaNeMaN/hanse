@@ -261,7 +261,7 @@ async function locatePermission(
 
 type AnswersCheck = { ok: true; answers: string[][] } | { ok: false; message: string };
 
-function parseAnswers(value: unknown, tr: ServerTranslator): AnswersCheck {
+export function parseAnswers(value: unknown, tr: ServerTranslator): AnswersCheck {
   if (!Array.isArray(value)) {
     return { ok: false, message: tr("errors.prompts.answersArray") };
   }
@@ -306,7 +306,7 @@ function parseAnswers(value: unknown, tr: ServerTranslator): AnswersCheck {
   return { ok: true, answers };
 }
 
-function validateAnswers(
+export function validateAnswers(
   answers: string[][],
   questions: NormalizedQuestion[],
   tr: ServerTranslator,
@@ -928,3 +928,5 @@ export async function streamAppEvents(
     releaseOnce();
   }
 }
+
+export { MAX_FEEDBACK_LENGTH } from "../opencode/prompts.js";

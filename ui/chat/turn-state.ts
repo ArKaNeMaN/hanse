@@ -10,6 +10,7 @@ import { defineStore } from "pinia";
 import { markRaw, ref, shallowRef } from "vue";
 import { ApiError, apiQuery } from "../api.js";
 import type { TurnProjection } from "../stores/chat-feed.js";
+import type { ChatTargetScope } from "./target.js";
 
 export type TurnStatusType = "idle" | "busy" | "retry" | "unknown";
 
@@ -47,9 +48,39 @@ function encoded(value: string): string {
   return encodeURIComponent(value);
 }
 
-function turnUrl(app: string, project: string, sessionID: string): string {
-  const path = `/api/apps/${encoded(app)}/sessions/${encoded(sessionID)}/turn`;
-  return project.length === 0 ? path : `${path}?project=${encoded(project)}`;
+function turnUrl(apiBase: string, query: string, sessionID: string): string {
+  const path = `${apiBase}/sessions/${encoded(sessionID)}/turn`;
+  if (query.length === 0) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${query.replace(/^\?/, "")}`;
+}
+
+interface ResolvedTurnScope {
+  readonly key: string;
+  readonly apiBase: string;
+  readonly query: string;
+  readonly app: string;
+  readonly project: string;
+}
+
+function resolveTurnScope(scope: string | ChatTargetScope, project?: string): ResolvedTurnScope {
+  if (typeof scope === "string") {
+    const app = scope;
+    const projectName = project ?? "";
+    return {
+      key: `${app}:${projectName}`,
+      apiBase: app.length === 0 ? "" : `/api/apps/${encoded(app)}`,
+      query: projectName.length === 0 ? "" : `?project=${encoded(projectName)}`,
+      app,
+      project: projectName,
+    };
+  }
+  return {
+    key: scope.key,
+    apiBase: scope.apiBase,
+    query: scope.query,
+    app: scope.kind === "local" ? scope.id : scope.app,
+    project: scope.project,
+  };
 }
 
 /** T13 display count: the running prompt is excluded; an idle head is included. */
@@ -62,6 +93,9 @@ export function queuedDisplayCount(
 
 export const useChatTurnStore = defineStore("chat-turn", () => {
   const sessionID = ref<string | null>(null);
+  const scopeKey = ref("");
+  const apiBase = ref("");
+  const scopeQuery = ref("");
   const app = ref("");
   const project = ref("");
   const status = ref<TurnStatus | null>(null);
@@ -119,12 +153,20 @@ export const useChatTurnStore = defineStore("chat-turn", () => {
     abortSettling.value = false;
   }
 
-  function bindScope(nextApp: string, nextProject: string): void {
-    if (app.value === nextApp && project.value === nextProject) {
+  function bindScope(next: string | ChatTargetScope, nextProject?: string): void {
+    const resolved = resolveTurnScope(next, nextProject);
+    if (
+      scopeKey.value === resolved.key &&
+      apiBase.value === resolved.apiBase &&
+      scopeQuery.value === resolved.query
+    ) {
       return;
     }
-    app.value = nextApp;
-    project.value = nextProject;
+    scopeKey.value = resolved.key;
+    apiBase.value = resolved.apiBase;
+    scopeQuery.value = resolved.query;
+    app.value = resolved.app;
+    project.value = resolved.project;
     clearRetry();
     cancelInFlight();
     requestEpoch.value += 1;
@@ -246,7 +288,7 @@ export const useChatTurnStore = defineStore("chat-turn", () => {
 
   function refresh(nextSessionID?: string | null, _reason = "manual"): Promise<void> {
     const target = nextSessionID ?? sessionID.value;
-    if (disposed || target === null || app.value.length === 0) {
+    if (disposed || target === null || apiBase.value.length === 0) {
       return Promise.resolve();
     }
     if (target !== sessionID.value) {
@@ -260,9 +302,10 @@ export const useChatTurnStore = defineStore("chat-turn", () => {
     inFlight = controller;
     return (async () => {
       try {
-        const snapshot = await apiQuery<TurnSnapshot>(turnUrl(app.value, project.value, target), {
-          signal: controller.signal,
-        });
+        const snapshot = await apiQuery<TurnSnapshot>(
+          turnUrl(apiBase.value, scopeQuery.value, target),
+          { signal: controller.signal },
+        );
         if (controller.signal.aborted) {
           return;
         }
@@ -352,6 +395,9 @@ export const useChatTurnStore = defineStore("chat-turn", () => {
 
   return {
     sessionID,
+    scopeKey,
+    apiBase,
+    scopeQuery,
     app,
     project,
     status,

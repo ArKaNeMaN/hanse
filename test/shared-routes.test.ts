@@ -37,6 +37,7 @@ describe("shared route manifest", () => {
       ["project", "/projects/:id", "project"],
       ["terminal", "/terminal", "project"],
       ["chat", "/chat", "none"],
+      ["local", "/local", "local"],
       ["login", "/login", "none"],
       ["not-found", "*", "none"],
     ]);
@@ -77,6 +78,7 @@ describe("shared route manifest", () => {
     expect(matchPage("/projects/alpha")).toEqual({ id: "project", params: { id: "alpha" } });
     expect(matchPage("/projects/a%20b")).toEqual({ id: "project", params: { id: "a b" } });
     expect(matchPage("/chat")).toEqual({ id: "chat", params: {} });
+    expect(matchPage("/local")).toEqual({ id: "local", params: {} });
     expect(matchPage("/terminal")).toEqual({ id: "terminal", params: {} });
     expect(matchPage("/login")).toEqual({ id: "login", params: {} });
     expect(matchPage("/not-found")).toBeUndefined();
@@ -158,6 +160,15 @@ describe("routeKey", () => {
           ["z", "last"],
         ],
       ]),
+    );
+  });
+
+  it("keys the local route by target and excludes session", () => {
+    expect(routeKey("local", {}, { target: "lt_a", session: "s1" })).toBe(
+      routeKey("local", {}, { target: "lt_a", session: "s2" }),
+    );
+    expect(routeKey("local", {}, { target: "lt_a" })).not.toBe(
+      routeKey("local", {}, { target: "lt_b" }),
     );
   });
 

@@ -33,6 +33,7 @@ import { isHtmlPageRequest } from "./page-request.js";
 import { buildAppProps } from "./props/app.js";
 import { buildChatProps, type ChatProps } from "./props/chat.js";
 import { buildHandoffsProps } from "./props/handoffs.js";
+import { buildLocalProps } from "./props/local.js";
 import { buildOverviewProps } from "./props/overview.js";
 import { buildProjectProps } from "./props/project.js";
 import { buildProjectsProps } from "./props/projects.js";
@@ -458,6 +459,11 @@ function routeChrome(
           },
           { label: tr("route.terminal.label") },
         ],
+      };
+    case "local":
+      return {
+        title: tr("route.local.title"),
+        breadcrumb: [workbench, { label: tr("route.local.label") }],
       };
     case "login":
       return {
@@ -943,6 +949,9 @@ function pagePropsFor(
   if (match.id === "chat") {
     return chatPropsFor(deps, site, request, preferences);
   }
+  if (match.id === "local") {
+    return localPropsFor(deps, request, preferences);
+  }
   if (match.id === "terminal") {
     return terminalPropsFor(site, request, preferences);
   }
@@ -991,6 +1000,21 @@ function chatPropsFor(
   );
 }
 
+/**
+ * Local target boot props. An absent local service renders the empty-target state; an unknown
+ * explicit target returns null so the route falls through to the Vue 404 boot.
+ */
+function localPropsFor(deps: HttpDeps, request: HttpRequest, preferences: UiPreferences): unknown {
+  return (
+    buildLocalProps({
+      targets: deps.local?.listTargets() ?? [],
+      ...(request.query?.target === undefined ? {} : { targetId: request.query.target }),
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
+    }) ?? null
+  );
+}
+
 function terminalPropsFor(
   site: SiteModel,
   request: HttpRequest,
@@ -1023,7 +1047,7 @@ interface WorkspaceShellInput {
 }
 
 function workspaceShellFor(match: PageMatch, props: unknown): WorkspaceShellInput | undefined {
-  if (match.id === "chat") {
+  if (match.id === "chat" || match.id === "local") {
     const chat = props as ChatProps;
     return {
       pageClass: "page--chat",
@@ -1031,8 +1055,8 @@ function workspaceShellFor(match: PageMatch, props: unknown): WorkspaceShellInpu
       viewport: "width=device-width, initial-scale=1, interactive-widget=resizes-content",
       title: chat.title,
       breadcrumb: chat.breadcrumb,
-      projectId: chat.app.projectId,
-      appKey: chat.app.appKey,
+      projectId: match.id === "local" ? "" : chat.app.projectId,
+      appKey: match.id === "local" ? "" : chat.app.appKey,
       topbar: chat.topbar,
     };
   }
@@ -1417,6 +1441,7 @@ const UI_API_PATHS = new Set([
   "/api/ui/targets",
   "/api/ui/chat",
   "/api/ui/terminal",
+  "/api/ui/local",
   ...MODEL_CATALOG_UI_PATHS,
 ]);
 const UI_SKILL_PATH = /^\/api\/ui\/skills\/([^/]+)$/;
@@ -1488,6 +1513,37 @@ export function handleUiApi(
   const preferences = resolveUiPreferences(deps.settings);
   const tr = (key: string): string =>
     serverT(preferences.locale, key, undefined, undefined, preferences.fallbackLocale);
+
+  if (request.path === "/api/ui/local") {
+    if (deps.local === undefined) {
+      return jsonResponse(
+        503,
+        { error: tr("errors.local.localUnavailable"), code: "local_unavailable" },
+        { "cache-control": "no-store" },
+      );
+    }
+    const props = buildLocalProps({
+      targets: deps.local.listTargets(),
+      ...(request.query?.target === undefined ? {} : { targetId: request.query.target }),
+      locale: preferences.locale,
+      fallbackLocale: preferences.fallbackLocale,
+    });
+    if (props === undefined) {
+      return jsonResponse(
+        404,
+        { error: tr("errors.api.notFound") },
+        { "cache-control": "no-store" },
+      );
+    }
+    const match: PageMatch = { id: "local", params: {} };
+    const chrome = chromeFor(
+      site,
+      match,
+      { title: props.title, breadcrumb: props.breadcrumb },
+      preferences,
+    );
+    return jsonResponse(200, { ...props, chrome }, { "cache-control": "no-store" });
+  }
 
   if (request.path === "/api/ui/targets") {
     return jsonResponse(200, buildTargets(site), { "cache-control": "no-store" });

@@ -293,6 +293,21 @@ onBeforeUnmount(() => {
       </SmartLink>
       <SmartLink
         class="nav-item"
+        :class="{ 'is-active': isActive('local') }"
+        to="/local"
+        data-nav-id="local"
+        :data-sidebar-tip="t('route.local.label')"
+        :aria-label="shell.compact ? t('route.local.label') : undefined"
+        :aria-current="isActive('local') ? 'page' : undefined"
+      >
+        <AppIcon name="message" />
+        <span class="nav-item__label">{{ t("route.local.label") }}</span>
+        <span v-if="isActive('local')" class="nav-item__mark">
+          <AppIcon name="check" class-name="icon--sm" />
+        </span>
+      </SmartLink>
+      <SmartLink
+        class="nav-item"
         :class="{ 'is-active': isActive('projects') }"
         to="/projects"
         data-nav-id="projects"

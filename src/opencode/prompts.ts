@@ -1,4 +1,15 @@
 import type {
+  ChatMetadataValue,
+  ChatPermissionRequest,
+  ChatPromptSource,
+  ChatQuestion,
+  ChatQuestionOption,
+  ChatQuestionRequest,
+  ChatTodo,
+  ChatTodoPriority,
+  ChatTodoStatus,
+} from "../shared/chat-contract.js";
+import type {
   OpencodePermissionRequest,
   OpencodePermissionV2Request,
   OpencodeQuestionRequest,
@@ -8,7 +19,7 @@ import type {
 } from "./client.js";
 
 /** Where a prompt came from upstream. */
-export type PromptSource = "v1" | "v2";
+export type PromptSource = ChatPromptSource;
 
 export const MAX_PROMPTS_PER_KIND = 50;
 export const MAX_TODOS = 200;
@@ -27,52 +38,15 @@ export const MAX_METADATA_ARRAY = 50;
 export const MAX_METADATA_STRING = 4_000;
 const MAX_TOO_LARGE_REASON = 200;
 
-export type TodoStatus = "pending" | "in_progress" | "completed" | "cancelled" | "unknown";
-export type TodoPriority = "high" | "medium" | "low" | "unknown";
+export type TodoStatus = ChatTodoStatus;
+export type TodoPriority = ChatTodoPriority;
 
-export interface NormalizedQuestionOption {
-  label: string;
-  description: string;
-}
-
-export interface NormalizedQuestion {
-  header: string;
-  question: string;
-  options: NormalizedQuestionOption[];
-  multiple: boolean;
-  custom: boolean;
-}
-
-export interface NormalizedQuestionRequest {
-  /** Stable key for maps/tombstones: `${source}:${id}`. */
-  key: string;
-  id: string;
-  sessionID: string;
-  questions: NormalizedQuestion[];
-  source: PromptSource;
-  tool?: OpencodeToolRef;
-  tooLarge: boolean;
-  tooLargeReason?: string;
-}
-
-export interface NormalizedPermissionRequest {
-  /** Stable key for maps/tombstones: `${source}:${id}`. */
-  key: string;
-  id: string;
-  sessionID: string;
-  permission: string;
-  patterns: string[];
-  metadata: Record<string, NormalizedMetadataValue>;
-  always: string[];
-  source: PromptSource;
-  tool?: OpencodeToolRef;
-}
-
-export interface NormalizedTodo {
-  content: string;
-  status: TodoStatus;
-  priority: TodoPriority;
-}
+export type NormalizedQuestionOption = ChatQuestionOption;
+export type NormalizedQuestion = ChatQuestion;
+export type NormalizedQuestionRequest = ChatQuestionRequest;
+export type NormalizedPermissionRequest = ChatPermissionRequest;
+export type NormalizedTodo = ChatTodo;
+export type NormalizedMetadataValue = ChatMetadataValue;
 
 export interface NormalizedSavedPermission {
   id: string;
@@ -80,14 +54,6 @@ export interface NormalizedSavedPermission {
   action: string;
   resource: string;
 }
-
-export type NormalizedMetadataValue =
-  | string
-  | number
-  | boolean
-  | null
-  | NormalizedMetadataValue[]
-  | { [key: string]: NormalizedMetadataValue };
 
 export interface NormalizedList<T> {
   items: T[];

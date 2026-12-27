@@ -255,6 +255,7 @@ describe("/api/ui auth and props", () => {
       "/api/ui/skills",
       "/api/ui/targets",
       "/api/ui/chat",
+      "/api/ui/local",
       "/api/ui/terminal",
     ]) {
       const anonymous = handleUiApi(f.deps, request(pathname, {}));
@@ -512,6 +513,22 @@ describe("/api/ui auth and props", () => {
       headers: cookie(f.humanToken),
     });
     expect(throughHandler).toMatchObject({ status: 404 });
+  });
+
+  it("returns local route chrome with active local navigation", () => {
+    const f = fixture();
+    const match = matchPage("/local");
+    if (match === undefined) throw new Error("missing route");
+    const chrome = chromeFor(buildSite(f.deps), match, {
+      title: "Local chat",
+      breadcrumb: [{ label: "Local" }],
+    });
+    expect(chrome).toMatchObject({
+      title: "Local chat",
+      active: "local",
+      breadcrumb: [{ label: "Local" }],
+    });
+    expect(chrome.activeProjectId).toBeUndefined();
   });
 
   it("returns data-only chrome for an application route", () => {

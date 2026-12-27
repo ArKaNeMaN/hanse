@@ -66,6 +66,8 @@ describe("deploy request spec", () => {
     expect(spec).toContain("src/store/migrations.ts");
     expect(spec).toContain("Routes: `src/shared/routes.ts`");
     expect(spec).toContain("Verification contract: `deploy-contract.json`");
+    expect(spec).toContain("contractVersion 2");
+    expect(spec).toContain("Use `deploy-contract.json` (contractVersion 2). Minimum checks:");
   });
 
   it("emits a machine-readable request with the required snake-case fields", () => {
@@ -85,6 +87,7 @@ describe("deploy request spec", () => {
       image_tag: `sha-${target}`,
       no_source_build: true,
       no_branch_deploy: true,
+      contract_version: 2,
     });
     expect(request.deploy_visible.routes).toEqual([]);
     expect(request.migrations).toEqual([]);

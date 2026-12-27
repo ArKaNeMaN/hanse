@@ -20,6 +20,7 @@ function makeRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: "/chat", name: "chat", component: { template: "<div />" } },
+      { path: "/local", name: "local", component: { template: "<div />" } },
       { path: "/projects", name: "projects", component: { template: "<div />" } },
     ],
   });
@@ -159,6 +160,57 @@ describe("useChatRouteState", () => {
     });
     expect(router.currentRoute.value.query).toEqual({ app: "beta", project: "p" });
     expect(state.session.value).toBeNull();
+    wrapper.unmount();
+  });
+});
+
+describe("useChatRouteState local targets", () => {
+  it("reads target and session from the local route query", async () => {
+    const { state, wrapper } = await setup("/local?target=lt_a&session=s1");
+    expect(state.kind.value).toBe("local");
+    expect(state.target.value).toBe("lt_a");
+    expect(state.app.value).toBe("");
+    expect(state.project.value).toBe("");
+    expect(state.session.value).toBe("s1");
+    expect(state.workspaceKey.value).toBe("local:lt_a");
+    expect(state.scopeQuery.value).toBe("");
+    wrapper.unmount();
+  });
+
+  it("preserves target when selecting a session", async () => {
+    const { router, state, wrapper } = await setup("/local?target=lt_a&session=s1");
+    const replace = vi.spyOn(router, "replace");
+    state.selectSession("s2");
+    await flushPromises();
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.query).toMatchObject({ target: "lt_a", session: "s2" });
+    expect(state.target.value).toBe("lt_a");
+    expect(state.session.value).toBe("s2");
+    wrapper.unmount();
+  });
+
+  it("switches targets through router.push and drops the old session", async () => {
+    const { router, state, wrapper } = await setup("/local?target=lt_a&session=s1");
+    const push = vi.spyOn(router, "push");
+    state.switchTarget("lt_b");
+    await flushPromises();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push.mock.calls[0]?.[0]).toMatchObject({ name: "local", query: { target: "lt_b" } });
+    expect(router.currentRoute.value.query).toEqual({ target: "lt_b" });
+    expect(state.target.value).toBe("lt_b");
+    expect(state.session.value).toBeNull();
+    expect(state.workspaceKey.value).toBe("local:lt_b");
+    wrapper.unmount();
+  });
+
+  it("canonicalizes a local session while preserving target", async () => {
+    const { router, state, wrapper } = await setup("/local?target=lt_a&session=missing");
+    const replace = vi.spyOn(router, "replace");
+    const target = state.canonicalize([{ id: "root" }]);
+    await flushPromises();
+    expect(target).toBe("root");
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.query).toMatchObject({ target: "lt_a", session: "root" });
     wrapper.unmount();
   });
 });

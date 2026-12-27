@@ -1,5 +1,11 @@
 # Plans
 
+- [0066 - Local OpenCode instances and harness-capable chat targets](./0066-local-opencode-instances.md) -
+  outbound OpenCode v1 (1.18-1.19) local plugin over LAN with a per-machine plugin token, migration
+  v34 token/target/draft tables, local target API/SSE, canonical capability-declaring harness
+  adapter contract, a separate `/local` chat section reusing the existing UI, and E2E/local gates.
+  Status: implemented and verified (journal 0080); plan `momus` OKAY WITH FIXES (findings
+  folded); design `oracle` PASS WITH FIXES (findings folded).
 - [0065 - Mobile sidebar swipe navigation](./0065-mobile-sidebar-swipe.md) - touch-only mobile
   drawer swipes (`<= 1359px`): chat first right swipe opens sessions, repeated right opens global
   (closing chat panels), left opens context; other pages swipe global (`<= 1023px`); login ignored;

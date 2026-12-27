@@ -364,9 +364,9 @@ deleted. Rollback is image-only with a UI-build check.
   and `POST /login` returns `405`.
 - **Missing UI build:** known pages return a self-contained static `503` and log
   `ui.manifest_invalid`; unknown paths return the static 404. No page falls through to legacy.
-- **Mandatory deploy check:** after an image update, load `/`, `/projects`, `/chat`, and `/terminal`
-  and perform one client navigation in each. If the SPA entry/chunks are absent, roll back the image
-  immediately.
+- **Mandatory deploy check:** after an image update, load `/`, `/projects`, `/chat`, `/local`, and
+  `/terminal` and perform one client navigation in each. If the SPA entry/chunks are absent, roll
+  back the image immediately.
 - **Development:** run `npm run dev:ui`, then start the coordinator with
   `HANSE_UI_DEV_URL=http://127.0.0.1:5173`. The document, cookies, and `/api/ui/*` stay on the
   coordinator origin; the browser loads modules from Vite. HMR works cross-origin for localhost. A
@@ -476,6 +476,110 @@ Security model, in short:
 - Rotate `HANSE_OPERATOR_TOKEN`/`HANSE_RUNTIME_TOKEN` in `.env` and run `docker compose up -d`; the
   coordinator re-upserts the operator principal on start.
 
+## Local OpenCode plugin
+
+Local OpenCode instances (supported `opencode` `1.18.x-1.19.x`) can connect outbound to the
+coordinator over a trusted LAN and appear in the `/local` workspace, reusing the existing chat UI.
+Local targets are not managed applications: Hanse stores only plugin-token metadata, target
+metadata, and text drafts; message history stays in local OpenCode.
+
+### Plugin tokens
+
+Create one named token per machine in the coordinator database:
+
+```bash
+# Running Compose stack
+docker compose exec hanse node dist/index.js plugin-token create --name <MACHINE_NAME>
+docker compose exec hanse node dist/index.js plugin-token list
+docker compose exec hanse node dist/index.js plugin-token revoke --name <MACHINE_NAME>
+
+# Standalone binary
+hanse plugin-token create --name <MACHINE_NAME>
+```
+
+- `create` prints the plaintext token once (with its id and name). Store it on the machine; the
+  coordinator keeps only a SHA-256 hash. A duplicate active name fails.
+- `list` prints metadata only (id, name, created, last used, revoked); it never prints a token or
+  hash.
+- `revoke` is idempotent: it marks the token revoked, deletes its targets/drafts in one
+  transaction, and closes its live plugin peers. The running coordinator also revalidates tokens
+  from the database every 5 seconds, so a CLI revocation in another process reaches live peers; a
+  future connection with the revoked token is refused.
+- The CLI opens the coordinator database and runs pending migrations, so it must use the same
+  state as `hanse serve` (`--state-home <p>` or `HANSE_STATE_HOME`).
+
+### Install the plugin
+
+1. Download the compiled plugin artifact from the coordinator. It is served as JavaScript to
+   either a plugin-token bearer (the token created above) or an operator session cookie:
+
+   ```bash
+   mkdir -p ~/.config/opencode/hanse
+   curl -fsS \
+     -H "Authorization: Bearer <PLUGIN_TOKEN>" \
+     "<COORDINATOR_LAN_URL>/api/local/plugin.js" \
+     -o ~/.config/opencode/hanse/hanse-local.js
+   ```
+
+   If the compiled artifact is absent or unreadable in the coordinator image, the route returns
+   `503 plugin_artifact_unavailable`.
+
+2. Save the file outside OpenCode's auto-discovered plugin directories
+   (`~/.config/opencode/plugins/`, `.opencode/plugins/`). The recommended location is
+   `~/.config/opencode/hanse/hanse-local.js`. Do not also place the same file in an
+   auto-discovered directory: OpenCode would load it twice.
+3. Add one global entry to `~/.config/opencode/opencode.json` pointing at that file (use the
+   absolute path in the `file://` URL):
+
+   ```json
+   {
+     "plugin": [
+       [
+         "file:///<HOME_DIR>/.config/opencode/hanse/hanse-local.js",
+         {
+           "url": "<COORDINATOR_LAN_URL>",
+           "token": "<PLUGIN_TOKEN>",
+           "label": "<MACHINE_NAME>"
+         }
+       ]
+     ]
+   }
+   ```
+
+- `url` is the coordinator base URL (`http://` or `https://`; the plugin converts it to `ws://` or
+  `wss://` and appends `/api/local/link`). `token` is the plugin token; `label` is optional and
+  defaults to the project name or directory basename. `HANSE_PLUGIN_URL` and `HANSE_PLUGIN_TOKEN`
+  provide environment fallbacks when the options are omitted.
+- The plugin is global, so OpenCode loads it for every project location and each local project
+  instance connects and auto-registers on a valid token (no separate approval). A missing or
+  invalid URL/token logs one warning and disables the plugin; it never logs the token. The plugin
+  reads `GET /global/health` from the local OpenCode server for its version and registers only
+  OpenCode `1.18.x-1.19.x`; an unsupported or unhealthy instance does not register. It uses the
+  local OpenCode server credentials (`OPENCODE_SERVER_USERNAME`/`OPENCODE_SERVER_PASSWORD`) for
+  raw HTTP calls. The plugin artifact has no runtime imports; OpenCode itself still expects its
+  standard config-directory `@opencode-ai/plugin` dependency (normally already present or
+  installed by OpenCode on first use, so keep package-registry access available if it is absent).
+
+### Operation and limits
+
+- `/local` lists connected and offline targets grouped by machine; `target` and `session` query
+  parameters select the workspace. An offline target shows its disabled state until the plugin
+  reconnects; restarting the coordinator marks all persisted targets offline until plugins
+  reconnect. Revoking a machine's token disconnects all of its project connections and removes its
+  targets/drafts; it does not delete local OpenCode sessions or history.
+- Supported chat actions: list/read sessions and subagents, session status, create session, send a
+  prompt, answer questions/permissions manually, abort, and text drafts. Not supported for local
+  targets: session deletion, attachments/uploads, slash commands, context meter/compaction,
+  Todo/plan, saved permissions, previews, image, process/runtime lifecycle, SSH approvals,
+  handoffs, notices, IDE/settings/terminal/master, pending sends, and history mirroring.
+- Network trust: the connection is outbound from the local machine to the coordinator over plain
+  HTTP/WS on a trusted LAN only. There is no internet relay, built-in TLS tunnel, VPN, or mDNS. If
+  the coordinator is reachable beyond a trusted LAN, terminate TLS in a reverse proxy and use its
+  `https://`/`wss://` URL. Plugin tokens grant only the local link/plugin-artifact channel and are
+  rejected by UI/operator/agent/application routes. Never paste a plugin token into tracked files,
+  screenshots, or logs.
+- Schema migration v34 adds the token/target/draft tables; the coordinator schema maximum is 34.
+
 ## Updating and rollback
 
 The coordinator is the only externally visible static service. The IDE and runner are internal, and
@@ -526,7 +630,7 @@ Drain and resume are idempotent. The drain response is:
   "drained": true,
   "inFlightLifecycle": 0,
   "inFlightHttp": 0,
-  "schemaVersion": 33,
+  "schemaVersion": 34,
   "revision": "<full-commit>",
   "walCheckpoint": { "busy": 0, "log": 0, "checkpointed": 0 }
 }
@@ -548,7 +652,7 @@ old image. A custom app that declares `build.base: base` fails its next build if
 
 The coordinator must work with the previous IDE for one release. Images carry
 `org.hanse.api.min` / `org.hanse.api.max` and `org.hanse.schema.min` / `org.hanse.schema.max` labels.
-The coordinator image currently declares API `1..1` and schema `1..33`; the IDE and agent
+The coordinator image currently declares API `1..1` and schema `1..34`; the IDE and agent
 images declare API `1..1` and schema `0..0` (they do not read the coordinator database). The
 runner image declares API `5..5` and schema `0..0`; the coordinator's runner compatibility window
 is `4..5` (coordinator API 5). Packages endpoints require an API-5 runner: a new coordinator
@@ -590,8 +694,13 @@ and exclusive (not online-applicable), so rollback requires the pre-upgrade data
 Schema migration v33 (`memory-consumption-diagnostics`) is additive and online-applicable: it adds
 nullable diagnostic columns to `app_memory_samples` and creates `app_process_samples`,
 `host_memory_samples`, and `service_memory_samples`. Existing rows remain readable with `NULL` for
-the new fields. The coordinator image schema maximum is 33; an older coordinator still refuses the
-newer schema, so rollback uses the matching image and pre-upgrade backup.
+the new fields.
+
+Schema migration v34 (`local-opencode-instances`) is additive and online-applicable: it creates
+`local_plugin_tokens`, `local_targets`, and `local_drafts` for the local OpenCode plugin channel.
+Existing rows and managed-app chat remain untouched. The coordinator image schema maximum is 34;
+an older coordinator still refuses the newer schema, so rollback uses the matching image and
+pre-upgrade backup.
 
 ### Memory-consumption diagnostics
 
@@ -926,6 +1035,9 @@ docker compose exec -T hanse cat /app/deploy-contract.json
 Private deploy checks should assert against this file and the route/semantics listed there instead of
 pinning prose. The current invariants are:
 
+- `contractVersion` is `2`; the route set is every shared page route in `src/shared/routes.ts`,
+  including the authenticated `/local` local OpenCode workspace (`public: false`, `synthetic: false`;
+  it reuses the lazy `ChatPage` chunk and adds no required asset).
 - `GET /healthz` is exactly `200 {"status":"ok"}`. `GET /readyz` is `200` with `status: ok` and the
   full `revision` when ready; `503` while shutting down or when the database is unavailable.
 - Anonymous page routes redirect with `302` to `/login?next=...`; `303` is not used for page

@@ -10,19 +10,24 @@ import type { SendDelivery } from "../../chat/send.js";
 import { translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 
-const props = defineProps<{
-  draft: string;
-  delivery: SendDelivery;
-  error: string | null;
-  pending: readonly PendingSendView[];
-  mode: "send" | "stop";
-  disabled: boolean;
-  sendDisabled: boolean;
-  stopDisabled: boolean;
-  showRecovery: boolean;
-  placeholder: string;
-  commandActive?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    draft: string;
+    delivery: SendDelivery;
+    error: string | null;
+    pending: readonly PendingSendView[];
+    mode: "send" | "stop";
+    disabled: boolean;
+    sendDisabled: boolean;
+    stopDisabled: boolean;
+    showRecovery: boolean;
+    placeholder: string;
+    commandActive?: boolean;
+    attachmentsEnabled?: boolean;
+    commandsEnabled?: boolean;
+  }>(),
+  { attachmentsEnabled: true, commandsEnabled: true },
+);
 
 const { t } = useI18n({ useScope: "global" });
 const emit = defineEmits<{
@@ -59,7 +64,7 @@ function focus(): void {
 }
 
 function chooseFiles(): void {
-  if (props.disabled || props.commandActive === true) {
+  if (props.disabled || props.commandActive === true || props.attachmentsEnabled !== true) {
     return;
   }
   fileInput.value?.click();
@@ -124,7 +129,7 @@ function clipboardFiles(event: ClipboardEvent): File[] {
 }
 
 function onPaste(event: ClipboardEvent): void {
-  if (props.disabled) return;
+  if (props.disabled || props.attachmentsEnabled !== true) return;
   const files = clipboardFiles(event);
   if (files.length === 0) return;
   event.preventDefault();
@@ -137,14 +142,14 @@ function hasFiles(event: DragEvent): boolean {
 }
 
 function onDragEnter(event: DragEvent): void {
-  if (props.disabled || !hasFiles(event)) return;
+  if (props.disabled || props.attachmentsEnabled !== true || !hasFiles(event)) return;
   event.preventDefault();
   dragDepth += 1;
   dragging.value = true;
 }
 
 function onDragOver(event: DragEvent): void {
-  if (props.disabled || !hasFiles(event)) return;
+  if (props.disabled || props.attachmentsEnabled !== true || !hasFiles(event)) return;
   event.preventDefault();
   if (event.dataTransfer !== null) event.dataTransfer.dropEffect = "copy";
 }
@@ -156,7 +161,7 @@ function onDragLeave(event: DragEvent): void {
 }
 
 function onDrop(event: DragEvent): void {
-  if (props.disabled || !hasFiles(event)) return;
+  if (props.disabled || props.attachmentsEnabled !== true || !hasFiles(event)) return;
   event.preventDefault();
   dragDepth = 0;
   dragging.value = false;
@@ -215,6 +220,7 @@ defineExpose({ focus, resize });
     <slot name="attachments" />
     <div class="composer__row">
       <input
+        v-if="attachmentsEnabled"
         ref="fileInput"
         class="chat-attach__input"
         type="file"
@@ -225,6 +231,7 @@ defineExpose({ focus, resize });
         @change="onFileChange"
       >
       <button
+        v-if="attachmentsEnabled"
         class="btn btn-ghost btn-icon chat-attach"
         type="button"
         :aria-label="t('chat.composer.attachFiles')"
@@ -236,6 +243,7 @@ defineExpose({ focus, resize });
         <AppIcon name="paperclip" />
       </button>
       <button
+        v-if="commandsEnabled"
         class="btn btn-ghost btn-icon chat-commands-button"
         type="button"
         :aria-label="t('chat.composer.commands')"

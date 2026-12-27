@@ -64,6 +64,25 @@ describe("readBoot", () => {
     expect(boot?.chrome.breadcrumb).toEqual([]);
   });
 
+  it("accepts the local route with local active navigation", () => {
+    bootDocument(
+      validPayload({
+        route: { id: "local", params: {} },
+        chrome: {
+          title: "Local",
+          active: "local",
+          breadcrumb: [{ label: "Local" }],
+          projects: [],
+          masterHref: "/chat?app=master&project=hanse-master",
+          pendingCount: 0,
+          sshPendingCount: 0,
+        },
+      }),
+    );
+    expect(readBoot(document)?.route.id).toBe("local");
+    expect(readBoot(document)?.chrome.active).toBe("local");
+  });
+
   it("accepts the synthetic not-found boot and its override", () => {
     bootDocument(
       validPayload({

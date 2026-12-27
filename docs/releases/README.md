@@ -21,9 +21,11 @@ read `deploy-contract.json` from the image instead of pinning prose from an olde
 
 ## Current contract
 
-- `contractVersion`: `1`
-- Added `deploy-contract.json` (repository root and `/app/deploy-contract.json` in the coordinator
-  image) with route ids/paths, required and removed assets, health fields, and HTTP semantics.
+- `contractVersion`: `2` (bumped from `1` to add the `/local` page route).
+- Route set: every shared page route in `src/shared/routes.ts`, including the authenticated `/local`
+  local OpenCode workspace route (`public: false`, `synthetic: false`).
+- `deploy-contract.json` (repository root and `/app/deploy-contract.json` in the coordinator image)
+  publishes route ids/paths, required and removed assets, health fields, and HTTP semantics.
 - Anonymous page routes redirect with `302`, not `303`.
 - Authenticated unknown pages return the SPA `not-found` shell (`404`) when the UI build is present;
   the static "Nothing is moored here." copy is only used when the UI build is missing.

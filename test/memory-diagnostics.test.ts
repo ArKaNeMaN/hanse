@@ -93,7 +93,7 @@ describe("migration v33 memory consumption diagnostics", () => {
        VALUES ('p:a', ?, 1_000, 700, 2_048)`,
     ).run("2026-12-19T12:00:00.000Z");
 
-    expect(runMigrations(db)).toBe(1);
+    expect(runMigrations(db)).toBe(2);
     expect(runMigrations(db)).toBe(0);
 
     expect(MIGRATIONS.find((migration) => migration.version === 33)).toMatchObject({

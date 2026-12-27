@@ -501,17 +501,17 @@ const BEHAVIORS: readonly BehaviorRow[] = [
 ];
 
 function eventTypesFromSource(): string[] {
-  const source = read("src/opencode/events.ts");
-  const start = source.indexOf("export type HanseEvent =");
-  const end = source.indexOf("/** Wire form:", start);
+  const source = read("src/shared/chat-contract.ts");
+  const start = source.indexOf("export type ChatEvent =");
+  const end = source.indexOf("export type ChatEnvelopedEvent", start);
   const union = source.slice(start, end);
   return [...union.matchAll(/\|\s*\{\s*type:\s*"([^"]+)"/g)].map((match) => match[1] ?? "");
 }
 
 function partTypesFromSource(): string[] {
-  const source = read("src/opencode/events.ts");
-  const start = source.indexOf("export type PartType =");
-  const end = source.indexOf("export type TruncationLimit", start);
+  const source = read("src/shared/chat-contract.ts");
+  const start = source.indexOf("export type ChatPartType =");
+  const end = source.indexOf("export type ChatTruncationLimit", start);
   return [...source.slice(start, end).matchAll(/"([^"]+)"/g)].map((match) => match[1] ?? "");
 }
 

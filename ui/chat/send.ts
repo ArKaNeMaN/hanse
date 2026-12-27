@@ -24,6 +24,11 @@ export interface PromptTransportOptions extends ApiRequestOptions {}
 export interface ChatUrlScope {
   readonly app: string;
   readonly project: string;
+  /** Present on `ChatTargetScope`; when absent, the managed app base/query is derived. */
+  readonly kind?: "app" | "local";
+  readonly id?: string;
+  readonly apiBase?: string;
+  readonly query?: string;
 }
 
 function encoded(value: string): string {
@@ -38,75 +43,78 @@ export function withProject(path: string, project: string): string {
   return project.length === 0 ? path : `${path}?project=${encoded(project)}`;
 }
 
+function scopeApiBase(scope: ChatUrlScope): string {
+  return scope.apiBase !== undefined ? scope.apiBase : chatApiBase(scope.app);
+}
+
+function scopeQuery(scope: ChatUrlScope): string {
+  if (scope.query !== undefined) return scope.query;
+  return scope.project.length === 0 ? "" : `?project=${encoded(scope.project)}`;
+}
+
+function withScopeQuery(path: string, scope: ChatUrlScope): string {
+  const query = scopeQuery(scope);
+  if (query.length === 0) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${query.replace(/^\?/, "")}`;
+}
+
 export function sessionsUrl(scope: ChatUrlScope): string {
-  return withProject(`${chatApiBase(scope.app)}/sessions`, scope.project);
+  return withScopeQuery(`${scopeApiBase(scope)}/sessions`, scope);
 }
 
 export function draftUrl(scope: ChatUrlScope, sessionID: string): string {
-  return withProject(
-    `${chatApiBase(scope.app)}/sessions/${encoded(sessionID)}/draft`,
-    scope.project,
-  );
+  return withScopeQuery(`${scopeApiBase(scope)}/sessions/${encoded(sessionID)}/draft`, scope);
 }
 
 export function messagesUrl(scope: ChatUrlScope, sessionID: string, async: boolean): string {
-  const base = withProject(
-    `${chatApiBase(scope.app)}/sessions/${encoded(sessionID)}/messages`,
-    scope.project,
+  const base = withScopeQuery(
+    `${scopeApiBase(scope)}/sessions/${encoded(sessionID)}/messages`,
+    scope,
   );
   return `${base}${base.includes("?") ? "&" : "?"}async=${async ? "1" : "0"}`;
 }
 
 export function abortUrl(scope: ChatUrlScope, sessionID: string): string {
-  return withProject(
-    `${chatApiBase(scope.app)}/sessions/${encoded(sessionID)}/abort`,
-    scope.project,
-  );
+  return withScopeQuery(`${scopeApiBase(scope)}/sessions/${encoded(sessionID)}/abort`, scope);
 }
 
 export function deleteIfEmptyUrl(scope: ChatUrlScope, sessionID: string): string {
-  return withProject(
-    `${chatApiBase(scope.app)}/sessions/${encoded(sessionID)}/delete-if-empty`,
-    scope.project,
+  return withScopeQuery(
+    `${scopeApiBase(scope)}/sessions/${encoded(sessionID)}/delete-if-empty`,
+    scope,
   );
 }
 
 export function pendingUrl(scope: ChatUrlScope, sessionID: string, pendingID: string): string {
-  return withProject(
-    `${chatApiBase(scope.app)}/sessions/${encoded(sessionID)}/pending/${encoded(pendingID)}`,
-    scope.project,
+  return withScopeQuery(
+    `${scopeApiBase(scope)}/sessions/${encoded(sessionID)}/pending/${encoded(pendingID)}`,
+    scope,
   );
 }
 
 export function pendingRetryUrl(scope: ChatUrlScope, sessionID: string, pendingID: string): string {
-  return withProject(
-    `${chatApiBase(scope.app)}/sessions/${encoded(sessionID)}/pending/${encoded(pendingID)}/retry`,
-    scope.project,
+  return withScopeQuery(
+    `${scopeApiBase(scope)}/sessions/${encoded(sessionID)}/pending/${encoded(pendingID)}/retry`,
+    scope,
   );
 }
 
 export function attachmentsUrl(scope: ChatUrlScope, sessionID: string): string {
-  const base = withProject(`${chatApiBase(scope.app)}/attachments`, scope.project);
+  const base = withScopeQuery(`${scopeApiBase(scope)}/attachments`, scope);
   const separator = base.includes("?") ? "&" : "?";
   return `${base}${separator}session=${encoded(sessionID)}`;
 }
 
 export function attachmentUrl(scope: ChatUrlScope, attachmentID: string): string {
-  return withProject(
-    `${chatApiBase(scope.app)}/attachments/${encoded(attachmentID)}`,
-    scope.project,
-  );
+  return withScopeQuery(`${scopeApiBase(scope)}/attachments/${encoded(attachmentID)}`, scope);
 }
 
 export function commandListUrl(scope: ChatUrlScope): string {
-  return withProject(`${chatApiBase(scope.app)}/commands`, scope.project);
+  return withScopeQuery(`${scopeApiBase(scope)}/commands`, scope);
 }
 
 export function commandSendUrl(scope: ChatUrlScope, sessionID: string): string {
-  return withProject(
-    `${chatApiBase(scope.app)}/sessions/${encoded(sessionID)}/commands`,
-    scope.project,
-  );
+  return withScopeQuery(`${scopeApiBase(scope)}/sessions/${encoded(sessionID)}/commands`, scope);
 }
 
 export async function postPrompt(

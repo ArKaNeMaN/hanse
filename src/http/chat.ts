@@ -160,7 +160,7 @@ function safeDecode(value: string): string {
   }
 }
 
-function pageLimit(value: string): number | undefined {
+export function pageLimit(value: string): number | undefined {
   if (!/^[1-9][0-9]*$/.test(value)) return undefined;
   const limit = Number(value);
   return limit <= 200 ? limit : undefined;
@@ -358,7 +358,9 @@ function isSessionGone(error: unknown): boolean {
   return error instanceof OpencodeHttpError && (error.status === 404 || error.status === 410);
 }
 
-function parseSessionTitle(body: string | undefined): { title?: string } | { invalid: true } {
+export function parseSessionTitle(
+  body: string | undefined,
+): { title?: string } | { invalid: true } {
   let parsed: unknown = {};
   const raw = body ?? "";
   if (raw.trim().length > 0) {

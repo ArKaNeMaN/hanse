@@ -26,7 +26,7 @@ import {
   TRANSCRIPT_DETAIL_SCOPE,
   type TranscriptDetailScope,
 } from "../../chat/transcript-memory.js";
-import type { ChatMessagePartView } from "../../chat/types.js";
+import type { ChatMessagePartView, ChatPartSupport } from "../../chat/types.js";
 import { translate } from "../../i18n/index.js";
 import AppIcon from "../AppIcon.vue";
 import DiffView from "./DiffView.vue";
@@ -35,7 +35,13 @@ import WriteView from "./WriteView.vue";
 
 const TOOL_OUTPUT_THROTTLE_MS = 100;
 
-const props = defineProps<{ part: ChatMessagePartView }>();
+const props = defineProps<{
+  part: ChatMessagePartView;
+  partSupport?: ChatPartSupport;
+}>();
+const allowDiff = computed(() => props.partSupport?.diffs !== false);
+const allowFiles = computed(() => props.partSupport?.files !== false);
+const allowPlan = computed(() => props.partSupport?.plan !== false);
 const { t } = useI18n({ useScope: "global" });
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
 const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
@@ -169,14 +175,12 @@ const allocated = computed<ToolView | null>(() =>
   view.value === null ? null : allocateView(view.value),
 );
 const viewKind = computed(() => (allocated.value === null ? "" : String(allocated.value.kind)));
-const hasView = computed(
-  () =>
-    allocated.value !== null &&
-    (viewKind.value === "diff" ||
-      viewKind.value === "files" ||
-      viewKind.value === "read" ||
-      viewKind.value === "write"),
-);
+const hasView = computed(() => {
+  if (allocated.value === null) return false;
+  if (viewKind.value === "diff" || viewKind.value === "files") return allowDiff.value;
+  if (viewKind.value === "read" || viewKind.value === "write") return allowFiles.value;
+  return false;
+});
 const todos = computed(() => {
   const list = input.value.todos;
   return Array.isArray(list) ? list : [];
@@ -219,7 +223,7 @@ const structuredJson = computed(() => {
 const bodyKind = computed(() => {
   if (props.part.omitted) return "none";
   if (hasView.value) return "view";
-  if (tool.value === "todowrite") return "todo";
+  if (tool.value === "todowrite" && allowPlan.value) return "todo";
   if (tool.value === "bash") return "bash";
   if (
     status.value !== "running" &&

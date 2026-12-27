@@ -30,6 +30,7 @@ const ROUTE_LABEL_KEYS: Readonly<Record<RouteId, string>> = {
   app: "route.app.label",
   terminal: "route.terminal.label",
   chat: "route.chat.label",
+  local: "route.local.label",
   login: "route.login.label",
   "not-found": "route.notFound.label",
 };
@@ -50,7 +51,7 @@ function isWorkspaceDestination(destination: FocusDestination | undefined): bool
     return false;
   }
   const match = matchPage(destination.path);
-  return match?.id === "chat" || match?.id === "terminal";
+  return match?.id === "chat" || match?.id === "local" || match?.id === "terminal";
 }
 
 /**
@@ -102,7 +103,8 @@ export function installChrome(router: Router): () => void {
     const page: SwipePage =
       match?.id === "login"
         ? "login"
-        : match?.id === "chat" && document.getElementById("chat-shell") !== null
+        : (match?.id === "chat" || match?.id === "local") &&
+            document.getElementById("chat-shell") !== null
           ? "chat"
           : "other";
     const action = resolveSwipeAction(direction, {

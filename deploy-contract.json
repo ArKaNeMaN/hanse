@@ -1,5 +1,5 @@
 {
-  "contractVersion": 1,
+  "contractVersion": 2,
   "description": "Stable deploy-visible HTTP and asset contract for the hanse coordinator image. Deploy checks should assert these invariants instead of pinning prose. The same file is copied into the image at /app/deploy-contract.json.",
   "image": {
     "repository": "ghcr.io/arkaneman/hanse",
@@ -52,6 +52,7 @@
     { "id": "project", "path": "/projects/:id", "public": false, "synthetic": false },
     { "id": "terminal", "path": "/terminal", "public": false, "synthetic": false },
     { "id": "chat", "path": "/chat", "public": false, "synthetic": false },
+    { "id": "local", "path": "/local", "public": false, "synthetic": false },
     { "id": "login", "path": "/login", "public": true, "synthetic": false },
     { "id": "not-found", "path": "*", "public": false, "synthetic": true }
   ],

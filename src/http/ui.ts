@@ -394,7 +394,16 @@ export interface NavProject {
 }
 
 export interface ShellOptions {
-  active: "overview" | "projects" | "project" | "handoffs" | "skills" | "settings" | "ssh" | "none";
+  active:
+    | "overview"
+    | "projects"
+    | "project"
+    | "handoffs"
+    | "skills"
+    | "settings"
+    | "ssh"
+    | "local"
+    | "none";
 }
 
 export interface SpaShellOptions {

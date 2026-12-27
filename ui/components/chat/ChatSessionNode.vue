@@ -14,18 +14,22 @@ import AppIcon from "../AppIcon.vue";
 defineOptions({ name: "ChatSessionNode" });
 const { t } = useI18n({ useScope: "global" });
 
-const props = defineProps<{
-  tree: SessionTree;
-  nodeId: string;
-  depth: number;
-  visible: ReadonlySet<string>;
-  expanded: ReadonlySet<string>;
-  forcedOpen: boolean;
-  activeSession: string | null;
-  deleting: ReadonlySet<string>;
-  waitingTotals: ReadonlyMap<string, number>;
-  statusBySession: ReadonlyMap<string, HanseSessionStatus>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    tree: SessionTree;
+    nodeId: string;
+    depth: number;
+    visible: ReadonlySet<string>;
+    expanded: ReadonlySet<string>;
+    forcedOpen: boolean;
+    activeSession: string | null;
+    deleting: ReadonlySet<string>;
+    waitingTotals: ReadonlyMap<string, number>;
+    statusBySession: ReadonlyMap<string, HanseSessionStatus>;
+    canDelete?: boolean;
+  }>(),
+  { canDelete: true },
+);
 
 const emit = defineEmits<{
   select: [sessionID: string];
@@ -122,6 +126,7 @@ const depth = computed(() => Math.min(props.depth, 5));
         </span>
       </button>
       <button
+        v-if="canDelete"
         class="session-delete"
         type="button"
         :data-session-delete="nodeId"
@@ -153,6 +158,7 @@ const depth = computed(() => Math.min(props.depth, 5));
         :deleting="deleting"
         :waiting-totals="waitingTotals"
         :status-by-session="statusBySession"
+        :can-delete="canDelete"
         @select="emit('select', $event)"
         @toggle="emit('toggle', $event)"
         @delete="emit('delete', $event)"

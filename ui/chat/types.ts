@@ -7,13 +7,35 @@ import type {
   NormalizedSavedPermission,
   NormalizedTodo,
 } from "../../src/opencode/prompts.js";
+import type { ChatTargetDescriptor } from "../../src/shared/chat-contract.js";
 import type { SshApprovalView } from "../../src/ssh/types.js";
 import type { ChromeData } from "../boot.js";
 import type { NoticeView } from "../stores/chat-feed.js";
 import type { ChatSessionSummary } from "../stores/chat-session.js";
 
+export interface LocalTargetOptionView {
+  readonly id: string;
+  readonly value: string;
+  readonly label: string;
+  readonly machine: string;
+  readonly projectName?: string;
+  readonly online: boolean;
+  readonly selected: boolean;
+  readonly harness: ChatTargetDescriptor["harness"];
+}
+
+export interface LocalTargetGroupView {
+  readonly machine: string;
+  readonly targets: readonly LocalTargetOptionView[];
+}
+
 export interface ChatResponse extends ChatProps {
   readonly chrome: ChromeData;
+  readonly local?: boolean;
+  readonly target?: ChatTargetDescriptor | null;
+  readonly targets?: readonly ChatTargetDescriptor[];
+  readonly targetOptions?: readonly LocalTargetGroupView[];
+  readonly targetGroups?: readonly LocalTargetGroupView[];
 }
 
 export interface ChatSessionsResponse {
@@ -91,6 +113,14 @@ export interface ChatHandoffView {
   readonly authorSide?: "source" | "target";
   readonly messageId?: number;
   readonly seq?: number;
+}
+
+export interface ChatPartSupport {
+  readonly reasoning: boolean;
+  readonly tools: boolean;
+  readonly diffs: boolean;
+  readonly files: boolean;
+  readonly plan: boolean;
 }
 
 export interface ChatMessageView {

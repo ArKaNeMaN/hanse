@@ -295,6 +295,37 @@ describe("installChrome", () => {
     expect(announcer?.textContent).toBe("");
   });
 
+  it("treats /local as a chat workspace route", async () => {
+    setViewportWidth(390);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/projects", component: { template: "<div />" } },
+        { path: "/local", component: { template: "<div />" } },
+      ],
+    });
+    cleanup = installChrome(router);
+    await router.push("/projects");
+    await flushPromises();
+    const page = document.querySelector<HTMLElement>(".page");
+    if (page !== null) page.scrollTop = 220;
+
+    await router.push("/local?target=lt_a");
+    await flushPromises();
+    expect(page?.scrollTop).toBe(220);
+    expect(useChromeStore().currentRouteKey).toBe(routeKey("local", {}, { target: "lt_a" }));
+
+    const chatShell = document.createElement("div");
+    chatShell.id = "chat-shell";
+    document.body.append(chatShell);
+    const chatUi = useChatUiStore();
+    swipeTouch(chatShell, 260, 170);
+    expect(chatUi.contextOpen).toBe(true);
+    chatUi.setContextOpen(false);
+    swipeTouch(chatShell, 60, 150);
+    expect(chatUi.sessionsOpen).toBe(true);
+  });
+
   it("keeps normal routes resetting .page and workspace routes untouched", () => {
     const page = document.querySelector<HTMLElement>(".page");
     if (page !== null) {

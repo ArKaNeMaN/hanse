@@ -25,8 +25,19 @@ function isVisibleText(part: ChatMessagePartView): boolean {
   return part.type === "text" && part.text.length > 0 && !isHiddenSyntheticTextPart(part);
 }
 
-function isWorkPart(part: ChatMessagePartView): boolean {
-  return part.type === "reasoning" || (part.type === "tool" && !isQuestionToolPart(part));
+export interface WorkTimelineSupport {
+  readonly reasoning?: boolean;
+  readonly tools?: boolean;
+}
+
+interface ResolvedWorkSupport {
+  readonly reasoning: boolean;
+  readonly tools: boolean;
+}
+
+function isWorkPart(part: ChatMessagePartView, support: ResolvedWorkSupport): boolean {
+  if (part.type === "reasoning") return support.reasoning;
+  return part.type === "tool" && support.tools && !isQuestionToolPart(part);
 }
 
 function buildGroup(parts: readonly ChatMessagePartView[]): ChatWorkGroupView {
@@ -51,7 +62,14 @@ function buildGroup(parts: readonly ChatMessagePartView[]): ChatWorkGroupView {
 }
 
 /** Project a flat timeline into the rendered timeline, hiding work cycles inside groups. */
-export function buildWorkTimeline(items: readonly ChatThreadItem[]): ChatThreadItem[] {
+export function buildWorkTimeline(
+  items: readonly ChatThreadItem[],
+  support: WorkTimelineSupport = {},
+): ChatThreadItem[] {
+  const resolved: ResolvedWorkSupport = {
+    reasoning: support.reasoning !== false,
+    tools: support.tools !== false,
+  };
   const out: ChatThreadItem[] = [];
   let run: ChatMessagePartView[] = [];
 
@@ -79,7 +97,7 @@ export function buildWorkTimeline(items: readonly ChatThreadItem[]): ChatThreadI
       continue;
     }
 
-    if (!message.parts.some((part) => isWorkPart(part))) {
+    if (!message.parts.some((part) => isWorkPart(part, resolved))) {
       flushWork();
       out.push(item);
       continue;
@@ -107,7 +125,9 @@ export function buildWorkTimeline(items: readonly ChatThreadItem[]): ChatThreadI
     for (const part of message.parts) {
       if (HIDDEN_PART_TYPES.has(part.type)) continue;
       if (part.type === "text" && !isVisibleText(part)) continue;
-      if (isWorkPart(part)) {
+      if (part.type === "reasoning" && !resolved.reasoning) continue;
+      if (part.type === "tool" && !resolved.tools && !isQuestionToolPart(part)) continue;
+      if (isWorkPart(part, resolved)) {
         flushBoundary();
         run.push(part);
         continue;

@@ -1,9 +1,9 @@
 /**
  * `route.query` is the single source of truth for the chat workspace identity.
  *
- * The composable has exactly one watcher. It applies normalized `app`/`project`/`session` values to
- * the session store; every user action goes through the router (`replace` for a session,
- * `push` for an app switch). Nothing here (or in a store/component) writes `history` directly.
+ * Managed chat uses `app`/`project`; local targets use `target`. Both share `session`. The
+ * composable has exactly one watcher, applies the route identity to the session store, and every
+ * user action goes through the router (`replace` for a session, `push` for an app/target switch).
  */
 
 import { type ComputedRef, computed, type Ref, ref, watch } from "vue";
@@ -15,6 +15,12 @@ export interface NormalizedChatQuery {
   readonly app: string;
   readonly project: string;
   readonly session: string | null;
+  readonly target?: string;
+}
+
+export interface NormalizedLocalQuery {
+  readonly target: string;
+  readonly session: string | null;
 }
 
 export interface ChatRouteStateOptions {
@@ -24,30 +30,46 @@ export interface ChatRouteStateOptions {
 }
 
 export interface ChatRouteState {
+  readonly kind: Ref<"app" | "local">;
   readonly app: Ref<string>;
   readonly project: Ref<string>;
+  readonly target: Ref<string>;
   readonly session: Ref<string | null>;
   readonly generation: Ref<number>;
   readonly pendingSession: Ref<string | null>;
   readonly workspaceKey: ComputedRef<string>;
+  readonly scopeQuery: ComputedRef<string>;
   selectSession(sessionID: string): void;
   switchApp(appKey: string, projectId: string): void;
+  switchTarget(targetId: string): void;
   canonicalize(
     sessions: readonly ChatSessionSummary[],
     options?: { readonly unavailable?: boolean; readonly stopped?: boolean },
   ): string | null;
 }
 
+function stringValue(query: Record<string, unknown>, key: string): string {
+  const raw = query[key];
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
 /** String-only normalization: arrays, blanks, and unknown keys are dropped. */
 export function normalizeChatQuery(query: Record<string, unknown>): NormalizedChatQuery {
-  const value = (key: string): string => {
-    const raw = query[key];
-    return typeof raw === "string" ? raw.trim() : "";
-  };
-  const session = value("session");
+  const session = stringValue(query, "session");
+  const target = stringValue(query, "target");
   return {
-    app: value("app"),
-    project: value("project"),
+    app: stringValue(query, "app"),
+    project: stringValue(query, "project"),
+    session: session.length > 0 ? session : null,
+    ...(target.length > 0 ? { target } : {}),
+  };
+}
+
+/** Local target route normalization (`target` + `session` only). */
+export function normalizeLocalQuery(query: Record<string, unknown>): NormalizedLocalQuery {
+  const session = stringValue(query, "session");
+  return {
+    target: stringValue(query, "target"),
     session: session.length > 0 ? session : null,
   };
 }
@@ -58,21 +80,51 @@ export function useChatRouteState(
   options: ChatRouteStateOptions = {},
 ): ChatRouteState {
   const sessions = useChatSessionStore();
-  const initial = normalizeChatQuery(route.query as Record<string, unknown>);
-  const app = ref(initial.app);
-  const project = ref(initial.project);
+  const initialLocal = route.name === "local";
+  const initial = initialLocal
+    ? normalizeLocalQuery(route.query as Record<string, unknown>)
+    : normalizeChatQuery(route.query as Record<string, unknown>);
+  const kind = ref<"app" | "local">(initialLocal ? "local" : "app");
+  const app = ref(initialLocal ? "" : (initial as NormalizedChatQuery).app);
+  const project = ref(initialLocal ? "" : (initial as NormalizedChatQuery).project);
+  const target = ref(initialLocal ? (initial as NormalizedLocalQuery).target : "");
   const session = ref<string | null>(initial.session);
   const generation = ref(0);
   const pendingSession = ref<string | null>(null);
-  const workspaceKey = computed(() => `${app.value}:${project.value}`);
+  const workspaceKey = computed(() =>
+    kind.value === "local" ? `local:${target.value}` : `${app.value}:${project.value}`,
+  );
+  const scopeQuery = computed(() => {
+    if (kind.value === "local") return "";
+    return project.value.length === 0 ? "" : `?project=${encodeURIComponent(project.value)}`;
+  });
 
   // The one watcher: query -> refs + store mirror. No guard flags suppress re-application.
   watch(
-    () => [route.query.app, route.query.project, route.query.session] as const,
+    () =>
+      [
+        route.name,
+        route.query.app,
+        route.query.project,
+        route.query.target,
+        route.query.session,
+      ] as const,
     () => {
-      const next = normalizeChatQuery(route.query as Record<string, unknown>);
-      app.value = next.app;
-      project.value = next.project;
+      const local = route.name === "local";
+      const next = local
+        ? normalizeLocalQuery(route.query as Record<string, unknown>)
+        : normalizeChatQuery(route.query as Record<string, unknown>);
+      kind.value = local ? "local" : "app";
+      if (local) {
+        app.value = "";
+        project.value = "";
+        target.value = (next as NormalizedLocalQuery).target;
+      } else {
+        const managed = next as NormalizedChatQuery;
+        app.value = managed.app;
+        project.value = managed.project;
+        target.value = "";
+      }
       session.value = next.session;
       generation.value += 1;
       sessions.setActive(next.session);
@@ -115,6 +167,19 @@ export function useChatRouteState(
     });
   }
 
+  function switchTarget(targetId: string): void {
+    const nextTarget = targetId.trim();
+    if (nextTarget.length === 0 || nextTarget === target.value) {
+      return;
+    }
+    generation.value += 1;
+    pendingSession.value = null;
+    sessions.clear();
+    options.onBeforeAppSwitch?.();
+    // A session id belongs to one target; switching targets clears it.
+    void router.push({ name: "local", query: { target: nextTarget } });
+  }
+
   function canonicalize(
     list: readonly ChatSessionSummary[],
     canonicalOptions: { readonly unavailable?: boolean; readonly stopped?: boolean } = {},
@@ -132,23 +197,27 @@ export function useChatRouteState(
       return null;
     }
     const tree = buildSessionTree(list);
-    const target = firstRootId(tree) ?? list[0]?.id ?? null;
-    if (target === null || target === requested) {
+    const first = firstRootId(tree) ?? list[0]?.id ?? null;
+    if (first === null || first === requested) {
       return null;
     }
-    void router.replace({ query: { ...route.query, session: target } });
-    return target;
+    void router.replace({ query: { ...route.query, session: first } });
+    return first;
   }
 
   return {
+    kind,
     app,
     project,
+    target,
     session,
     generation,
     pendingSession,
     workspaceKey,
+    scopeQuery,
     selectSession,
     switchApp,
+    switchTarget,
     canonicalize,
   };
 }

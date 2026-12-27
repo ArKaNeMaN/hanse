@@ -8,35 +8,18 @@ import {
   type OpencodeSessionStatus,
   TURN_TAIL_MAX_BYTES,
 } from "../opencode/client.js";
+import type {
+  ChatTurnSnapshot,
+  ChatTurnStatus,
+  ChatTurnStatusType,
+} from "../shared/chat-contract.js";
 
-export type TurnStatusType = "idle" | "busy" | "retry" | "unknown";
+export type TurnStatusType = ChatTurnStatusType;
 
-export interface TurnStatus {
-  type: TurnStatusType;
-  attempt?: number;
-  message?: string;
-  next?: number;
-}
+export type TurnStatus = ChatTurnStatus;
 
 /** The authoritative turn snapshot served by `GET .../turn` (design §4.1). */
-export interface TurnSnapshot {
-  sessionID: string;
-  status: TurnStatus;
-  /** The last visible assistant is unfinished or finished with `tool-calls`, and not idle. */
-  turnContinues: boolean;
-  /** `queuedPromptIDs[0]` only when the status is busy and the turn is not continuing. */
-  runningPromptID: string | null;
-  /** The running prompt when busy, the queue head when idle, otherwise null. */
-  activePromptID: string | null;
-  /** Every pending prompt after the boundary, including the head. */
-  queuedPromptIDs: string[];
-  /** The page budget was exhausted before the boundary was found. */
-  queuedTruncated: boolean;
-  /** The status changed across the history read even after one retry; suppress the idle queue once. */
-  settling: boolean;
-  /** Stable hash of the derived turn state. */
-  revision: string;
-}
+export type TurnSnapshot = ChatTurnSnapshot;
 
 export interface DeriveTurnOptions {
   /** A subagent absent from the status map is `unknown`, never idle. */

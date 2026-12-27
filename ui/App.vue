@@ -40,8 +40,19 @@ watch(
   { immediate: true },
 );
 
+function queryString(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    for (let index = value.length - 1; index >= 0; index -= 1) {
+      const entry = value[index];
+      if (typeof entry === "string") return entry;
+    }
+  }
+  return "";
+}
+
 const workspace = computed<"chat" | "terminal" | undefined>(() => {
-  if (route.name === "chat") {
+  if (route.name === "chat" || route.name === "local") {
     return "chat";
   }
   if (route.name === "terminal") {
@@ -58,6 +69,9 @@ const viewKey = computed(() => {
     const app = typeof route.query.app === "string" ? route.query.app : "";
     const project = typeof route.query.project === "string" ? route.query.project : "";
     return `chat:${app}:${project}`;
+  }
+  if (route.name === "local") {
+    return `local:${queryString(route.query.target).trim()}`;
   }
   // Keep one inventory component alive across global/project/app scope switches so the previous
   // rows remain mounted while the next scope loads instead of flashing a blank page.

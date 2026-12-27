@@ -6,8 +6,12 @@
  */
 
 export interface ChatStorageScope {
-  readonly app: string;
-  readonly project: string;
+  readonly app?: string;
+  readonly project?: string;
+  /** Scope key from `ChatTargetScope`; preferred when present. */
+  readonly key?: string;
+  readonly kind?: "app" | "local";
+  readonly id?: string;
 }
 
 export interface ImageIntent {
@@ -18,8 +22,12 @@ export interface ImageIntent {
 const IMAGE_INTENT_PREFIX = "hanse.chat.imageIntent";
 
 function scopeID(scope: ChatStorageScope): string | null {
-  const app = scope.app.trim();
-  const project = scope.project.trim();
+  const key = scope.key?.trim() ?? "";
+  if (key.length > 0) {
+    return key;
+  }
+  const app = scope.app?.trim() ?? "";
+  const project = scope.project?.trim() ?? "";
   if (app.length === 0) {
     return null;
   }

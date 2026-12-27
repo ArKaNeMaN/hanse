@@ -18,8 +18,12 @@ import {
   ImageServiceError,
   type ImageStateView,
 } from "../../src/images/service.js";
+import { LocalInstanceService } from "../../src/local/service.js";
+import { createPluginToken } from "../../src/local/tokens.js";
+import type { Logger } from "../../src/logging/logger.js";
 import type { InstanceManager } from "../../src/opencode/manager.js";
 import type { PreviewView } from "../../src/preview/types.js";
+import { type LocalPluginPeer, localInfoPath, startLocalPluginPeer } from "./local-plugin-peer.js";
 import { startOpencodeUpstream } from "./opencode-upstream.js";
 import {
   E2E_CHAT_MESSAGES,
@@ -41,8 +45,25 @@ const services = new Map(
   fixture.projects.map((project) => [project.id, new CoordinatorService(fixture.db, project.id)]),
 );
 
+const localTokens = {
+  a: createPluginToken(fixture.db, "machine-a"),
+  b: createPluginToken(fixture.db, "machine-b"),
+};
+const silentLogger: Logger = {
+  debug: () => undefined,
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+};
+const localService = new LocalInstanceService({
+  db: fixture.db,
+  logger: silentLogger,
+  pluginArtifactPath: path.join(process.cwd(), "dist", "local-plugin", "hanse.js"),
+});
+
 const fixtureReposPath = path.join(tmpdir(), `hanse-e2e-repos-${port}.json`);
 const upstreamInfoPath = path.join(tmpdir(), `hanse-e2e-upstream-${port}.json`);
+const localPeerInfoPath = localInfoPath(port);
 const appRepos = Object.fromEntries(
   fixture.projects.flatMap((project) =>
     project.appKeys.map((appKey) => [
@@ -748,6 +769,7 @@ const deps: HttpDeps = {
   dispatcher,
   deletion,
   previews,
+  local: localService,
   // Docker remains unconfigured: those routes keep the existing 503 contracts.
 };
 
@@ -777,32 +799,122 @@ if (fixture.fixtureRemotePath !== null) {
 }
 
 const server = createHttpServer(deps);
+const localPeers: LocalPluginPeer[] = [];
+let shuttingDown = false;
 
-function shutdown(): void {
+function cleanupFixtureFiles(): void {
+  rmSync(fixtureReposPath, { force: true });
+  rmSync(upstreamInfoPath, { force: true });
+  rmSync(localPeerInfoPath, { force: true });
+}
+
+async function shutdown(exitCode = 0): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
   gitDaemon?.kill("SIGTERM");
-  void upstream.stop();
+  await Promise.allSettled(localPeers.map((peer) => peer.stop()));
+  localService.dispose();
+  await upstream.stop().catch(() => undefined);
   server.close(() => {
-    rmSync(fixtureReposPath, { force: true });
-    rmSync(upstreamInfoPath, { force: true });
+    cleanupFixtureFiles();
     fixture.cleanup();
-    process.exit(0);
+    process.exit(exitCode);
   });
 }
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+async function startLocalPeers(actualPort: number): Promise<void> {
+  const coordinatorUrl = `http://127.0.0.1:${actualPort}`;
+  const primary = await startLocalPluginPeer({
+    coordinatorUrl,
+    token: localTokens.a.token,
+    label: "alpha-local",
+    project: {
+      id: "prj_local_alpha",
+      name: "alpha-local",
+      directory: "/workspace/local-alpha",
+      worktree: "/workspace/local-alpha",
+    },
+  });
+  const secondary = await startLocalPluginPeer({
+    coordinatorUrl,
+    token: localTokens.b.token,
+    label: "beta-local",
+    project: {
+      id: "prj_local_beta",
+      name: "beta-local",
+      directory: "/workspace/local-beta",
+      worktree: "/workspace/local-beta",
+    },
+    sessions: [
+      {
+        id: "ses_localbeta",
+        title: "Local beta session",
+        time: { created: 1_760_000_020_000, updated: 1_760_000_021_000 },
+      },
+    ],
+    messages: {
+      ses_localbeta: [
+        {
+          info: {
+            id: "msg_local_beta_user",
+            sessionID: "ses_localbeta",
+            role: "user",
+            time: { created: 1_760_000_020_100 },
+          },
+          parts: [
+            {
+              id: "prt_local_beta_user",
+              sessionID: "ses_localbeta",
+              messageID: "msg_local_beta_user",
+              type: "text",
+              text: "Hello from the beta local target.",
+            },
+          ],
+        },
+      ],
+    },
+    statuses: {},
+  });
+  localPeers.push(primary, secondary);
+  writeFileSync(
+    localPeerInfoPath,
+    JSON.stringify({
+      peers: [
+        {
+          controlUrl: primary.controlUrl,
+          targetId: primary.targetId,
+          label: primary.label,
+          machine: "machine-a",
+        },
+        {
+          controlUrl: secondary.controlUrl,
+          targetId: secondary.targetId,
+          label: secondary.label,
+          machine: "machine-b",
+        },
+      ],
+    }),
+  );
+}
+
+process.on("SIGINT", () => void shutdown(0));
+process.on("SIGTERM", () => void shutdown(0));
 server.on("error", (error) => {
   process.stderr.write(`e2e fixture server error: ${error.message}\n`);
-  gitDaemon?.kill("SIGTERM");
-  void upstream.stop();
-  rmSync(fixtureReposPath, { force: true });
-  rmSync(upstreamInfoPath, { force: true });
-  fixture.cleanup();
-  process.exit(1);
+  void shutdown(1);
 });
 
 server.listen(port, "127.0.0.1", () => {
   const address = server.address();
   const actualPort = typeof address === "object" && address !== null ? address.port : port;
-  process.stdout.write(`e2e fixture ready on http://127.0.0.1:${actualPort} (spa)\n`);
+  void startLocalPeers(actualPort)
+    .then(() => {
+      process.stdout.write(`e2e fixture ready on http://127.0.0.1:${actualPort} (spa)\n`);
+    })
+    .catch((error: unknown) => {
+      process.stderr.write(
+        `e2e fixture local peer error: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+      void shutdown(1);
+    });
 });

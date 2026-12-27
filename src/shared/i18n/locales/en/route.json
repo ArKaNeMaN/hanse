@@ -45,6 +45,10 @@
     "label": "Chat",
     "appTitle": "{app} chat"
   },
+  "local": {
+    "title": "Local chat",
+    "label": "Local"
+  },
   "terminal": {
     "title": "Terminal",
     "label": "Terminal",

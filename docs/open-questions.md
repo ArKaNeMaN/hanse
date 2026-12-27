@@ -1,5 +1,31 @@
 # Open questions
 
+> Stage: `0061-local-opencode-instances`. Owner request received 2026-12-27. There are no open
+> items. Status: implemented and verified (journal 0080).
+
+## Stage `0061-local-opencode-instances` - resolved owner decisions
+
+1. **UI reuse and renderers** - reuse the existing chat UI and all renderers (text, tools,
+   reasoning, diffs, question/permission cards); do not build a simplified renderer.
+2. **Sessions** - show and use all sessions (not only busy); mark active/awaiting input and keep
+   subagent sessions available in the tree/grouping.
+3. **Authority** - prompt send, abort, manual question/permission answering from hanse, and new
+   session creation are allowed; no auto-approval and no deletion of local sessions from hanse.
+4. **Installation/registration** - a global plugin connects all local projects; instances
+   auto-register with a valid token, without separate approval.
+5. **Token** - a separate plugin-token class distinct from operator tokens; one token per local
+   machine; multiple named tokens (one per machine) with revoke support.
+6. **Network** - local hosts are on the trusted LAN; the plugin initiates an outbound connection
+   to a configured hanse URL; no internet/tunnel feature now.
+7. **Boundaries** - no handoffs now and none laid into the design; no local history copy; local
+   targets are not managed apps (no image/preview/SSH approval/auto-stop/overview/notification
+   integration).
+8. **OpenCode versions** - support OpenCode 1.18-1.19 only.
+9. **Harness contract** - base chat is mandatory; other features are declared via capabilities;
+   Codex/Claude adapters may come later without full feature coverage.
+10. **Delivery cycle** - full cycle authorized: design, design review, owner questions, plan, plan
+    review, implementation, record, commit; no push and no deployment.
+
 > Stage: `0060-mobile-sidebar-swipe`. Owner request received 2026-12-27. There are no open items.
 
 ## Stage `0060-mobile-sidebar-swipe` - resolved owner decisions

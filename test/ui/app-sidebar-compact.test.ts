@@ -170,6 +170,10 @@ describe("AppSidebar expanded defaults", () => {
     expect(overview.getAttribute("aria-label")).toBeNull();
     expect(overview.dataset.sidebarTip).toBe("Overview");
 
+    const local = must<HTMLElement>("[data-nav-id='local']");
+    expect(local.getAttribute("href")).toBe("/local");
+    expect(local.textContent).toContain("Local");
+
     const project = must<HTMLElement>(".nav-item[data-project-id='p/skills']");
     expect(project.getAttribute("aria-label")).toBeNull();
     expect(project.querySelector(".nav-item__initials")).toBeNull();
@@ -247,6 +251,7 @@ describe("AppSidebar compact mode", () => {
 
     const labels = [
       ["[data-nav-id='overview']", "Overview"],
+      ["[data-nav-id='local']", "Local"],
       ["[data-sidebar-tip='Projects']", "Projects"],
       ["[data-sidebar-tip='Master']", "Master"],
       ["[data-sidebar-tip='Handoffs']", "Handoffs, 3 pending"],

@@ -29,7 +29,8 @@ coordinate changes without stepping on each other. Hanse turns that into a singl
   teams exchanging tickets.
 - **Chat built for real work.** Streaming sessions, tool-call and diff rendering, inline images and
   file attachments, Mermaid diagrams, session tree, context usage, and manual or automatic
-  compaction.
+  compaction. Local `opencode` instances (1.18-1.19) on your LAN can connect through an outbound
+  plugin and appear in a separate **Local** workspace reusing the same chat UI.
 - **One place for the whole fleet.** Create projects, add applications by path or `git clone`,
   follow handoffs, inspect logs and memory metrics, and open the embedded code-server IDE or an
   operator terminal on demand.

@@ -353,5 +353,23 @@
     "humanOnly": "only the operator may control deployment draining",
     "notConfigured": "deployment drain is not configured",
     "invalidTimeout": "timeoutSeconds must be a non-negative number"
+  },
+  "local": {
+    "humanOnly": "only the operator may use local targets",
+    "targetNotFound": "local target not found",
+    "targetOffline": "local target is offline",
+    "targetNotConnected": "local target is not connected",
+    "unsupportedCapability": "capability {capability} is not supported by this target",
+    "localUnavailable": "local instances are not configured",
+    "pluginTimeout": "the local plugin timed out",
+    "localRequestFailed": "the local request failed",
+    "pluginProtocolError": "the local plugin sent an invalid response",
+    "invalidLocalSession": "invalid local session id",
+    "sessionNotFound": "session not found",
+    "invalidAnswers": "invalid answers",
+    "pluginArtifactUnavailable": "the local plugin artifact is unavailable",
+    "streamLimit": "too many local event streams",
+    "invalidPluginToken": "invalid plugin token",
+    "upgradeRequired": "websocket upgrade required"
   }
 }

@@ -10,6 +10,7 @@ export type NavActive =
   | "skills"
   | "settings"
   | "ssh"
+  | "local"
   | "none";
 
 const NAV_ACTIVE: ReadonlySet<string> = new Set<NavActive>([
@@ -20,6 +21,7 @@ const NAV_ACTIVE: ReadonlySet<string> = new Set<NavActive>([
   "skills",
   "settings",
   "ssh",
+  "local",
   "none",
 ]);
 

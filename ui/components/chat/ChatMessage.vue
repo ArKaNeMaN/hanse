@@ -13,7 +13,12 @@ import {
   TRANSCRIPT_DETAIL_SCOPE,
   type TranscriptDetailScope,
 } from "../../chat/transcript-memory.js";
-import type { ChatMessagePartView, ChatMessageView, InlineQuestionView } from "../../chat/types.js";
+import type {
+  ChatMessagePartView,
+  ChatMessageView,
+  ChatPartSupport,
+  InlineQuestionView,
+} from "../../chat/types.js";
 import AppIcon from "../AppIcon.vue";
 import ChatAttachmentCard from "./ChatAttachmentCard.vue";
 import ChatQuestionCard from "./ChatQuestionCard.vue";
@@ -37,6 +42,7 @@ const { t, d } = useI18n({ useScope: "global" });
 const props = defineProps<{
   record: ChatMessageView;
   appKey?: string;
+  partSupport?: ChatPartSupport;
   questionViewForPart?: (part: ChatMessagePartView, messageID: string) => InlineQuestionView | null;
 }>();
 
@@ -47,6 +53,14 @@ const emit = defineEmits<{
 }>();
 
 const detailScope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
+const ALL_SUPPORT: ChatPartSupport = {
+  reasoning: true,
+  tools: true,
+  diffs: true,
+  files: true,
+  plan: true,
+};
+const support = computed<ChatPartSupport>(() => props.partSupport ?? ALL_SUPPORT);
 
 function questionView(part: ChatMessagePartView): InlineQuestionView | null {
   return props.questionViewForPart === undefined
@@ -284,7 +298,7 @@ const optimisticLabel = computed(() => {
           :data-part-id="part.id"
           data-part-type="text"
         />
-        <ReasoningPart v-else-if="part.type === 'reasoning'" :part="part" />
+        <ReasoningPart v-else-if="part.type === 'reasoning' && support.reasoning" :part="part" />
         <ChatQuestionCard
           v-else-if="questionView(part) !== null"
           :view="questionView(part) as InlineQuestionView"
@@ -294,14 +308,18 @@ const optimisticLabel = computed(() => {
           "
           @reject="emit('question-reject', questionView(part) as InlineQuestionView)"
         />
-        <ToolPart v-else-if="part.type === 'tool'" :part="part" />
+        <ToolPart
+          v-else-if="part.type === 'tool' && support.tools"
+          :part="part"
+          :part-support="support"
+        />
         <ChatAttachmentCard
-          v-else-if="fileAttachment(part) !== null"
+          v-else-if="fileAttachment(part) !== null && support.files"
           :attachment="fileAttachment(part) as AttachmentView"
           @open="(attachment) => emit('open-image', attachment)"
         />
         <details
-          v-else-if="part.type === 'file' || part.type === 'subtask'"
+          v-else-if="(part.type === 'file' && support.files) || part.type === 'subtask'"
           class="tool-call chat-detail"
           :data-part-id="part.id"
           :data-part-type="part.type"

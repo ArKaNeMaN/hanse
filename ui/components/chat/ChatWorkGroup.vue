@@ -1,18 +1,29 @@
 <script setup lang="ts">
 /** Collapsed group of one contiguous cycle of reasoning and non-question tool calls. */
-import { inject, ref, watch } from "vue";
+import { computed, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { TRANSCRIPT_PART_BODY, type TranscriptPartBody } from "../../chat/part-body.js";
 import {
   TRANSCRIPT_DETAIL_SCOPE,
   type TranscriptDetailScope,
 } from "../../chat/transcript-memory.js";
-import type { ChatWorkGroupView } from "../../chat/types.js";
+import type { ChatPartSupport, ChatWorkGroupView } from "../../chat/types.js";
 import AppIcon from "../AppIcon.vue";
 import ReasoningPart from "./ReasoningPart.vue";
 import ToolPart from "./ToolPart.vue";
 
-const props = defineProps<{ group: ChatWorkGroupView }>();
+const props = defineProps<{
+  group: ChatWorkGroupView;
+  partSupport?: ChatPartSupport;
+}>();
+const ALL_SUPPORT: ChatPartSupport = {
+  reasoning: true,
+  tools: true,
+  diffs: true,
+  files: true,
+  plan: true,
+};
+const support = computed<ChatPartSupport>(() => props.partSupport ?? ALL_SUPPORT);
 const { t } = useI18n({ useScope: "global" });
 const scope = inject<TranscriptDetailScope | null>(TRANSCRIPT_DETAIL_SCOPE, null);
 const body = inject<TranscriptPartBody | null>(TRANSCRIPT_PART_BODY, null);
@@ -59,8 +70,12 @@ watch(
     </summary>
     <div v-if="open" class="chat-work-group__body">
       <template v-for="part in group.parts" :key="part.id">
-        <ReasoningPart v-if="part.type === 'reasoning'" :part="part" />
-        <ToolPart v-else-if="part.type === 'tool'" :part="part" />
+        <ReasoningPart v-if="part.type === 'reasoning' && support.reasoning" :part="part" />
+        <ToolPart
+          v-else-if="part.type === 'tool' && support.tools"
+          :part="part"
+          :part-support="support"
+        />
       </template>
     </div>
   </details>

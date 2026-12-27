@@ -6,7 +6,7 @@
  * `sending -> unknown` transition, and draft/send persistence.
  */
 
-import { type ComputedRef, computed, nextTick, onBeforeUnmount, watch } from "vue";
+import { type ComputedRef, computed, isRef, nextTick, onBeforeUnmount, watch } from "vue";
 import {
   type AttachmentView,
   attachmentKindForMime,
@@ -25,6 +25,7 @@ import {
   normalizePendingSends,
   type PendingSendView,
 } from "../../assets/chat-core.js";
+import { supports } from "../../src/shared/chat-contract.js";
 import {
   type ApiRequestOptions,
   apiMutation,
@@ -64,6 +65,7 @@ import {
   sendFailureMessage,
   sessionsUrl,
 } from "../chat/send.js";
+import { type ChatTargetScope, managedChatScope } from "../chat/target.js";
 import { useChatTurnStore } from "../chat/turn-state.js";
 import { translate } from "../i18n/index.js";
 import { useChatComposerStore } from "../stores/chat-composer.js";
@@ -89,6 +91,8 @@ interface DraftResponse {
 export interface UseChatComposerOptions {
   readonly app: ComputedRef<string> | { readonly value: string };
   readonly project: ComputedRef<string> | { readonly value: string };
+  /** Target scope; when omitted the managed app/project scope is derived. */
+  readonly scope?: ComputedRef<ChatTargetScope> | ChatTargetScope;
   readonly sessionID: ComputedRef<string | null> | { readonly value: string | null };
   readonly stopped: ComputedRef<boolean> | { readonly value: boolean };
   readonly deletionPending: ComputedRef<boolean> | { readonly value: boolean };
@@ -123,10 +127,30 @@ export function useChatComposer(options: UseChatComposerOptions) {
     store.attachments.some((chip) => chip.status === "error"),
   );
   const readyAttachments = computed(() =>
-    store.attachments.filter((chip) => chip.status === "ready" && chip.id.length > 0),
+    canAttachments.value
+      ? store.attachments.filter((chip) => chip.status === "ready" && chip.id.length > 0)
+      : [],
   );
 
-  store.bindWorkspace(`${options.app.value}:${options.project.value}`);
+  function currentScope(): ChatTargetScope {
+    const option = options.scope;
+    if (option === undefined) {
+      return managedChatScope({
+        app: options.app.value,
+        project: options.project.value,
+      });
+    }
+    return isRef(option) ? option.value : option;
+  }
+  const capabilities = computed(() => currentScope().capabilities);
+  const canAttachments = computed(() => supports(capabilities.value, "attachments.upload"));
+  const canAbort = computed(() => supports(capabilities.value, "turn.abort"));
+  const canCreateSessions = computed(() => supports(capabilities.value, "sessions.create"));
+  const scopeUnavailable = computed(() => {
+    const scope = currentScope();
+    return scope.kind === "local" && (!scope.online || scope.id.length === 0);
+  });
+  store.bindWorkspace(currentScope().key);
   let activeSession = options.sessionID.value;
   store.setSession(activeSession);
   let actionSeq = 0;
@@ -146,13 +170,14 @@ export function useChatComposer(options: UseChatComposerOptions) {
   let preserveAttachmentsOnSwitch = false;
   let preserveDraftForSession: string | null = null;
   let preserveDraftOnNextSwitch = false;
+  const sessionScopes = new Map<string, ChatTargetScope>();
   const xhrByKey = new Map<string, XMLHttpRequest>();
   const cancelledUploads = new Set<string>();
   const suppressAbortUntil = new Map<string, number>();
   const cleanup: Array<() => void> = [];
 
-  function scope(): { app: string; project: string } {
-    return { app: options.app.value, project: options.project.value };
+  function scope(): ChatTargetScope {
+    return currentScope();
   }
 
   function authOptions(): ApiRequestOptions {
@@ -183,7 +208,9 @@ export function useChatComposer(options: UseChatComposerOptions) {
     }),
   );
   const mode = computed<"send" | "stop">(() => action.value.mode);
-  const composedDisabled = computed(() => options.stopped.value || options.deletionPending.value);
+  const composedDisabled = computed(
+    () => options.stopped.value || options.deletionPending.value || scopeUnavailable.value,
+  );
   const sendDisabled = computed(
     () =>
       composedDisabled.value ||
@@ -193,7 +220,9 @@ export function useChatComposer(options: UseChatComposerOptions) {
       attachmentsFailed.value ||
       !hasDraft.value,
   );
-  const stopDisabled = computed(() => composedDisabled.value || store.abortPending);
+  const stopDisabled = computed(
+    () => composedDisabled.value || store.abortPending || !canAbort.value,
+  );
   const showRecovery = computed(
     () =>
       store.delivery === "unknown" && store.acceptance !== null && store.acceptance.exposeRecovery,
@@ -264,6 +293,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
     session: string,
     text: string,
     settings: { readonly keepalive?: boolean; readonly force?: boolean } = {},
+    targetScope?: ChatTargetScope,
   ): Promise<void> {
     const body = draftTextForSave(text);
     if (chatTextTooLarge(body)) {
@@ -276,12 +306,13 @@ export function useChatComposer(options: UseChatComposerOptions) {
     if (settings.force !== true && body.length === 0 && last === undefined) {
       return;
     }
+    const draftScope = targetScope ?? scope();
     if (settings.keepalive === true) {
       if (typeof fetch !== "function") {
         return;
       }
       try {
-        const response = await fetch(draftUrl(scope(), session), {
+        const response = await fetch(draftUrl(draftScope, session), {
           method: "PUT",
           headers: {
             "content-type": "application/json",
@@ -307,7 +338,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
     }
     try {
       await apiMutation<{ text?: unknown }>(
-        draftUrl(scope(), session),
+        draftUrl(draftScope, session),
         { json: { text: body } },
         { method: "PUT", ...authOptions() },
       );
@@ -323,8 +354,9 @@ export function useChatComposer(options: UseChatComposerOptions) {
     session: string,
     text: string,
     settings: { readonly keepalive?: boolean; readonly force?: boolean } = {},
+    targetScope?: ChatTargetScope,
   ): Promise<void> {
-    const run = (): Promise<void> => saveNow(session, text, settings);
+    const run = (): Promise<void> => saveNow(session, text, settings, targetScope);
     saveChain = saveChain.then(run, run);
     return saveChain;
   }
@@ -409,7 +441,8 @@ export function useChatComposer(options: UseChatComposerOptions) {
     }
     cancelDraftTimer();
     const text = store.draft;
-    void queueSave(session, text);
+    const targetScope = sessionScopes.get(session) ?? scope();
+    void queueSave(session, text, {}, targetScope);
   }
 
   function applyDraftQuota(quota: { readonly percent?: unknown } | undefined): void {
@@ -420,6 +453,10 @@ export function useChatComposer(options: UseChatComposerOptions) {
   }
 
   function applyDraftAttachments(views: readonly AttachmentView[]): void {
+    if (!canAttachments.value) {
+      store.setAttachments([]);
+      return;
+    }
     const preserved = store.attachments.filter(
       (chip) => chip.status === "uploading" || chip.status === "error",
     );
@@ -492,6 +529,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
   }
 
   async function uploadAttachment(key: string): Promise<void> {
+    if (!canAttachments.value) return;
     const chip = store.attachments.find((candidate) => candidate.key === key);
     if (chip === undefined || chip.file === null) {
       activeUploads = Math.max(0, activeUploads - 1);
@@ -564,7 +602,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
   }
 
   async function addFiles(files: readonly File[]): Promise<void> {
-    if (disposed) return;
+    if (disposed || !canAttachments.value) return;
     const selected = files.filter((file) => file instanceof File);
     if (selected.length === 0) return;
     const accepted: File[] = [];
@@ -683,16 +721,19 @@ export function useChatComposer(options: UseChatComposerOptions) {
     }
     const seq = ++loadSeq;
     store.setSession(session);
+    const requestScope = scope();
+    sessionScopes.set(session, requestScope);
     const expectedEdit = editSeq;
     try {
-      const data = await apiQuery<DraftResponse>(draftUrl(scope(), session), authOptions());
+      const data = await apiQuery<DraftResponse>(draftUrl(requestScope, session), authOptions());
       if (disposed || seq !== loadSeq || options.sessionID.value !== session) {
         return null;
       }
-      const pending = normalizePendingSends(data.pendingSends);
+      const pending =
+        currentScope().kind === "local" ? [] : normalizePendingSends(data.pendingSends);
       store.setPending(pending);
       if (settings.preserveAttachments !== true) {
-        applyDraftAttachments(normalizeAttachments(data.attachments));
+        applyDraftAttachments(canAttachments.value ? normalizeAttachments(data.attachments) : []);
       }
       applyDraftQuota(data.quota);
       const text = typeof data.text === "string" ? data.text : "";
@@ -822,6 +863,10 @@ export function useChatComposer(options: UseChatComposerOptions) {
       readonly preserveDraft?: boolean;
     } = {},
   ): Promise<string | null> {
+    if (!canCreateSessions.value || scopeUnavailable.value) {
+      store.setError(translate("chat.composer.sessionCreate"));
+      return null;
+    }
     try {
       const body =
         typeof settings.title === "string" && settings.title.length > 0
@@ -836,6 +881,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
       if (id === null) {
         return null;
       }
+      sessionScopes.set(id, scope());
       preserveAttachmentsOnSwitch = settings.preserveAttachments === true;
       preserveDraftForSession = settings.preserveDraft === true ? id : null;
       options.selectSession(id);
@@ -856,7 +902,12 @@ export function useChatComposer(options: UseChatComposerOptions) {
   }
 
   async function send(): Promise<boolean> {
-    if (disposed || options.stopped.value || options.deletionPending.value) {
+    if (
+      disposed ||
+      options.stopped.value ||
+      options.deletionPending.value ||
+      scopeUnavailable.value
+    ) {
       return false;
     }
     if (store.inFlight) {
@@ -1065,7 +1116,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
 
   async function retryPending(entry: PendingSendView): Promise<void> {
     const session = options.sessionID.value;
-    if (session === null || store.inFlight) {
+    if (session === null || store.inFlight || currentScope().kind === "local") {
       return;
     }
     store.setError(null);
@@ -1103,7 +1154,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
     settings: { readonly silent?: boolean } = {},
   ): Promise<void> {
     const session = options.sessionID.value;
-    if (session === null) {
+    if (session === null || currentScope().kind === "local") {
       return;
     }
     try {
@@ -1163,7 +1214,7 @@ export function useChatComposer(options: UseChatComposerOptions) {
 
   async function stop(): Promise<void> {
     const session = options.sessionID.value;
-    if (disposed || session === null || store.abortPending) {
+    if (disposed || session === null || store.abortPending || !canAbort.value) {
       return;
     }
     const seq = ++actionSeq;
@@ -1316,6 +1367,37 @@ export function useChatComposer(options: UseChatComposerOptions) {
       const previous = activeSession;
       activeSession = next;
       void handleSessionChange(previous, next);
+    },
+  );
+  watch(
+    () => currentScope().key,
+    (nextKey, previousKey) => {
+      if (previousKey === undefined || previousKey === nextKey) {
+        return;
+      }
+      actionSeq += 1;
+      cancelUnknownGrace();
+      cancelSendTimeout();
+      cancelDraftTimer();
+      cancelDeleteEmpty();
+      cancelPendingPoll();
+      stopAbortSettle();
+      for (const xhr of xhrByKey.values()) {
+        try {
+          xhr.abort();
+        } catch {
+          // The upload may already be finished.
+        }
+      }
+      xhrByKey.clear();
+      activeUploads = 0;
+      store.bindWorkspace(nextKey);
+      activeSession = options.sessionID.value;
+      store.setSession(activeSession);
+      editSeq += 1;
+      if (activeSession !== null) {
+        void loadDraft(activeSession);
+      }
     },
   );
   if (activeSession !== null) {

@@ -4,6 +4,25 @@
     "chat": "Chat",
     "title": "{app} chat"
   },
+  "local": {
+    "title": "Local chat · {target}",
+    "headingWithTarget": "Local chat with {target}",
+    "placeholder": "Message {target}",
+    "targetLabel": "Local target",
+    "selectorTitle": "Choose local target",
+    "selectorSearch": "Search local targets",
+    "selectorList": "Local targets",
+    "selectorEmpty": "No local targets connected.",
+    "selectorNoResults": "No matching local targets.",
+    "emptyTitle": "No local targets",
+    "emptyBody": "Connect an OpenCode instance with the Hanse local plugin to see its sessions here.",
+    "emptyHint": "Install the plugin on a LAN host and start OpenCode; projects appear automatically.",
+    "offlineShort": "Offline",
+    "offlineMessage": "{target} is offline. The composer is disabled until it reconnects.",
+    "loadErrorTitle": "Local chat could not be loaded",
+    "loadError": "Could not load this local target.",
+    "missing": "This local target is not available. It may have been revoked or removed."
+  },
   "page": {
     "title": "Chat",
     "heading": "Chat",

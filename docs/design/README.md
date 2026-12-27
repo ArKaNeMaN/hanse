@@ -1,5 +1,11 @@
 # Design docs
 
+- [Local OpenCode instances and harness-capable chat targets](./0061-local-opencode-instances.md) -
+  outbound OpenCode v1 (1.18-1.19) LAN plugin with a per-machine plugin token, a separate Local
+  chat section reusing the existing chat UI, and a capability-declaring harness adapter contract for
+  base chat and future Codex/Claude adapters. Status: implemented and verified (journal 0080);
+  design review `oracle` PASS WITH FIXES (findings folded); plan `momus` OKAY WITH FIXES
+  (findings folded).
 - [Mobile sidebar swipe navigation](./0060-mobile-sidebar-swipe.md) - touch-only horizontal swipes
   for existing mobile drawers: chat first right swipe opens sessions, a repeated right swipe opens
   the global sidebar, left swipe opens context; other pages swipe the global sidebar; blocked

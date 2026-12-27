@@ -16,16 +16,10 @@ import {
   type SessionTree,
 } from "../../assets/chat-core.js";
 import type { HanseSessionStatus } from "../../src/opencode/events.js";
+import type { ChatSessionSummary as CanonicalChatSessionSummary } from "../../src/shared/chat-contract.js";
 import { translate } from "../i18n/index.js";
 
-export interface ChatSessionSummary {
-  id: string;
-  title?: string;
-  parentID?: string;
-  time?: { created?: number; updated?: number };
-  status?: HanseSessionStatus;
-  [key: string]: unknown;
-}
+export type ChatSessionSummary = CanonicalChatSessionSummary;
 
 export function chatSessionLabel(session: ChatSessionSummary | undefined): string {
   if (session === undefined) {

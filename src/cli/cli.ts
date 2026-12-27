@@ -15,6 +15,7 @@ import {
 } from "./commands.js";
 import { metricsExportCommand } from "./metrics-export.js";
 import { parseArgs } from "./parse.js";
+import { pluginTokenCommand } from "./plugin-tokens.js";
 
 /** Output sinks, injectable for testing. */
 export interface CliIo {
@@ -47,6 +48,7 @@ function buildUsage(): string[] {
     "  migrate         Check or apply additive schema migrations",
     "  images build    Build one app image through the runner (human action)",
     "  metrics export  Export memory-diagnostics observations as NDJSON",
+    "  plugin-token    Manage local plugin tokens (create/list/revoke)",
     "  mcp             Run the coordinator MCP server (stdio)",
     "  web-mcp         Run the managed web tools MCP server (stdio)",
     "  agent-host      Run a single-app agent host (internal; --spec <file>)",
@@ -66,6 +68,7 @@ function buildUsage(): string[] {
     "      --db <p>          Database file (migrate/metrics export; default: coordinator DB)",
     "      --json            Machine-readable output (migrate --check)",
     "      --window <dur>    Export window, e.g. 24h or 7d (metrics export; default 7d)",
+    "      --name <machine>  Local plugin token name (plugin-token create/revoke)",
     "      --hostname <h>    Bind host (serve/agent-supervisor/runner; default: 127.0.0.1/0.0.0.0)",
     "      --port <n>        Bind port (serve/agent-supervisor/runner; default: 8787/8789/8790)",
     "      --spec <p>        Runtime spec file (agent-host)",
@@ -177,6 +180,14 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo): Pr
         {
           window: typeof args.flags.window === "string" ? args.flags.window : undefined,
           db: typeof args.flags.db === "string" ? args.flags.db : undefined,
+        },
+        defaultContext(process.cwd(), io, args.flags),
+      );
+    case "plugin-token":
+      return pluginTokenCommand(
+        {
+          action: args.positionals[0],
+          name: typeof args.flags.name === "string" ? args.flags.name : undefined,
         },
         defaultContext(process.cwd(), io, args.flags),
       );
