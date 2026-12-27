@@ -181,7 +181,7 @@ const showError = computed(
                     <span class="tl-live-state__dot" aria-hidden="true" />{{ liveLabel(attempt) }}
                   </span>
                   <StatusPill v-else :pill="outcomePill(attempt)" />
-                  <span class="badge badge--mono">{{ attempt.id }}</span>
+                  <span class="badge badge--mono" :title="attempt.id">{{ attempt.id }}</span>
                 </div>
                 <span class="tl-source">{{ sourceLabel(attempt.source) }}</span>
               </div>
@@ -194,29 +194,39 @@ const showError = computed(
                   — {{ attempt.errorMessage }}</template
                 >
               </p>
-              <button
-                v-if="attempt.setup.length > 0"
-                class="proto-setup-toggle"
-                type="button"
-                :aria-expanded="setupOpen(attempt.id) ? 'true' : 'false'"
-                :aria-controls="`setup-${attempt.id}`"
-                @click="toggleSetup(attempt.id)"
-              >
-                <AppIcon name="chevron-down" />
-                {{
-                  setupOpen(attempt.id)
-                    ? t("app.activity.hideSetup")
-                    : t("app.activity.showSetup", { count: attempt.setup.length })
-                }}
-              </button>
+              <div v-if="attempt.setup.length > 0" class="tl-setup">
+                <button
+                  class="proto-setup-toggle"
+                  type="button"
+                  :aria-expanded="setupOpen(attempt.id) ? 'true' : 'false'"
+                  :aria-controls="`setup-${attempt.id}`"
+                  @click="toggleSetup(attempt.id)"
+                >
+                  <AppIcon name="chevron-down" />
+                  {{
+                    setupOpen(attempt.id)
+                      ? t("app.activity.hideSetup")
+                      : t("app.activity.showSetup", { count: attempt.setup.length })
+                  }}
+                </button>
+                <ol
+                  v-if="setupOpen(attempt.id)"
+                  :id="`setup-${attempt.id}`"
+                  class="proto-setup-steps"
+                >
+                  <li v-for="step in attempt.setup" :key="step.id" class="proto-setup-step">
+                    <span
+                      ><strong>{{ eventLabel(step) }}</strong>
+                      · {{ sourceLabel(step.source) }}</span
+                    >
+                    <time :datetime="step.createdAt" :title="step.createdAt">{{
+                      eventTime(step)
+                    }}</time>
+                  </li>
+                </ol>
+              </div>
             </div>
           </div>
-          <ol v-if="setupOpen(attempt.id)" :id="`setup-${attempt.id}`" class="proto-setup-steps">
-            <li v-for="step in attempt.setup" :key="step.id" class="proto-setup-step">
-              <span><strong>{{ eventLabel(step) }}</strong> · {{ sourceLabel(step.source) }}</span>
-              <time :datetime="step.createdAt" :title="step.createdAt">{{ eventTime(step) }}</time>
-            </li>
-          </ol>
           <ol v-if="attempt.events.length > 0" class="tl-stream__events">
             <li
               v-for="event in attempt.events"

@@ -86,7 +86,9 @@ describe("AppActivity", () => {
 
     expect(wrapper.find(".tl--stream").exists()).toBe(true);
     expect(wrapper.get(".tl-live-state").text()).toContain("Running now");
-    expect(wrapper.get("[data-attempt-id='att_1']").text()).toContain("att_1");
+    const attemptBadge = wrapper.get("[data-attempt-id='att_1'] .tl-stream__content .badge--mono");
+    expect(attemptBadge.text()).toBe("att_1");
+    expect(attemptBadge.attributes("title")).toBe("att_1");
     const entries = wrapper.findAll(".tl-stream__attempt .tl-stream__event");
     expect(entries).toHaveLength(2);
     expect(entries[0]?.text()).toContain("Ready");
@@ -100,6 +102,9 @@ describe("AppActivity", () => {
     await toggle.trigger("click");
     expect(toggle.attributes("aria-expanded")).toBe("true");
     expect(wrapper.findAll(".proto-setup-step")).toHaveLength(2);
+    expect(
+      wrapper.findAll("[data-attempt-id='att_1'] .tl-stream__content .proto-setup-step"),
+    ).toHaveLength(2);
 
     await wrapper.get(".proto-activity__more-row button").trigger("click");
     expect(onLoadOlder).toHaveBeenCalledTimes(1);

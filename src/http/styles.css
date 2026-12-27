@@ -14869,6 +14869,16 @@ textarea.font-mono,
   transform: rotate(180deg);
 }
 
+.tl-setup {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.tl-setup .proto-setup-steps {
+  margin-block-start: var(--space-1);
+}
+
 .proto-setup-steps {
   display: flex;
   flex-direction: column;
@@ -14880,14 +14890,22 @@ textarea.font-mono,
 
 .proto-setup-step {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  justify-content: space-between;
   gap: 0 var(--space-2);
   color: var(--text-3);
   font-size: var(--text-micro);
   line-height: 1.4;
+}
+
+.proto-setup-step > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.proto-setup-step time {
+  white-space: nowrap;
 }
 
 .proto-setup-step::before {
@@ -15009,11 +15027,22 @@ textarea.font-mono,
 }
 
 .tl-attempt-title {
-  display: inline-flex;
+  display: flex;
+  flex: 1 1 12rem;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.tl-attempt-title .badge--mono {
+  display: inline-block;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
 }
 
 .tl-error {
