@@ -1,6 +1,6 @@
 # Hanse - Current State (read this first)
 
-> Last updated: 2026-12-24. This is the canonical description of what is **implemented right now**.
+> Last updated: 2026-12-27. This is the canonical description of what is **implemented right now**.
 > If this document and the code disagree, the code wins - update this document.
 > History and rationale: `docs/design/overview.md`, `docs/plans/0001-core.md`,
 > `docs/journal/0001-core.md`. Deployment: `docs/deployment.md`.
@@ -523,6 +523,18 @@ failure, and `503` when no runner-backed deletion service is configured. A prese
   as `display: none`/`0px`. Thread-side 8px separator handles resize with primary-button
   pointer drag and keyboard steps (16/64px, Home/End); `chatUi.reset()` does not clear layout.
   Below 1360px the existing drawers and toggles are unchanged.
+- Mobile sidebar swipes (`<= 1359px`): `ui/swipe-navigation.ts` installs once from
+  `installChrome()` (document capture-phase passive touch Pointer Events; no `preventDefault` or
+  synthetic clicks). Chat drawers use the first right swipe for sessions, a repeated right swipe
+  for the global sidebar (closing chat panels synchronously), and left for context; reverse
+  swipes close. Other pages right-swipe open/left-swipe close the global sidebar at `<= 1023px`;
+  `/login` ignores swipes. Widths normalize stale flags (`global <= 1023`, `sessions <= 767`,
+  `context <= 1359`; no action `>= 1360`). Editable/form controls, open dialogs/modals/command
+  palette, sliders, media controls, and horizontally scrollable ancestors are ignored; a second
+  touch pointer invalidates the gesture until all pointers lift. Below 1360px `touch-action:
+  pan-y pinch-zoom` covers `html` and descendants (no double-tap zoom there), form controls keep
+  `auto`, and native horizontal scroll surfaces keep `pan-x pan-y pinch-zoom`. Visible controls
+  remain the fallback. Unit/integration/E2E evidence is in journal 0079.
 - The operator terminal (`/terminal?app=<key>&project=<id>`) is SPA-rendered by
   `ui/pages/TerminalPage.vue` with `TerminalToolbar`, `TerminalBanner`, `TerminalView`, and
   `TerminalStoppedState`. `TerminalView` is the sole owner of the vendored xterm scripts and the one

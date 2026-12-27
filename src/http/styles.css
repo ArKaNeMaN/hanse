@@ -297,6 +297,73 @@
     text-size-adjust: 100%;
   }
 
+  @media (max-width: 1359px) {
+    html,
+    html * {
+      touch-action: pan-y pinch-zoom;
+    }
+
+    html input,
+    html textarea,
+    html select,
+    html [contenteditable] {
+      touch-action: auto;
+    }
+
+    .tool-diff__scroll,
+    .tool-diff__scroll *,
+    .tool-code__scroll,
+    .tool-code__scroll *,
+    .tool-table-wrap,
+    .tool-table-wrap *,
+    .tool-diff__file-list,
+    .tool-diff__file-list *,
+    .message__table-wrap,
+    .message__table-wrap *,
+    .message__body pre,
+    .message__body pre *,
+    .tool-call__output,
+    .tool-call__output *,
+    .handoff-md pre,
+    .handoff-md pre *,
+    .prompt-evidence__pre,
+    .prompt-evidence__pre *,
+    .prompt-dock__tabs,
+    .prompt-dock__tabs *,
+    .segmented,
+    .segmented *,
+    .settings-nav__sections,
+    .settings-nav__sections *,
+    .page--settings-console .settings-console__rail-nav,
+    .page--settings-console .settings-console__rail-nav *,
+    .image-lock__table-wrap,
+    .image-lock__table-wrap *,
+    .ssh-panel--flush .table-wrap,
+    .ssh-panel--flush .table-wrap *,
+    .ssh-command,
+    .ssh-command *,
+    .skill-prose pre,
+    .skill-prose pre *,
+    .skill-frontmatter__pre,
+    .skill-frontmatter__pre *,
+    .skill-source-disclosure pre,
+    .skill-source-disclosure pre *,
+    .skill-file-tabs,
+    .skill-file-tabs *,
+    .skills-filters,
+    .skills-filters *,
+    .app-tabs,
+    .app-tabs *,
+    .app-hosts-scroll,
+    .app-hosts-scroll *,
+    .memory-table .table-wrap,
+    .memory-table .table-wrap *,
+    .image-logs,
+    .image-logs * {
+      touch-action: pan-x pan-y pinch-zoom;
+    }
+  }
+
   body {
     margin: 0;
     min-block-size: 100dvb;

@@ -1,5 +1,12 @@
 # Design docs
 
+- [Mobile sidebar swipe navigation](./0060-mobile-sidebar-swipe.md) - touch-only horizontal swipes
+  for existing mobile drawers: chat first right swipe opens sessions, a repeated right swipe opens
+  the global sidebar, left swipe opens context; other pages swipe the global sidebar; blocked
+  controls/modals/horizontal scrollers, route/breakpoint normalization, and scoped `touch-action`
+  with native-scroll exceptions. Status: implemented and verified (journal 0079); design `oracle`
+  PASS WITH FIXES (rounds 1-2, findings folded); plan `momus` OKAY WITH FIXES (round 1 blocker
+  folded; round 2 findings folded).
 - [Application page sections redesign](./0059-application-page-redesign.md) - normal application
   page **Sections** layout (compact header/ribbon, `Workspace`/`Agent`/`Access` tabs), **Stream**
   process activity, summary-only Git with staged+untracked commit semantics and fail-closed

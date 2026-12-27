@@ -398,6 +398,8 @@ hidden because the page header already names the route.
   and never shows when expanded.
 - Mobile drawer: `.btn.sidebar__close` (icon X) sits at the head's inline-end; scrim click and
 Escape also close it. Focus opens on the first nav item and returns to the menu toggle on close.
+Below 1360px, horizontal touch swipes over non-interactive page content mirror the drawer controls
+(see Section 5.16).
 
 **Top bar**
 
@@ -928,6 +930,27 @@ composer only when the reader is away from the bottom.
   with no persistence, sets `#chat-shell[data-resizing="sessions|context"]`, and persists on both
   `pointerup` and `pointercancel`, clearing listeners/attribute on end and unmount. No reset
   gesture.
+- **Mobile sidebar swipes (`<= 1359px`).** Touch-only horizontal swipes over non-interactive
+  content navigate the existing drawers; mouse/pen, vertical scrolling, pinch zoom, editable/form
+  controls, sliders, controlled media, open dialogs/modals/command palette, and horizontal
+  scroll containers are ignored. Recognition lives in `ui/swipe-navigation.ts` and is installed
+  once by `installChrome`: 56px minimum travel, 1.5 horizontal:vertical ratio, 12px axis lock,
+  24px left/right viewport edge guard, passive listeners, no `preventDefault`, no synthetic
+  clicks. Only touch pointers are tracked; every touch pointerdown updates the pointer set so a
+  second finger (including non-primary) invalidates the gesture until all touch pointers lift.
+  Widths normalize stale drawer flags: global drawer `<= 1023px`, sessions drawer `<= 767px`,
+  context drawer `<= 1359px`; `>= 1360px` has no swipe action. On chat with `#chat-shell`: right
+  swipe opens sessions first, a repeated right swipe opens global (closing chat panels
+  synchronously) when sessions is open, otherwise closes the context drawer or opens global
+  (768-1023) / nothing (>= 1024); left swipe opens context, or closes sessions if sessions is
+  open. On other pages `<= 1023px`, right opens global; left closes an open global drawer and is
+  otherwise inert. `/login` ignores swipes. `router.afterEach` resets active gesture state and
+  extension cleanup disposes listeners. Below 1360px `html` and its descendants get
+  `touch-action: pan-y pinch-zoom` (accepting no double-tap zoom there) so horizontal pointer
+  events stay available even inside nested vertical scrollers; form fields keep `touch-action:
+  auto`, and native horizontal scroll surfaces (diff/code/table/pre/tab strips and similar)
+  reclaim `pan-x pan-y pinch-zoom` so native horizontal scrolling, vertical scrolling, and pinch
+  zoom still work. Every drawer remains reachable through its visible controls as the fallback.
 - `.message__body` renders a safe markdown subset: paragraphs, headings (`h3`-`h5`, serif display),
 lists, blockquotes, fenced code, inline code, links, strong/em, and rules. A ` ```mermaid ` fence is
 rendered by a hidden sandboxed iframe into an inert `data:image/svg+xml` image (`.message__diagram`):

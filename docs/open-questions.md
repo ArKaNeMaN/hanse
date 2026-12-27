@@ -1,5 +1,26 @@
 # Open questions
 
+> Stage: `0060-mobile-sidebar-swipe`. Owner request received 2026-12-27. There are no open items.
+
+## Stage `0060-mobile-sidebar-swipe` - resolved owner decisions
+
+1. **Chat hierarchy** - preferred preview/owner behavior: first right swipe opens the sessions list;
+   a repeated right swipe then opens the global sidebar (closing chat panels); left swipe opens the
+   context drawer; reverse swipes close the visible chat drawer/context drawer/global sidebar.
+2. **Other pages** - at `<= 1023px`, right swipe opens the global sidebar and left closes it; left
+   does nothing when closed. No swipe opens fixed desktop sidebars at `>= 1360px`; login ignores
+   swipes.
+3. **Gesture surface** - touch-only Pointer Events (mouse/pen ignored), passive listeners without
+   `preventDefault`, no synthetic clicks; vertical scrolling, pinch zoom, editable controls, open
+   modals/command palette, sliders, media controls, and horizontal scroll containers stay native /
+   ignored. 24px edge guard, 56px travel, 1.5 ratio, 12px axis lock; second touch invalidates the
+   gesture until all touch pointers lift.
+4. **Touch-action tradeoff** - below 1360px `html` and descendants use `pan-y pinch-zoom` (no
+   double-tap zoom there), form controls keep `auto`, and native horizontal scroll surfaces reclaim
+   `pan-x pan-y pinch-zoom`; visible sidebar controls remain the fallback.
+5. **Scope** - no server/API/DB/schema changes, no new dependencies, no new copy/i18n keys, no
+   visual redesign; no commit or push authorized for this stage.
+
 > Stage: `0062-model-catalog-and-pickers`. Owner request received 2026-12-23. There are no open
 > items.
 

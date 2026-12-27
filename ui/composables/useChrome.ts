@@ -1,8 +1,15 @@
 import type { Router } from "vue-router";
 import { matchPage, type RouteId, routeKey } from "../../src/shared/routes.js";
 import { translate } from "../i18n/index.js";
+import { useChatUiStore } from "../stores/chat-ui.js";
 import { useChromeStore } from "../stores/chrome.js";
 import { useShellStore } from "../stores/shell.js";
+import {
+  installSwipeNavigation,
+  resolveSwipeAction,
+  type SwipeDirection,
+  type SwipePage,
+} from "../swipe-navigation.js";
 
 export { announce } from "../announce.js";
 
@@ -87,9 +94,55 @@ function queryForRouteKey(query: Record<string, unknown>): Record<string, string
 export function installChrome(router: Router): () => void {
   const chromeStore = useChromeStore();
   const shellStore = useShellStore();
+  const chatUi = useChatUiStore();
   let initial = true;
 
+  function applySwipe(direction: SwipeDirection): void {
+    const match = matchPage(router.currentRoute.value.path);
+    const page: SwipePage =
+      match?.id === "login"
+        ? "login"
+        : match?.id === "chat" && document.getElementById("chat-shell") !== null
+          ? "chat"
+          : "other";
+    const action = resolveSwipeAction(direction, {
+      page,
+      viewportWidth: window.innerWidth,
+      globalOpen: shellStore.open,
+      sessionsOpen: chatUi.sessionsOpen,
+      contextOpen: chatUi.contextOpen,
+    });
+    switch (action) {
+      case "open-global":
+        chatUi.setSessionsOpen(false);
+        chatUi.setContextOpen(false);
+        chatUi.setQueueOpen(false);
+        shellStore.openDrawer();
+        break;
+      case "close-global":
+        shellStore.close(true);
+        break;
+      case "open-sessions":
+        chatUi.setSessionsOpen(true);
+        break;
+      case "close-sessions":
+        chatUi.setSessionsOpen(false);
+        break;
+      case "open-context":
+        chatUi.setContextOpen(true);
+        break;
+      case "close-context":
+        chatUi.setContextOpen(false);
+        break;
+      case null:
+        break;
+    }
+  }
+
+  const swipe = installSwipeNavigation(applySwipe);
+
   router.afterEach((to) => {
+    swipe.reset();
     if (initial) {
       initial = false;
       return;
@@ -129,6 +182,7 @@ export function installChrome(router: Router): () => void {
   }
 
   return () => {
+    swipe.dispose();
     cleanupShell();
     document.removeEventListener("visibilitychange", onVisibilityChange);
   };

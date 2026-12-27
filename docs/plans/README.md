@@ -1,5 +1,11 @@
 # Plans
 
+- [0065 - Mobile sidebar swipe navigation](./0065-mobile-sidebar-swipe.md) - touch-only mobile
+  drawer swipes (`<= 1359px`): chat first right swipe opens sessions, repeated right opens global
+  (closing chat panels), left opens context; other pages swipe global (`<= 1023px`); login ignored;
+  blocked editable/modal/horizontal-scroller starts; scoped `touch-action` with native-scroll
+  exceptions; no server/schema change. Status: implemented and verified (journal 0079); plan
+  `momus` OKAY WITH FIXES (round 1 blocker folded; round 2 findings folded).
 - [0063 - Multilingual WebUI and global language setting](./0063-multilingual-webui.md) - global
   Interface language/fallback/font preferences, shared en/ru catalogs and server translator, full
   WebUI/server/static/Telegram localization, a separate Telegram locale, and self-hosted Fira Code

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { routeKey } from "../../src/shared/routes.js";
 import type { ChromeData } from "../boot.js";
+import { useChatUiStore } from "../stores/chat-ui.js";
 import { useChromeStore } from "../stores/chrome.js";
 import { useShellStore } from "../stores/shell.js";
 import { focusMain, installChrome } from "./useChrome.js";
@@ -30,6 +31,36 @@ function shell(): void {
   `;
 }
 
+function fireTouchPointer(
+  type: string,
+  target: EventTarget,
+  options: { id?: number; x: number; y: number },
+): void {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: options.x,
+    clientY: options.y,
+  });
+  Object.defineProperties(event, {
+    pointerId: { configurable: true, value: options.id ?? 1 },
+    pointerType: { configurable: true, value: "touch" },
+    isPrimary: { configurable: true, value: true },
+  });
+  target.dispatchEvent(event);
+}
+
+function swipeTouch(target: EventTarget, startX: number, endX: number, y = 300): void {
+  fireTouchPointer("pointerdown", target, { x: startX, y });
+  fireTouchPointer("pointermove", target, { x: (startX + endX) / 2, y });
+  fireTouchPointer("pointermove", target, { x: endX, y });
+  fireTouchPointer("pointerup", target, { x: endX, y });
+}
+
+function setViewportWidth(width: number): void {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+}
+
 describe("installChrome", () => {
   const fetchMock = vi.fn<typeof fetch>();
   let cleanup: (() => void) | undefined;
@@ -45,6 +76,7 @@ describe("installChrome", () => {
     cleanup?.();
     cleanup = undefined;
     vi.unstubAllGlobals();
+    setViewportWidth(1024);
     document.body.innerHTML = "";
   });
 
@@ -275,5 +307,117 @@ describe("installChrome", () => {
     }
     focusMain({ path: "/chat" });
     expect(page?.scrollTop).toBe(120);
+  });
+
+  it("swipes chat drawers and opens the global sidebar after sessions, closing chat panels", async () => {
+    setViewportWidth(390);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/chat", component: { template: "<div />" } },
+        { path: "/projects", component: { template: "<div />" } },
+      ],
+    });
+    cleanup = installChrome(router);
+    await router.push("/chat?app=alpha&project=e2e-project-one");
+    await flushPromises();
+    const chatShell = document.createElement("div");
+    chatShell.id = "chat-shell";
+    document.body.append(chatShell);
+
+    const chatUi = useChatUiStore();
+    const shellStore = useShellStore();
+
+    swipeTouch(chatShell, 260, 170);
+    expect(chatUi.contextOpen).toBe(true);
+    expect(chatUi.sessionsOpen).toBe(false);
+
+    swipeTouch(chatShell, 240, 320);
+    expect(chatUi.contextOpen).toBe(false);
+
+    swipeTouch(chatShell, 60, 150);
+    expect(chatUi.sessionsOpen).toBe(true);
+
+    chatUi.contextOpen = true;
+    chatUi.queueOpen = true;
+    swipeTouch(chatShell, 300, 360);
+    expect(chatUi.sessionsOpen).toBe(false);
+    expect(chatUi.contextOpen).toBe(false);
+    expect(chatUi.queueOpen).toBe(false);
+    expect(shellStore.open).toBe(true);
+    expect(document.getElementById("shell")?.dataset.nav).toBe("open");
+
+    swipeTouch(chatShell, 200, 120);
+    expect(shellStore.open).toBe(false);
+    expect(document.getElementById("shell")?.dataset.nav).toBe("closed");
+  });
+
+  it("uses the live route and chat shell for page detection", async () => {
+    setViewportWidth(390);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/chat", component: { template: "<div />" } },
+        { path: "/projects", component: { template: "<div />" } },
+        { path: "/login", component: { template: "<div />" } },
+      ],
+    });
+    cleanup = installChrome(router);
+    await router.push("/chat?app=alpha&project=e2e-project-one");
+    await flushPromises();
+    const target = document.getElementById("main") ?? document.body;
+    const shellStore = useShellStore();
+    const chatUi = useChatUiStore();
+
+    // Chat route without #chat-shell follows non-chat behavior: the first right swipe opens global.
+    swipeTouch(target, 60, 150);
+    expect(shellStore.open).toBe(true);
+    expect(chatUi.sessionsOpen).toBe(false);
+    shellStore.close(false);
+
+    const chatShell = document.createElement("div");
+    chatShell.id = "chat-shell";
+    document.body.append(chatShell);
+    await router.push("/login");
+    await flushPromises();
+    swipeTouch(target, 60, 150);
+    expect(shellStore.open).toBe(false);
+    expect(chatUi.sessionsOpen).toBe(false);
+    expect(chatUi.contextOpen).toBe(false);
+
+    await router.push("/projects");
+    await flushPromises();
+    swipeTouch(target, 60, 150);
+    expect(shellStore.open).toBe(true);
+    swipeTouch(target, 200, 120);
+    expect(shellStore.open).toBe(false);
+  });
+
+  it("resets an in-progress swipe on route changes and removes listeners on cleanup", async () => {
+    setViewportWidth(390);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/projects", component: { template: "<div />" } },
+        { path: "/handoffs", component: { template: "<div />" } },
+      ],
+    });
+    cleanup = installChrome(router);
+    await router.push("/projects");
+    await flushPromises();
+    const target = document.getElementById("main") ?? document.body;
+    const shellStore = useShellStore();
+
+    fireTouchPointer("pointerdown", target, { x: 100, y: 300 });
+    fireTouchPointer("pointermove", target, { x: 180, y: 300 });
+    await router.push("/handoffs");
+    await flushPromises();
+    fireTouchPointer("pointerup", target, { x: 180, y: 300 });
+    expect(shellStore.open).toBe(false);
+
+    cleanup();
+    cleanup = undefined;
+    swipeTouch(target, 60, 150);
+    expect(shellStore.open).toBe(false);
   });
 });
