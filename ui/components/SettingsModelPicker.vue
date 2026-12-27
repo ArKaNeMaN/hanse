@@ -18,8 +18,10 @@ import {
   clampPickerActive,
   movePickerActive,
   nextPickerId,
+  openPickerDialog,
   pickerMatches,
   pickerOptionId,
+  shouldAutofocusPickerSearch,
 } from "./picker-list.js";
 import TargetSelector from "./TargetSelector.vue";
 
@@ -289,10 +291,12 @@ async function openDialog(): Promise<void> {
   captureFocus();
   await nextTick();
   if (!dialog.open) {
-    dialog.showModal();
+    openPickerDialog(dialog);
   }
   await nextTick();
-  searchEl.value?.focus();
+  if (shouldAutofocusPickerSearch()) {
+    searchEl.value?.focus();
+  }
 }
 
 function closeDialog(): void {

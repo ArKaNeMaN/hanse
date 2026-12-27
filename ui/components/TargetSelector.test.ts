@@ -1,5 +1,5 @@
 import { type DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import type { SelectorOption } from "../selector-types.js";
 import type { Target, TargetSelectorConfig, TargetsProps } from "../target-types.js";
@@ -556,6 +556,59 @@ describe("TargetSelector", () => {
         ]),
       );
       expect(trigger.classes()).not.toContain("btn");
+    });
+
+    it("scrolls the selected option into view when opened", async () => {
+      const scrolled: Element[] = [];
+      const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        writable: true,
+        value: function scrollIntoView(this: HTMLElement) {
+          scrolled.push(this);
+        },
+      });
+      try {
+        const { wrapper } = mountSelector({
+          current: { kind: "project", projectId: "p2" },
+          currentLabel: "Beta",
+        });
+        await openMenu(wrapper);
+        expect(scrolled).toEqual([optionByLabel(wrapper, "Beta").element]);
+        wrapper.unmount();
+      } finally {
+        if (original === undefined) {
+          Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+        } else {
+          Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);
+        }
+      }
+    });
+
+    it("does not autofocus search on coarse-pointer devices", async () => {
+      const matchMedia = vi.spyOn(window, "matchMedia").mockImplementation(
+        (query: string) =>
+          ({
+            matches: query === "(pointer: coarse)",
+            media: query,
+            onchange: null,
+            addListener: () => undefined,
+            removeListener: () => undefined,
+            addEventListener: () => undefined,
+            removeEventListener: () => undefined,
+            dispatchEvent: () => false,
+          }) as MediaQueryList,
+      );
+      try {
+        const { wrapper } = mountOptions();
+        await openMenu(wrapper);
+        expect(wrapper.get("dialog").attributes("open")).toBe("");
+        expect(wrapper.get(".dialog__frame").attributes("inert")).toBeUndefined();
+        expect(document.activeElement).not.toBe(wrapper.get('[role="combobox"]').element);
+        wrapper.unmount();
+      } finally {
+        matchMedia.mockRestore();
+      }
     });
 
     it("stops Escape propagation so a nested dialog host stays open", async () => {

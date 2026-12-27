@@ -5,6 +5,9 @@ const MOBILE_QUERY = "(max-width: 767px) and (pointer: coarse)";
 
 function isEditable(element: Element | null): boolean {
   if (!(element instanceof HTMLElement)) return false;
+  // Picker/modal search fields are not chat editors; treating them as chat input hides the
+  // chat-pane head (their ancestor) and drops focus, which immediately closes the mobile keyboard.
+  if (element.closest("dialog, [role='dialog']") !== null) return false;
   return element.isContentEditable || element.tagName === "TEXTAREA" || element.tagName === "INPUT";
 }
 

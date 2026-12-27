@@ -1136,8 +1136,12 @@ token. Create/detail keep the existing settings-nav scope ladder.
   clear control.
 - **Target selector:** `.target-trigger` is a 32px trigger with glyph, current label, and chevron.
   `.target-dialog` is a native modal dialog holding `.target-search__input` (role combobox) and
-  `.target-list` (role listbox); `.target-group` headings are presentational and `.target-option`
-  rows are buttons with `aria-selected`. The trigger renders from page props, so a missing/loading
+  `.target-list` (role listbox), rendered as a darker `--inset` rounded scroll block inside the
+  lighter `.dialog__frame`; `.target-group` headings are presentational and `.target-option` rows
+  are buttons with `aria-selected`. On open the active/selected row scrolls into the centre of the
+  list, and search autofocuses only for fine pointers: coarse-pointer opens leave focus on the
+  dialog so the mobile keyboard appears only after tapping search, and modal inputs are excluded
+  from chat keyboard chrome collapse. The trigger renders from page props, so a missing/loading
   catalog never blanks the current target. The same control is the app-wide select: its options
   mode renders explicit grouped/indented rows with optional icons, subtitles, disabled rows,
   placeholder labels, and `fullWidth`/`size="sm"`/`compact` variants, replacing native selects.

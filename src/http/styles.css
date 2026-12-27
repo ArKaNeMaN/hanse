@@ -13325,7 +13325,10 @@
   min-inline-size: 0;
   max-block-size: min(24rem, 55dvh);
   margin: 0;
-  padding: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--inset);
   list-style: none;
   overflow: auto;
 }

@@ -14,8 +14,10 @@ import {
   clampPickerActive,
   movePickerActive,
   nextPickerId,
+  openPickerDialog,
   pickerMatches,
   pickerOptionId,
+  shouldAutofocusPickerSearch,
 } from "./picker-list.js";
 
 const props = defineProps<{
@@ -195,10 +197,12 @@ async function openDialog(): Promise<void> {
   captureFocus();
   await nextTick();
   if (!dialog.open) {
-    dialog.showModal();
+    openPickerDialog(dialog);
   }
   await nextTick();
-  searchEl.value?.focus();
+  if (shouldAutofocusPickerSearch()) {
+    searchEl.value?.focus();
+  }
 }
 
 function closeDialog(): void {

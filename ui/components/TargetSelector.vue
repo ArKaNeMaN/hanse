@@ -18,7 +18,13 @@ import type {
   TargetsProps,
 } from "../target-types.js";
 import AppIcon from "./AppIcon.vue";
-import { nextPickerId, pickerOptionId } from "./picker-list.js";
+import {
+  nextPickerId,
+  openPickerDialog,
+  pickerOptionId,
+  scrollPickerOptionIntoView,
+  shouldAutofocusPickerSearch,
+} from "./picker-list.js";
 
 defineOptions({ inheritAttrs: false });
 
@@ -114,6 +120,7 @@ const searchId = `${uid}-search`;
 
 const triggerEl = ref<HTMLButtonElement | null>(null);
 const dialogEl = ref<HTMLDialogElement | null>(null);
+const listEl = ref<HTMLDivElement | null>(null);
 const searchEl = ref<HTMLInputElement | null>(null);
 const open = ref(false);
 const query = ref("");
@@ -579,10 +586,13 @@ watch(open, async (isOpen) => {
     const currentIndex = list.findIndex((option) => option.current && !option.disabled);
     activeIndex.value = currentIndex >= 0 ? currentIndex : firstEnabledIndex(list);
     if (!dialog.open) {
-      dialog.showModal();
+      openPickerDialog(dialog);
     }
     await nextTick();
-    searchEl.value?.focus();
+    if (shouldAutofocusPickerSearch()) {
+      searchEl.value?.focus();
+    }
+    scrollPickerOptionIntoView(listEl.value, allOptions.value[activeIndex.value]?.id);
   } else {
     if (dialog.open) {
       dialog.close();
@@ -700,7 +710,13 @@ watch(allOptions, () => {
         {{ emptyLabel }}
       </p>
 
-      <div :id="listboxId" class="target-list" role="listbox" :aria-label="listboxLabel">
+      <div
+        :id="listboxId"
+        ref="listEl"
+        class="target-list"
+        role="listbox"
+        :aria-label="listboxLabel"
+      >
         <template v-for="section in filteredSections" :key="section.key">
           <div
             v-if="section.heading !== null"

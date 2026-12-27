@@ -1,7 +1,7 @@
 /**
- * Small shared search/keyboard helpers for the settings picker dialogs.
+ * Small shared search/keyboard helpers for picker dialogs.
  *
- * Both pickers use a labelled combobox input with an active descendant option, so movement and
+ * Pickers use a labelled combobox input with an active descendant option, so movement and
  * filtering stay consistent without introducing a generic list component.
  */
 
@@ -42,4 +42,50 @@ let pickerIdSequence = 0;
 export function nextPickerId(prefix: string): string {
   pickerIdSequence += 1;
   return `${prefix}-${pickerIdSequence}`;
+}
+
+/**
+ * Programmatic search focus opens the virtual keyboard on touch devices, so picker dialogs
+ * autofocus search only for fine pointers (and non-browser test contexts).
+ */
+export function shouldAutofocusPickerSearch(): boolean {
+  return (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function" ||
+    !window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
+/**
+ * Open a modal picker without native first-field autofocus. `showModal()` focuses the first
+ * focusable field, which opens the mobile keyboard before the user taps search; making the frame
+ * inert only during the synchronous focusing steps leaves focus on the dialog itself.
+ */
+export function openPickerDialog(dialog: HTMLDialogElement): void {
+  const frame = dialog.querySelector<HTMLElement>(".dialog__frame");
+  frame?.setAttribute("inert", "");
+  try {
+    dialog.showModal();
+  } finally {
+    frame?.removeAttribute("inert");
+  }
+}
+
+/**
+ * Bring the active/current picker row to the centre of its listbox when the dialog opens.
+ */
+export function scrollPickerOptionIntoView(
+  listbox: HTMLElement | null,
+  optionId: string | undefined,
+): void {
+  if (listbox === null || optionId === undefined || typeof document === "undefined") {
+    return;
+  }
+  const option = document.getElementById(optionId);
+  if (option === null || !listbox.contains(option)) {
+    return;
+  }
+  if (typeof option.scrollIntoView === "function") {
+    option.scrollIntoView({ block: "center", inline: "nearest" });
+  }
 }

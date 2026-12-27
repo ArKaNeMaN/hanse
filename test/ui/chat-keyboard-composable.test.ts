@@ -57,6 +57,27 @@ describe("useChatKeyboard", () => {
     wrapper.unmount();
   });
 
+  it("ignores editable fields inside modal dialogs", () => {
+    const viewport = new FakeViewport();
+    Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
+    vi.spyOn(window, "matchMedia").mockReturnValue(media(true));
+
+    const wrapper = mountHost();
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    const input = document.createElement("input");
+    dialog.appendChild(input);
+    document.body.appendChild(dialog);
+    input.focus();
+    viewport.height = window.innerHeight - 400;
+    viewport.dispatchEvent(new Event("resize"));
+
+    expect(document.activeElement).toBe(input);
+    expect(document.documentElement.hasAttribute("data-chat-keyboard")).toBe(false);
+    expect(document.documentElement.style.getPropertyValue("--chat-keyboard-inset")).toBe("0px");
+    wrapper.unmount();
+  });
+
   it("stays off outside the mobile layout", () => {
     const viewport = new FakeViewport();
     Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
