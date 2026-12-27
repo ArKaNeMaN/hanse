@@ -446,3 +446,94 @@ test("narrow 1280 chat keeps the context drawer and hides desktop rail controls"
   await page.waitForTimeout(300);
   expectNoPageErrors(errors);
 });
+
+test("mobile and tablet widths hide desktop rail controls and keep the original mobile controls", async ({
+  page,
+}) => {
+  test.slow();
+  const errors = collectPageErrors(page);
+  await openChat(page, { width: 390, height: 900 });
+
+  const chatDesktopSelectors = [
+    "[data-chat-sessions-collapse]",
+    "[data-chat-context-collapse]",
+    "[data-chat-sessions-expand]",
+    "[data-chat-context-expand]",
+    "[data-chat-resize-handle]",
+  ] as const;
+
+  async function expectChatDesktopControlsHidden(): Promise<void> {
+    for (const selector of chatDesktopSelectors) {
+      const controls = page.locator(selector);
+      const count = await controls.count();
+      for (let index = 0; index < count; index += 1) {
+        await expect(controls.nth(index), selector).toBeHidden();
+        expect(
+          await controls
+            .nth(index)
+            .evaluate((node) => getComputedStyle(node as HTMLElement).display),
+          `${selector} display on mobile/tablet`,
+        ).toBe("none");
+      }
+    }
+  }
+
+  await expect(page.locator("[data-chat-context-toggle]")).toBeVisible();
+  await expect(page.locator(".chat-sessions-toggle")).toBeVisible();
+  await expectChatDesktopControlsHidden();
+  await expect(page.locator("[data-sidebar-collapse]")).toBeHidden();
+
+  await page.locator(".chat-sessions-toggle").click();
+  await expect(page.locator("#chat-sessions")).toBeVisible();
+  await expect(page.locator(".chat-sessions-close")).toBeVisible();
+  await expect(page.locator("[data-chat-sessions-collapse]")).toBeHidden();
+  await page.locator(".chat-sessions-close").click();
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-sessions", "closed");
+
+  await page.locator("[data-chat-context-toggle]").click();
+  await expect(page.locator("#chat-context")).toBeVisible();
+  await expect(page.locator("[data-chat-context-close]")).toBeVisible();
+  await expect(page.locator("[data-chat-context-collapse]")).toBeHidden();
+  await page.locator("[data-chat-context-close]").click();
+
+  await page.locator("[data-nav-toggle]").click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await expect(page.locator(".sidebar__close")).toBeVisible();
+  await expect(page.locator("[data-sidebar-collapse]")).toBeHidden();
+  await page.keyboard.press("Escape");
+
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "hanse:ui:chat-rails",
+      JSON.stringify({ sessionsCollapsed: true, contextCollapsed: true }),
+    );
+    localStorage.setItem("hanse:ui:sidebar-compact", "1");
+  });
+  await page.reload();
+  await expect(page.locator("#chat-shell")).toHaveCount(1);
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-sessions-collapsed", "true");
+  await expect(page.locator("#chat-shell")).toHaveAttribute("data-chat-context-collapsed", "true");
+  await expect(page.locator("[data-chat-context-expand]")).toHaveCount(1);
+  await expectChatDesktopControlsHidden();
+  await expect(page.locator("[data-sidebar-collapse]")).toBeHidden();
+
+  await page.locator("[data-nav-toggle]").click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  await expect(page.locator(".sidebar__close")).toBeVisible();
+  await expect(page.locator("[data-sidebar-collapse]")).toBeHidden();
+  const mobileSidebarWidth = await widthOf(page.locator(".sidebar"));
+  expect(mobileSidebarWidth).toBeGreaterThan(200);
+  await expect(page.locator(".sidebar .nav-item__label").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  for (const width of [768, 1024, 1359]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(page.locator("#chat-shell")).toHaveCount(1);
+    await expectChatDesktopControlsHidden();
+    await expect(page.locator("[data-chat-context-toggle]")).toBeVisible();
+  }
+
+  await page.waitForTimeout(300);
+  expectNoPageErrors(errors);
+});
