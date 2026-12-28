@@ -828,6 +828,7 @@
     },
     "events": {
       "launchRequested": "Launch requested",
+      "restartRequested": "Restart requested",
       "outOfMemory": "Out of memory",
       "activity": "Activity"
     },

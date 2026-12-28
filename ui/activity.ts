@@ -115,7 +115,11 @@ export function eventLabel(event: ProcessEvent): string {
     return translate("app.activity.events.outOfMemory");
   }
   if (event.phase !== null) {
-    if (event.phase === "requested") return translate("app.activity.events.launchRequested");
+    if (event.phase === "requested") {
+      return event.reason === "restart"
+        ? translate("app.activity.events.restartRequested")
+        : translate("app.activity.events.launchRequested");
+    }
     if (event.phase === "preparing") return translate("common.status.preparing");
     if (event.phase === "creating") return translate("common.status.creating");
     if (event.phase === "waiting_ready") return translate("common.status.waitingReady");

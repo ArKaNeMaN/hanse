@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_UI_LOCALE } from "../src/shared/i18n/locale.js";
 import {
+  eventLabel,
   formatActivityClock,
   formatActivityDuration,
   isTerminalEvent,
   launchDurationMs,
   projectActivity,
 } from "./activity.js";
+import { applyUiLocale } from "./i18n/index.js";
 import type { ProcessEvent, ProcessSnapshot } from "./process/types.js";
 
 const T0 = "2026-12-20T10:00:00.000Z";
@@ -62,6 +65,22 @@ function live(overrides: Partial<ProcessSnapshot> = {}): ProcessSnapshot {
 }
 
 describe("activity projection", () => {
+  afterEach(async () => {
+    await applyUiLocale(DEFAULT_UI_LOCALE, DEFAULT_UI_LOCALE);
+  });
+
+  it("labels restart requests as restart rather than launch", async () => {
+    const restartRequest = event(1, "a1", 1, "starting", "requested", {
+      source: "operator",
+      reason: "restart",
+    });
+    expect(eventLabel(launch(2, "a1", 1))).toBe("Launch requested");
+    expect(eventLabel(restartRequest)).toBe("Restart requested");
+    await applyUiLocale("ru", "en");
+    expect(eventLabel(launch(3, "a1", 1))).toBe("Запрошен запуск");
+    expect(eventLabel(restartRequest)).toBe("Запрошен перезапуск");
+  });
+
   it("groups attempts by append id, orders events newest first, and pins launch bottom", () => {
     const events = [
       event(5, "a2", 2, "running", "ready", { createdAt: at(200), reason: "restart" }),
