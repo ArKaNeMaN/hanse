@@ -29,9 +29,18 @@ export function element(tag, className, text) {
   return node;
 }
 
+const FENCE_LINE = /^```/;
+const HEADING_LINE = /^(#{1,6})\s+(.+)$/;
+const DIVIDER_LINE = /^\s*(---|\*\*\*|___)\s*$/;
+const QUOTE_LINE = /^\s*>\s?/;
+const LIST_ITEM_LINE = /^\s*([-*]|\d+\.)\s+(.+)$/;
+
 function renderInline(parent, text) {
+  // Emphasis delimiters must hug non-whitespace content. Underscores additionally cannot sit
+  // inside a word (`snake_case`) or at its edges (`word_ ... _word`): both sides of the pair must
+  // land on a word boundary. Asterisks stay allowed inside one word (`foo*bar*baz`).
   const pattern =
-    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s]+)/g;
+    /(`[^`\n]+`|\*\*(?=[^\s*])[^*\n]*?[^\s*]\*\*|\*(?=[^\s*])[^*\n]*?[^\s*]\*|(?<![\p{L}\p{N}_])_(?=[^\s_])[^_\n]*?[^\s_]_(?![\p{L}\p{N}_])|\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\)|https?:\/\/[^\s]+)/gu;
   let last = 0;
   let match = pattern.exec(text);
   while (match !== null) {
@@ -85,11 +94,11 @@ function renderInline(parent, text) {
 
 function startsBlock(line, lines, index) {
   return (
-    /^```/.test(line) ||
-    /^#{1,6}\s+/.test(line) ||
-    /^\s*(---|\*\*\*|___)\s*$/.test(line) ||
-    /^\s*>\s?/.test(line) ||
-    /^\s*([-*]|\d+\.)\s+/.test(line) ||
+    FENCE_LINE.test(line) ||
+    HEADING_LINE.test(line) ||
+    DIVIDER_LINE.test(line) ||
+    QUOTE_LINE.test(line) ||
+    LIST_ITEM_LINE.test(line) ||
     (Array.isArray(lines) && parseMarkdownTable(lines, index) !== null)
   );
 }
@@ -322,11 +331,11 @@ export function renderMarkdown(container, text, options = {}) {
       index += 1;
       continue;
     }
-    if (/^```/.test(line)) {
+    if (FENCE_LINE.test(line)) {
       const language = line.slice(3).trim();
       const codeLines = [];
       index += 1;
-      while (index < lines.length && !/^```/.test(lines[index])) {
+      while (index < lines.length && !FENCE_LINE.test(lines[index])) {
         codeLines.push(lines[index]);
         index += 1;
       }
@@ -387,7 +396,7 @@ export function renderMarkdown(container, text, options = {}) {
       index = table.nextIndex;
       continue;
     }
-    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+    const heading = HEADING_LINE.exec(line);
     if (heading !== null) {
       const level = heading[1].length;
       const tag = level === 1 ? "h3" : level === 2 ? "h4" : "h5";
@@ -397,14 +406,14 @@ export function renderMarkdown(container, text, options = {}) {
       index += 1;
       continue;
     }
-    if (/^\s*(---|\*\*\*|___)\s*$/.test(line)) {
+    if (DIVIDER_LINE.test(line)) {
       container.append(element("hr"));
       index += 1;
       continue;
     }
-    if (/^\s*>\s?/.test(line)) {
+    if (QUOTE_LINE.test(line)) {
       const quote = element("blockquote");
-      while (index < lines.length && /^\s*>\s?/.test(lines[index])) {
+      while (index < lines.length && QUOTE_LINE.test(lines[index])) {
         if (quote.childNodes.length > 0) quote.append(element("br"));
         renderInline(quote, lines[index].replace(/^\s*>\s?/, ""));
         index += 1;
@@ -412,12 +421,12 @@ export function renderMarkdown(container, text, options = {}) {
       container.append(quote);
       continue;
     }
-    const listMatch = /^\s*([-*]|\d+\.)\s+(.+)$/.exec(line);
+    const listMatch = LIST_ITEM_LINE.exec(line);
     if (listMatch !== null) {
       const ordered = /\d+\./.test(listMatch[1]);
       const list = element(ordered ? "ol" : "ul");
       while (index < lines.length) {
-        const item = /^\s*([-*]|\d+\.)\s+(.+)$/.exec(lines[index]);
+        const item = LIST_ITEM_LINE.exec(lines[index]);
         if (item === null || /\d+\./.test(item[1]) !== ordered) break;
         const li = element("li");
         renderInline(li, item[2]);
@@ -428,6 +437,7 @@ export function renderMarkdown(container, text, options = {}) {
       continue;
     }
     const paragraph = element("p");
+    const paragraphStart = index;
     let first = true;
     while (
       index < lines.length &&
@@ -437,6 +447,10 @@ export function renderMarkdown(container, text, options = {}) {
       if (!first) paragraph.append(element("br"));
       renderInline(paragraph, lines[index]);
       first = false;
+      index += 1;
+    }
+    if (index === paragraphStart) {
+      renderInline(paragraph, line);
       index += 1;
     }
     container.append(paragraph);
